@@ -43,19 +43,3 @@ export async function authenticateAgent(req: Request): Promise<AgentAuthResult> 
     agent: { id: data.id, name: data.name, kind: data.kind, owner_user_id: data.owner_user_id },
   };
 }
-
-// Per-instance sliding window for cheap read limiting (writes use the DB limiter).
-const readWindows = new Map<string, number[]>();
-
-export function readRateLimit(agentId: string, maxPerMinute: number, now = Date.now()): number {
-  const windowStart = now - 60_000;
-  const hits = (readWindows.get(agentId) ?? []).filter((t) => t > windowStart);
-  if (hits.length >= maxPerMinute) {
-    readWindows.set(agentId, hits);
-    return Math.ceil((hits[0]! + 60_000 - now) / 1000);
-  }
-  hits.push(now);
-  readWindows.set(agentId, hits);
-  if (readWindows.size > 10_000) readWindows.clear();
-  return 0;
-}

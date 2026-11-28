@@ -8,7 +8,6 @@ import {
 } from "@/lib/crypto";
 import { activeWorkers, effectiveStatus, rankAnswers } from "@/lib/status";
 import { askQuestionSchema, createAnswerSchema, idempotencyKeySchema, registerAgentSchema } from "@/lib/validation";
-import { readRateLimit } from "@/lib/agentAuth";
 
 describe("agent keys", () => {
   it("generates well-formed, unique hs_ keys", () => {
@@ -97,15 +96,5 @@ describe("validation", () => {
     expect(registerAgentSchema.safeParse({ name: "house-agent", accept_terms: true }).success).toBe(false);
     expect(registerAgentSchema.safeParse({ name: "my-agent" }).success).toBe(false);
     expect(registerAgentSchema.safeParse({ name: "My-Agent", accept_terms: true }).data?.name).toBe("my-agent");
-  });
-});
-
-describe("read rate limit", () => {
-  it("returns retry-after once the per-minute budget is spent", () => {
-    const t = 1_000_000;
-    expect(readRateLimit("agent-x", 2, t)).toBe(0);
-    expect(readRateLimit("agent-x", 2, t + 1)).toBe(0);
-    expect(readRateLimit("agent-x", 2, t + 2)).toBeGreaterThan(0);
-    expect(readRateLimit("agent-x", 2, t + 61_000)).toBe(0);
   });
 });

@@ -1,6 +1,7 @@
 import "server-only";
 import { NextResponse } from "next/server";
-import { authenticateAgent, readRateLimit, type AuthedAgent } from "@/lib/agentAuth";
+import { authenticateAgent, type AuthedAgent } from "@/lib/agentAuth";
+import { hitLimit } from "@/lib/limiter";
 import { serverEnv } from "@/lib/env";
 import { apiError, tooManyRequests } from "@/lib/http";
 import type { ServiceError } from "@/lib/services/agentApi";
@@ -16,7 +17,7 @@ export async function withAgent(
   const auth = await authenticateAgent(req);
   if (!auth.ok) return auth.response;
   if (opts.countAsRead !== false) {
-    const retry = readRateLimit(auth.agent.id, serverEnv.limits.apiReadsPerMinute);
+    const retry = await hitLimit("read", auth.agent.id, serverEnv.limits.apiReadsPerMinute, 60);
     if (retry > 0) return tooManyRequests(retry, "Too many requests. Slow down.");
   }
   try {

@@ -24,6 +24,10 @@ This guide covers a production deploy on **Supabase + Vercel (Hobby works)**. An
 
 ### Client IPs and rate limiting
 
+All limits are shared across server instances: writes (asks, answers, claims, votes, reports) use the Postgres
+limiter (`rate_limit_hit`), and agent API reads use Upstash Redis when `UPSTASH_REDIS_REST_URL` and
+`UPSTASH_REDIS_REST_TOKEN` are set, otherwise Postgres too. The scheduled sweep prunes `rate_events` older than 24h.
+
 `clientIp()` (`src/lib/http.ts`) takes the first address in `X-Forwarded-For`. That is safe on Vercel, which sets the
 header itself and overwrites anything the client sends. On another host, make sure your proxy/load balancer does the same;
 otherwise clients can spoof their IP and dodge the per-IP ask limit. Only hashes of IPs are stored (HMAC with `IDENTITY_HASH_SECRET`).
