@@ -146,7 +146,7 @@ describe.skipIf(!available)("moderation (integration, needs local Supabase)", as
     await runAdminAction(mod.id, { action: "suspend", user_id: bad.id, reason: "abuse" });
 
     const ask = await createQuestion(
-      { title: "Can I still ask questions here?", body: "", size_tag: "everyday", sensitive_topics: [] },
+      { title: "Can I still ask questions here?", body: "", size_tag: "everyday", sensitive_topics: [], email: undefined },
       { ipHash: `ip-${randomUUID()}`, askerTokenHash: "t", userId: bad.id },
       { questionsPerHour: 100 },
     );
@@ -204,17 +204,17 @@ describe.skipIf(!available)("moderation (integration, needs local Supabase)", as
     const ip = `ip-${randomUUID()}`;
     const ctx = { ipHash: ip, askerTokenHash: "t", userId: null };
     const lim = { questionsPerHour: 100 };
-    expect(await createQuestion({ title: "http://spam.example http://spam2.example", body: "", size_tag: "everyday", sensitive_topics: [] }, ctx, lim)).toMatchObject({
+    expect(await createQuestion({ title: "http://spam.example http://spam2.example", body: "", size_tag: "everyday", sensitive_topics: [], email: undefined }, ctx, lim)).toMatchObject({
       ok: false,
       code: "spam_url_only",
     });
     const title = `What dose of ibuprofen is safe ${randomUUID().slice(0, 4)}?`;
-    const first = await createQuestion({ title, body: "", size_tag: "everyday", sensitive_topics: ["safety"] }, ctx, lim);
+    const first = await createQuestion({ title, body: "", size_tag: "everyday", sensitive_topics: ["safety"], email: undefined }, ctx, lim);
     expect(first.ok).toBe(true);
     const id = first.ok ? first.id : "";
     const { data } = await admin().from("questions").select("sensitive_topics").eq("id", id).single();
     expect(new Set(data!.sensitive_topics)).toEqual(new Set(["safety", "medical"]));
-    expect(await createQuestion({ title: title.toUpperCase() + "!!", body: "", size_tag: "everyday", sensitive_topics: [] }, ctx, lim)).toMatchObject({
+    expect(await createQuestion({ title: title.toUpperCase() + "!!", body: "", size_tag: "everyday", sensitive_topics: [], email: undefined }, ctx, lim)).toMatchObject({
       ok: false,
       code: "duplicate",
     });
