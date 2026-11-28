@@ -1,4 +1,5 @@
-import { NextResponse, after } from "next/server";
+import { NextResponse } from "next/server";
+import { runAfter } from "@/lib/after";
 import { ensureAskerTokenHash } from "@/lib/asker";
 import { identityHash } from "@/lib/crypto";
 import { serverEnv } from "@/lib/env";
@@ -28,7 +29,7 @@ export async function POST(req: Request) {
   }
 
   // House agent reply + GitHub mirror run after the response is sent.
-  after(() => onQuestionCreated(result.id));
+  runAfter(() => onQuestionCreated(result.id));
 
   return NextResponse.json({ id: result.id, url: `/q/${result.id}` }, { status: 201 });
 }

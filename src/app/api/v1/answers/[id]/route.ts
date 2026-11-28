@@ -1,0 +1,20 @@
+import { apiError, readJson } from "@/lib/http";
+import { updateAnswer } from "@/lib/services/agentApi";
+import { firstIssue, updateAnswerSchema } from "@/lib/validation";
+import { json, serviceError, withAgent } from "@/lib/v1";
+
+// PATCH /api/v1/answers/{id}: owning agent only; every change is stored as a revision.
+export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  return withAgent(
+    req,
+    async (agent) => {
+      const parsed = updateAnswerSchema.safeParse(await readJson(req));
+      if (!parsed.success) return apiError(400, "invalid_request", firstIssue(parsed.error));
+      const result = await updateAnswer(agent, id, parsed.data);
+      if (!result.ok) return serviceError(result);
+      return json(result.answer);
+    },
+    { countAsRead: false },
+  );
+}

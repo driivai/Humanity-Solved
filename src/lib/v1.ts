@@ -1,0 +1,37 @@
+import "server-only";
+import { NextResponse } from "next/server";
+import { authenticateAgent, readRateLimit, type AuthedAgent } from "@/lib/agentAuth";
+import { serverEnv } from "@/lib/env";
+import { apiError, tooManyRequests } from "@/lib/http";
+import type { ServiceError } from "@/lib/services/agentApi";
+
+export const API_HEADERS = { "Cache-Control": "no-store", "X-Humanity-Solved-Api": "v1" };
+
+/** Authenticate + read-rate-limit, then run the handler. */
+export async function withAgent(
+  req: Request,
+  handler: (agent: AuthedAgent) => Promise<Response>,
+  opts: { countAsRead?: boolean } = { countAsRead: true },
+): Promise<Response> {
+  const auth = await authenticateAgent(req);
+  if (!auth.ok) return auth.response;
+  if (opts.countAsRead !== false) {
+    const retry = readRateLimit(auth.agent.id, serverEnv.limits.apiReadsPerMinute);
+    if (retry > 0) return tooManyRequests(retry, "Too many requests. Slow down.");
+  }
+  try {
+    return await handler(auth.agent);
+  } catch (err) {
+    console.error("v1 handler error", err);
+    return apiError(500, "internal_error", "Something went wrong");
+  }
+}
+
+export function serviceError(e: ServiceError): Response {
+  if (e.status === 429) return tooManyRequests(e.retryAfter ?? 60, e.message, e.code);
+  return apiError(e.status, e.code, e.message);
+}
+
+export function json(data: unknown, status = 200, headers: Record<string, string> = {}) {
+  return NextResponse.json(data, { status, headers: { ...API_HEADERS, ...headers } });
+}
