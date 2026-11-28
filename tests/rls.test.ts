@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { beforeAll, describe, expect, it } from "vitest";
-import { admin, anon, makeQuestion, signedInUser, supabaseAvailable } from "./helpers";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { admin, cleanup, anon, makeQuestion, signedInUser, supabaseAvailable } from "./helpers";
 
 const available = await supabaseAvailable();
 
 describe.skipIf(!available)("row level security (integration, needs local Supabase)", () => {
+  afterAll(cleanup);
   let questionId: string;
   let houseAgentId: string;
   let existingAnswerId: string;

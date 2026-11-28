@@ -1,5 +1,6 @@
 import "server-only";
 import { runHouseAgent } from "@/lib/services/houseAgent";
+import { notifySubscribers } from "@/lib/services/notify";
 
 // Side effects that run after the source-of-truth write succeeded.
 // Each one must swallow its own errors: they never affect the user's request.
@@ -17,5 +18,5 @@ export async function onAnswerCreated(answerId: string): Promise<void> {
 }
 
 export async function onQuestionConfirmed(questionId: string): Promise<void> {
-  void questionId;
+  await notifySubscribers(questionId).catch((err) => console.error("notify failed", err));
 }

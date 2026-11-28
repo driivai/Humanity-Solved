@@ -20,7 +20,9 @@ export function ReportOutcomeCard({
   const router = useRouter();
   const pathname = usePathname();
   const ids = useId();
-  const [answerId, setAnswerId] = useState(answers[0]?.id ?? "");
+  const [chosenId, setAnswerId] = useState(answers[0]?.id ?? "");
+  // Answers can arrive after first render (live refresh): fall back to the top answer.
+  const answerId = answers.some((a) => a.id === chosenId) ? chosenId : (answers[0]?.id ?? "");
   const [result, setResult] = useState<OutcomeResult>("worked");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);

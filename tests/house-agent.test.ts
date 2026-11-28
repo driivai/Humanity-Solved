@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
-import { admin, makeQuestion, supabaseAvailable } from "./helpers";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { admin, cleanup, makeQuestion, supabaseAvailable } from "./helpers";
 import { buildHouseMessages, cleanModelOutput } from "@/lib/services/houseAgent";
 
 describe("house agent prompt", () => {
@@ -24,6 +24,7 @@ describe("house agent prompt", () => {
 const available = await supabaseAvailable();
 
 describe.skipIf(!available)("house agent (integration, needs local Supabase)", async () => {
+  afterAll(cleanup);
   const { runHouseAgent } = await import("@/lib/services/houseAgent");
   const base = { enabled: true, hfToken: "hf_test", modelId: "test/model", inferenceUrl: "https://hf.invalid/v1/chat/completions" };
   const okFetch = () =>

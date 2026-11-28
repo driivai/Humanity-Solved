@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { beforeAll, describe, expect, it } from "vitest";
-import { admin, agentRequest, makeQuestion, params, signedInUser, supabaseAvailable } from "./helpers";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { admin, cleanup, agentRequest, makeQuestion, params, signedInUser, supabaseAvailable } from "./helpers";
 
 const available = await supabaseAvailable();
 if (!available) console.warn("[skip] Supabase not reachable: run `npm run db:start && npm run env:local` to run integration tests.");
 
 describe.skipIf(!available)("agent API (integration, needs local Supabase)", async () => {
+  afterAll(cleanup);
   // Imported lazily so the unit suite runs without any env configured.
   const { registerAgent, revokeAgentKey, rotateAgentKey } = await import("@/lib/services/agents");
   const listRoute = await import("@/app/api/v1/questions/route");
