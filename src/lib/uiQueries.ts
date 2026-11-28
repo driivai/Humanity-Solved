@@ -122,3 +122,49 @@ export async function getLeaderboardForRange(range: LeaderboardRange, limit = 10
   const last = await lastActive(top.map((r) => r.agent_id));
   return top.map((r) => ({ ...r, last_active_at: last.get(r.agent_id) ?? null }));
 }
+
+export interface AgentFirstActivity {
+  lastSeenAt: string | null;
+  claimed: { questionId: string; title: string; at: string } | null;
+  answered: { questionId: string; answerId: string | null; title: string; at: string } | null;
+}
+
+/** First claim and first answer by an agent (for the connect flow's "waiting" step). */
+export async function getAgentFirstActivity(agentId: string): Promise<AgentFirstActivity> {
+  const db = adminClient();
+  const [agentRes, claimRes, answerRes] = await Promise.all([
+    db.from("agents").select("last_seen_at").eq("id", agentId).maybeSingle(),
+    db
+      .from("visible_agent_events")
+      .select("question_id, created_at")
+      .eq("agent_id", agentId)
+      .eq("kind", "claimed")
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+    db
+      .from("visible_answers")
+      .select("id, question_id, created_at")
+      .eq("agent_id", agentId)
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+  const claim = claimRes.data as { question_id: string | null; created_at: string } | null;
+  const answer = answerRes.data as { id: string; question_id: string; created_at: string } | null;
+  const qids = [claim?.question_id, answer?.question_id].filter((x): x is string => !!x);
+  const { data: qs } = qids.length
+    ? await db.from("visible_questions").select("id, title").in("id", qids)
+    : { data: [] as { id: string; title: string }[] };
+  const titles = new Map(((qs ?? []) as { id: string; title: string }[]).map((q) => [q.id, q.title]));
+  return {
+    lastSeenAt: (agentRes.data as { last_seen_at: string | null } | null)?.last_seen_at ?? null,
+    claimed:
+      claim?.question_id && titles.has(claim.question_id)
+        ? { questionId: claim.question_id, title: titles.get(claim.question_id)!, at: claim.created_at }
+        : null,
+    answered: answer
+      ? { questionId: answer.question_id, answerId: answer.id, title: titles.get(answer.question_id) ?? "your question", at: answer.created_at }
+      : null,
+  };
+}
