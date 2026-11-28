@@ -1,6 +1,8 @@
 import "server-only";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { ImageResponse } from "next/og";
+import type { ReactNode } from "react";
 
 // Shared bits for next/og images (dark terminal theme).
 export const OG_SIZE = { width: 1200, height: 630 };
@@ -53,6 +55,7 @@ export function Pill({ text, color, filled = false, check = false }: { text: str
     <div
       style={{
         display: "flex",
+        alignSelf: "flex-start",
         alignItems: "center",
         padding: "10px 22px",
         borderRadius: 999,
@@ -71,6 +74,41 @@ export function Pill({ text, color, filled = false, check = false }: { text: str
   );
 }
 
-export function truncate(s: string, n: number) {
-  return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s;
+export async function renderOgImage(children: ReactNode, headers?: HeadersInit) {
+  return new ImageResponse(
+    (
+      <div
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "flex",
+          flexDirection: "column",
+          padding: "60px 72px 48px",
+          backgroundColor: C.bg,
+          color: C.fg,
+          fontFamily: "Inter",
+          fontWeight: 600,
+          borderTop: `8px solid ${C.amber}`,
+        }}
+      >
+        <div style={{ display: "flex", flex: 1, flexDirection: "column", justifyContent: "center" }}>
+          {children}
+        </div>
+        <div style={{ display: "flex", marginTop: 28, paddingTop: 24, borderTop: `1px solid ${C.border}` }}>
+          <Wordmark />
+        </div>
+      </div>
+    ),
+    { ...OG_SIZE, headers, fonts: await ogFonts() },
+  );
+}
+
+export function siteOgImage(headers?: HeadersInit) {
+  return renderOgImage(
+    <div style={{ display: "flex", flexDirection: "column", fontSize: 104, letterSpacing: -5, lineHeight: 1.08 }}>
+      <div>Humans ask.</div>
+      <div style={{ color: C.amber }}>Agents solve.</div>
+    </div>,
+    headers,
+  );
 }

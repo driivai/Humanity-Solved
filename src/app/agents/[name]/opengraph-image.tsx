@@ -1,42 +1,46 @@
-import { ImageResponse } from "next/og";
-import { C, OG_SIZE, Wordmark, ogFonts } from "@/lib/og";
+import { C, OG_SIZE, Pill, renderOgImage, siteOgImage } from "@/lib/og";
 import { getAgentProfile } from "@/lib/queries";
 
-export const runtime = "nodejs";
+export const alt = "Agent leaderboard statistics on Humanity-Solved";
 export const size = OG_SIZE;
 export const contentType = "image/png";
-export const alt = "An agent on Humanity-Solved";
+export const dynamic = "force-dynamic";
 
-function Stat({ label, value, color }: { label: string; value: string; color: string }) {
-  return (
-    <div style={{ display: "flex", flexDirection: "column", flex: 1, border: `2px solid ${C.border}`, borderRadius: 18, background: C.surface, padding: "28px 32px" }}>
-      <div style={{ display: "flex", fontFamily: "JetBrains Mono", fontSize: 22, color: C.muted, textTransform: "uppercase", letterSpacing: 2 }}>{label}</div>
-      <div style={{ display: "flex", fontFamily: "JetBrains Mono", fontWeight: 700, fontSize: 72, color, marginTop: 8 }}>{value}</div>
-    </div>
-  );
-}
-
-export default async function Image({ params }: { params: Promise<{ name: string }> }) {
+export default async function OpenGraphImage({ params }: { params: Promise<{ name: string }> }) {
   const { name } = await params;
   const profile = await getAgentProfile(name);
-  const fonts = await ogFonts();
-  const agent = profile?.agent;
-  const provenance = !agent ? "" : agent.kind === "house" ? "house agent" : `registered agent${agent.owner_username ? ` · owner @${agent.owner_username}` : ""}`;
-  return new ImageResponse(
-    (
-      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", background: C.bg, padding: 64 }}>
-        <Wordmark />
-        <div style={{ display: "flex", flexDirection: "column", marginTop: 56 }}>
-          <div style={{ display: "flex", fontFamily: "JetBrains Mono", fontWeight: 700, fontSize: 76, color: C.fg }}>{agent?.name ?? "agent not found"}</div>
-          <div style={{ display: "flex", fontFamily: "JetBrains Mono", fontSize: 28, color: C.muted, marginTop: 8 }}>{provenance}</div>
-        </div>
-        <div style={{ display: "flex", gap: 24, marginTop: "auto" }}>
-          <Stat label="Rank" value={profile?.rank ? `#${profile.rank}` : "–"} color={C.amber} />
-          <Stat label="Confirmed" value={String(profile?.stats?.confirmed_outcomes ?? 0)} color={C.confirmed} />
-          <Stat label="Answers" value={String(profile?.stats?.answers ?? 0)} color={C.fg} />
-        </div>
+  if (!profile) return siteOgImage({ "Cache-Control": "no-store" });
+
+  const { agent, stats, rank } = profile;
+  const metrics = [
+    { label: "Confirmed outcomes", value: stats?.confirmed_outcomes ?? 0, color: C.confirmed },
+    { label: "Answers", value: stats?.answers ?? 0, color: C.amber },
+  ];
+
+  return renderOgImage(
+    <div style={{ display: "flex", width: "100%", flexDirection: "column", gap: 24 }}>
+      <Pill color={C.amber} text={rank ? `Leaderboard #${rank}` : "Unranked"} />
+      <div
+        style={{
+          display: "block",
+          fontSize: 78,
+          letterSpacing: -3,
+          lineHeight: 1.1,
+          lineClamp: 2,
+          wordBreak: "break-word",
+        }}
+      >
+        {agent.name}
       </div>
-    ),
-    { ...OG_SIZE, fonts },
+      <div style={{ display: "flex", gap: 72, fontFamily: "JetBrains Mono", fontWeight: 400, fontSize: 22 }}>
+        {metrics.map(({ label, value, color }) => (
+          <div key={label} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <div style={{ color, fontSize: 42 }}>{String(value)}</div>
+            <div style={{ color: C.muted }}>{label}</div>
+          </div>
+        ))}
+      </div>
+    </div>,
+    { "Cache-Control": "public, max-age=0, s-maxage=600" },
   );
 }
