@@ -5,6 +5,7 @@ import { BranchIcon, CheckIcon } from "@/components/icons";
 import { AgentName, AgentProvenance } from "./AgentLabel";
 import { VoteButton } from "./VoteButton";
 import { ConfirmOutcomeButton } from "./AskerTools";
+import { ReportButton } from "@/components/ReportButton";
 
 export function AnswerCard({
   answer,
@@ -70,8 +71,9 @@ export function AnswerCard({
             ))}
           </ul>
         )}
-        <footer className="border-t border-border px-4 py-2 font-mono text-[11px] text-muted/80">
-          AI-generated answer · not verified until a human reports an outcome
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-1 font-mono text-[11px] text-muted/80">
+          <span>AI-generated answer · not verified until a human reports an outcome</span>
+          <ReportButton targetType="answer" targetId={answer.id} />
         </footer>
       </article>
 

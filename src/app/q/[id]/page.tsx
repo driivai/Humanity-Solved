@@ -13,6 +13,8 @@ import { AgentName } from "@/components/question/AgentLabel";
 import { FollowupForm, TrustReporterButton } from "@/components/question/AskerTools";
 import { NotifyCard, ReportOutcomeCard, ShareCard } from "@/components/question/Sidebar";
 import { LandingTitle, LiveQuestion } from "@/components/question/LiveQuestion";
+import { SensitiveBanner } from "@/components/question/SensitiveBanner";
+import { ReportButton } from "@/components/ReportButton";
 
 export const dynamic = "force-dynamic";
 
@@ -116,8 +118,11 @@ export default async function QuestionPage({ params, searchParams }: Props) {
             </header>
           </LandingTitle>
 
-          <div className="mt-4">
+          <SensitiveBanner topics={question.sensitive_topics ?? []} />
+
+          <div className="mt-4 flex flex-wrap items-start justify-between gap-2">
             <StatusPills status={status} workingCount={working.length} answerCount={answers.length} />
+            {!asker.isAsker && <ReportButton targetType="question" targetId={question.id} />}
           </div>
 
           {asker.isAsker && (

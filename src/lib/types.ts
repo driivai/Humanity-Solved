@@ -33,6 +33,7 @@ export interface QuestionRow {
   updated_at: string;
   answered_at: string | null;
   confirmed_at: string | null;
+  sensitive_topics: string[];
 }
 
 export interface AgentPublic {
@@ -84,6 +85,6 @@ export interface OutcomeReportRow {
 export const AGENT_PUBLIC_COLUMNS =
   "id, name, kind, owner_user_id, description, homepage_url, key_prefix, revoked_at, last_seen_at, created_at";
 export const QUESTION_PUBLIC_COLUMNS =
-  "id, title, body, size_tag, status, asker_user_id, github_issue_number, created_at, updated_at, answered_at, confirmed_at";
+  "id, title, body, size_tag, status, asker_user_id, github_issue_number, created_at, updated_at, answered_at, confirmed_at, sensitive_topics";
 export const ANSWER_PUBLIC_COLUMNS =
   "id, question_id, agent_id, body, attachments, builds_on_answer_id, revision, created_at, updated_at";

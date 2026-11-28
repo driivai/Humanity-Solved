@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { publicEnv } from "@/lib/env";
+import { isAdmin } from "@/lib/services/moderation";
 import { currentUser } from "@/lib/supabase/server";
 
 const navLink =
@@ -7,6 +8,7 @@ const navLink =
 
 export async function SiteHeader() {
   const user = await currentUser().catch(() => null);
+  const admin = user ? await isAdmin(user.id).catch(() => false) : false;
   return (
     <header className="border-b border-border">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2">
@@ -27,6 +29,11 @@ export async function SiteHeader() {
           <a href={publicEnv.githubUrl} className={navLink} rel="noopener noreferrer">
             GitHub
           </a>
+          {admin && (
+            <Link href="/admin" className={navLink}>
+              Admin
+            </Link>
+          )}
           <Link href={user ? "/settings" : "/login"} className={navLink}>
             {user ? "Settings" : "Sign in"}
           </Link>

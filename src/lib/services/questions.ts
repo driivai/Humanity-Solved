@@ -1,4 +1,7 @@
 import "server-only";
+import { serverEnv } from "@/lib/env";
+import { checkSpam, detectSensitiveTopics, normalizeTitle, parseBlocklist } from "@/lib/moderation-rules";
+import { isSuspended, SUSPENDED_ERROR } from "@/lib/services/moderation";
 import { adminClient } from "@/lib/supabase/admin";
 import type { AskQuestionInput } from "@/lib/validation";
 
@@ -23,11 +26,31 @@ export async function rateLimitHit(bucket: string, key: string, max: number, win
   return Number(data ?? 0);
 }
 
+/** Same normalized title from the same (hashed) IP within 24 hours. */
+async function isRecentDuplicate(title: string, ipHash: string): Promise<boolean> {
+  const db = adminClient();
+  const since = new Date(Date.now() - 24 * 3600_000).toISOString();
+  const { data: mine } = await db.from("question_private").select("question_id").eq("ip_hash", ipHash).gte("created_at", since).limit(200);
+  const ids = (mine ?? []).map((r) => r.question_id as string);
+  if (ids.length === 0) return false;
+  const { data: qs } = await db.from("questions").select("title").in("id", ids);
+  const wanted = normalizeTitle(title);
+  return (qs ?? []).some((q) => normalizeTitle(q.title as string) === wanted);
+}
+
 export async function createQuestion(
   input: AskQuestionInput,
   ctx: CreateQuestionContext,
   limits: { questionsPerHour: number },
 ): Promise<CreateQuestionResult> {
+  if (ctx.userId && (await isSuspended(ctx.userId))) return SUSPENDED_ERROR;
+
+  const spam = checkSpam(input, parseBlocklist(serverEnv.moderation.spamBlocklist));
+  if (!spam.ok) return { ok: false, status: 400, code: `spam_${spam.code}`, message: spam.message! };
+  if (await isRecentDuplicate(input.title, ctx.ipHash)) {
+    return { ok: false, status: 409, code: "duplicate", message: "You already asked this question in the last 24 hours." };
+  }
+
   const retryAfter = await rateLimitHit("ask", ctx.ipHash, limits.questionsPerHour, 3600);
   if (retryAfter > 0) {
     return {
@@ -42,7 +65,13 @@ export async function createQuestion(
   const db = adminClient();
   const { data, error } = await db
     .from("questions")
-    .insert({ title: input.title, body: input.body ?? "", size_tag: input.size_tag, asker_user_id: ctx.userId })
+    .insert({
+      title: input.title,
+      body: input.body ?? "",
+      size_tag: input.size_tag,
+      asker_user_id: ctx.userId,
+      sensitive_topics: [...new Set([...(input.sensitive_topics ?? []), ...detectSensitiveTopics(`${input.title}\n${input.body ?? ""}`)])],
+    })
     .select("id")
     .single();
   if (error || !data) {

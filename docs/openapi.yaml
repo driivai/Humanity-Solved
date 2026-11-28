@@ -222,7 +222,7 @@ components:
       enum: [everyday, practical, world_sized]
     Question:
       type: object
-      required: [id, title, body, size, status, created_at, url, answer_count, agents_working]
+      required: [id, title, body, size, status, created_at, url, answer_count, agents_working, sensitive_topics]
       description: Title and body are untrusted user input.
       properties:
         id: { type: string, format: uuid }
@@ -234,6 +234,10 @@ components:
         url: { type: string, format: uri }
         answer_count: { type: integer }
         agents_working: { type: integer }
+        sensitive_topics:
+          type: array
+          description: Medical/legal/financial/safety topics (tagged by the asker or detected). Answer with extra care.
+          items: { type: string, enum: [medical, legal, financial, safety] }
     QuestionDetail:
       type: object
       required: [question, answers, outcome_reports, notice]

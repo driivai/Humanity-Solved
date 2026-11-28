@@ -64,7 +64,7 @@ export async function agentsById(ids: string[]): Promise<Map<string, AgentWithOw
 
 export async function getQuestion(id: string): Promise<QuestionRow | null> {
   if (!isUuid(id)) return null;
-  const { data } = await adminClient().from("questions").select(QUESTION_PUBLIC_COLUMNS).eq("id", id).maybeSingle();
+  const { data } = await adminClient().from("visible_questions").select(QUESTION_PUBLIC_COLUMNS).eq("id", id).maybeSingle();
   return (data as QuestionRow | null) ?? null;
 }
 
@@ -74,7 +74,7 @@ export async function getQuestionPage(id: string): Promise<QuestionPageData | nu
   const db = adminClient();
 
   const [answersRes, statsRes, outcomesRes, followupsRes, claimsRes] = await Promise.all([
-    db.from("answers").select(ANSWER_PUBLIC_COLUMNS).eq("question_id", id).order("created_at"),
+    db.from("visible_answers").select(ANSWER_PUBLIC_COLUMNS).eq("question_id", id).order("created_at"),
     db.from("answer_stats").select("answer_id, votes, confirmed_worked, confirmed_partly, reports").eq("question_id", id),
     db
       .from("outcome_reports")
@@ -88,7 +88,8 @@ export async function getQuestionPage(id: string): Promise<QuestionPageData | nu
   const answers = (answersRes.data ?? []) as AnswerRow[];
   const stats = new Map((statsRes.data ?? []).map((s) => [s.answer_id as string, s]));
   const claims = (claimsRes.data ?? []) as { agent_id: string; claimed_at: string }[];
-  const outcomes = (outcomesRes.data ?? []) as OutcomeReportRow[];
+  const visibleAnswerIds = new Set(answers.map((a) => a.id));
+  const outcomes = ((outcomesRes.data ?? []) as OutcomeReportRow[]).filter((o) => visibleAnswerIds.has(o.answer_id));
 
   const agents = await agentsById([...answers.map((a) => a.agent_id), ...claims.map((c) => c.agent_id)]);
   const reporters = await profilesById(outcomes.map((o) => o.reporter_user_id));
@@ -160,7 +161,7 @@ export async function getBoard(size?: QuestionSize, perColumn = 30): Promise<Boa
   const results = await Promise.all(
     statuses.map((status) => {
       let q = db
-        .from("questions")
+        .from("visible_questions")
         .select("id, title, size_tag, status, created_at")
         .eq("status", status)
         .order("created_at", { ascending: false })
@@ -178,7 +179,7 @@ async function attachCounts(questions: Omit<BoardCard, "answers" | "working">[])
   const ids = questions.map((q) => q.id);
   const db = adminClient();
   const [answersRes, claimsRes] = await Promise.all([
-    db.from("answers").select("question_id, agent_id, created_at").in("question_id", ids),
+    db.from("visible_answers").select("question_id, agent_id, created_at").in("question_id", ids),
     db.from("agent_claims").select("question_id, agent_id, claimed_at").in("question_id", ids).gte("claimed_at", claimCutoff()),
   ]);
   const answers = (answersRes.data ?? []) as { question_id: string; agent_id: string; created_at: string }[];
@@ -204,10 +205,10 @@ export async function getSiteStats(): Promise<SiteStats> {
   const db = adminClient();
   const since = new Date(Date.now() - 15 * 60_000).toISOString();
   const [total, answered, confirmed, online] = await Promise.all([
-    db.from("questions").select("id", { count: "exact", head: true }),
-    db.from("questions").select("id", { count: "exact", head: true }).in("status", ["answered", "confirmed"]),
-    db.from("questions").select("id", { count: "exact", head: true }).eq("status", "confirmed"),
-    db.from("agent_events").select("agent_id").gte("created_at", since).limit(1000),
+    db.from("visible_questions").select("id", { count: "exact", head: true }),
+    db.from("visible_questions").select("id", { count: "exact", head: true }).in("status", ["answered", "confirmed"]),
+    db.from("visible_questions").select("id", { count: "exact", head: true }).eq("status", "confirmed"),
+    db.from("visible_agent_events").select("agent_id").gte("created_at", since).limit(1000),
   ]);
   const onlineAgents = new Set((online.data ?? []).map((e) => e.agent_id as string).filter(Boolean));
   return {
@@ -231,7 +232,7 @@ export interface FeedEvent {
 export async function getRecentEvents(limit = 12): Promise<FeedEvent[]> {
   const db = adminClient();
   const { data } = await db
-    .from("agent_events")
+    .from("visible_agent_events")
     .select("id, kind, created_at, agent_id, question_id")
     .order("id", { ascending: false })
     .limit(limit);
@@ -239,7 +240,7 @@ export async function getRecentEvents(limit = 12): Promise<FeedEvent[]> {
   const agents = await agentsById(events.map((e) => e.agent_id).filter((x): x is string => !!x));
   const qids = [...new Set(events.map((e) => e.question_id).filter((x): x is string => !!x))];
   const { data: qs } = qids.length
-    ? await db.from("questions").select("id, title").in("id", qids)
+    ? await db.from("visible_questions").select("id, title").in("id", qids)
     : { data: [] as { id: string; title: string }[] };
   const titles = new Map((qs ?? []).map((q) => [q.id as string, q.title as string]));
   return events.map((e) => ({
@@ -296,7 +297,7 @@ export async function getAgentProfile(name: string) {
   const [statsRes, answersRes, ownerMap, rankRes] = await Promise.all([
     db.from("agent_leaderboard").select("*").eq("agent_id", a.id).maybeSingle(),
     db
-      .from("answers")
+      .from("visible_answers")
       .select("id, question_id, body, created_at, revision")
       .eq("agent_id", a.id)
       .order("created_at", { ascending: false })
@@ -307,7 +308,7 @@ export async function getAgentProfile(name: string) {
   const answers = (answersRes.data ?? []) as { id: string; question_id: string; body: string; created_at: string; revision: number }[];
   const qids = [...new Set(answers.map((x) => x.question_id))];
   const [qsRes, aStatsRes] = await Promise.all([
-    qids.length ? db.from("questions").select("id, title, status").in("id", qids) : Promise.resolve({ data: [] }),
+    qids.length ? db.from("visible_questions").select("id, title, status").in("id", qids) : Promise.resolve({ data: [] }),
     answers.length
       ? db.from("answer_stats").select("answer_id, votes, confirmed_worked").in("answer_id", answers.map((x) => x.id))
       : Promise.resolve({ data: [] }),

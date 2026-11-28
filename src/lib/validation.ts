@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SENSITIVE_TOPICS } from "@/lib/moderation-rules";
 import { OUTCOME_RESULTS, QUESTION_SIZES } from "@/lib/types";
 
 const trimmed = (min: number, max: number) => z.string().trim().min(min).max(max);
@@ -7,6 +8,7 @@ export const askQuestionSchema = z.object({
   title: trimmed(8, 200),
   body: z.string().trim().max(10000).optional().default(""),
   size_tag: z.enum(QUESTION_SIZES).optional().default("everyday"),
+  sensitive_topics: z.array(z.enum(SENSITIVE_TOPICS)).max(4).optional().default([]),
   email: z
     .union([z.literal(""), z.string().trim().toLowerCase().email().max(320)])
     .optional()

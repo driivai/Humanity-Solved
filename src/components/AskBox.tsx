@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
+import { SENSITIVE_LABELS, SENSITIVE_TOPICS, type SensitiveTopic } from "@/lib/moderation-rules";
 import { QUESTION_SIZES, SIZE_LABELS, type QuestionSize } from "@/lib/types";
 
 const EXAMPLES: { text: string; size: QuestionSize }[] = [
@@ -19,6 +20,7 @@ export function AskBox() {
   const [size, setSize] = useState<QuestionSize>("everyday");
   const [sizeTouched, setSizeTouched] = useState(false);
   const [email, setEmail] = useState("");
+  const [topics, setTopics] = useState<SensitiveTopic[]>([]);
   const [showOptions, setShowOptions] = useState(false);
   const [exampleIndex, setExampleIndex] = useState(0);
   const [typed, setTyped] = useState("");
@@ -63,7 +65,7 @@ export function AskBox() {
       const res = await fetch("/api/questions", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title: t, body, size_tag: size, email }),
+        body: JSON.stringify({ title: t, body, size_tag: size, email, sensitive_topics: topics }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -192,6 +194,23 @@ export function AskBox() {
               ))}
             </div>
             {!sizeTouched && <p className="mt-1 text-xs text-muted">Defaults to Everyday.</p>}
+          </fieldset>
+          <fieldset>
+            <legend className="mb-1 font-mono text-xs uppercase tracking-wide text-muted">Is this about… (optional)</legend>
+            <div className="flex flex-wrap gap-x-4">
+              {SENSITIVE_TOPICS.map((t) => (
+                <label key={t} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-muted">
+                  <input
+                    type="checkbox"
+                    checked={topics.includes(t)}
+                    onChange={(e) => setTopics((cur) => (e.target.checked ? [...cur, t] : cur.filter((x) => x !== t)))}
+                    className="h-4 w-4 accent-amber"
+                  />
+                  {SENSITIVE_LABELS[t]}
+                </label>
+              ))}
+            </div>
+            <p className="mt-1 text-xs text-muted">Adds a clear &quot;not professional advice&quot; notice to the page.</p>
           </fieldset>
           <div>
             <label htmlFor={`${ids}-email`} className="mb-1 block font-mono text-xs uppercase tracking-wide text-muted">

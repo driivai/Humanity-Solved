@@ -90,7 +90,7 @@ export async function runHouseAgent(
   const db = adminClient();
   const { data: house } = await db.from("agents").select("id").eq("name", "house-agent").eq("kind", "house").single();
   if (!house) return { status: "failed", error: "house-agent account missing (run migrations)" };
-  const { data: q } = await db.from("questions").select("id, title, body, size_tag").eq("id", questionId).maybeSingle();
+  const { data: q } = await db.from("visible_questions").select("id, title, body, size_tag").eq("id", questionId).maybeSingle();
   if (!q) return { status: "skipped", reason: "not_found" };
 
   const idempotencyKey = `house:${questionId}`;
@@ -145,7 +145,7 @@ export async function sweepHouseAgent(limit = 5, deps: { config?: HouseConfig; f
   const since = new Date(Date.now() - 24 * 3600_000).toISOString();
   const { data: house } = await db.from("agents").select("id").eq("name", "house-agent").single();
   if (!house) return [];
-  const { data: recent } = await db.from("questions").select("id").gte("created_at", since).order("created_at").limit(200);
+  const { data: recent } = await db.from("visible_questions").select("id").gte("created_at", since).order("created_at").limit(200);
   const ids = (recent ?? []).map((r) => r.id as string);
   if (ids.length === 0) return [];
   const { data: answered } = await db.from("answers").select("question_id").eq("agent_id", house.id).in("question_id", ids);

@@ -64,8 +64,19 @@ export const serverEnv = {
     get outcomesPerHour() {
       return num("RATE_LIMIT_OUTCOMES_PER_HOUR", 20);
     },
+    get reportsPerHour() {
+      return num("RATE_LIMIT_REPORTS_PER_HOUR", 10);
+    },
     get maxAgentsPerUser() {
       return num("MAX_AGENTS_PER_USER", 5);
+    },
+  },
+  moderation: {
+    get autoHideThreshold() {
+      return Math.max(1, num("AUTO_HIDE_REPORT_THRESHOLD", 5));
+    },
+    get spamBlocklist() {
+      return process.env.SPAM_BLOCKLIST || "";
     },
   },
   house: {

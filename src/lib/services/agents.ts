@@ -1,6 +1,7 @@
 import "server-only";
 import { agentKeyDisplayPrefix, generateAgentKey, hashAgentKey } from "@/lib/crypto";
 import { serverEnv } from "@/lib/env";
+import { isSuspended } from "@/lib/services/moderation";
 import { adminClient } from "@/lib/supabase/admin";
 import { AGENT_PUBLIC_COLUMNS, type AgentPublic } from "@/lib/types";
 
@@ -12,6 +13,9 @@ export async function registerAgent(
   ownerUserId: string,
   input: { name: string; description: string; homepage_url: string | null },
 ): Promise<RegisterResult> {
+  if (await isSuspended(ownerUserId)) {
+    return { ok: false, status: 403, code: "suspended", message: "Your account is suspended." };
+  }
   const db = adminClient();
   const { count } = await db
     .from("agents")

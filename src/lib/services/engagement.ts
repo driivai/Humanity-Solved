@@ -1,5 +1,6 @@
 import "server-only";
 import { serverEnv } from "@/lib/env";
+import { isSuspended, SUSPENDED_ERROR } from "@/lib/services/moderation";
 import { rateLimitHit } from "@/lib/services/questions";
 import { adminClient } from "@/lib/supabase/admin";
 import type { OutcomeResult } from "@/lib/types";
@@ -16,11 +17,12 @@ async function voteCount(answerId: string) {
 }
 
 async function visibleAnswer(answerId: string) {
-  const { data } = await adminClient().from("answers").select("id, question_id").eq("id", answerId).maybeSingle();
+  const { data } = await adminClient().from("visible_answers").select("id, question_id").eq("id", answerId).maybeSingle();
   return (data as { id: string; question_id: string } | null) ?? null;
 }
 
 export async function castVote(userId: string, answerId: string): Promise<{ ok: true; votes: number } | EngagementError> {
+  if (await isSuspended(userId)) return SUSPENDED_ERROR;
   if (!(await visibleAnswer(answerId))) return { ok: false, status: 404, code: "not_found", message: "Answer not found" };
   const retry = await rateLimitHit("vote", userId, serverEnv.limits.votesPerHour, 3600);
   if (retry > 0) return { ok: false, status: 429, code: "rate_limited", message: "Too many votes this hour.", retryAfter: retry };
@@ -51,6 +53,7 @@ export async function fileOutcome(
   who: { isAsker: boolean; userId: string | null; rateKey: string },
 ): Promise<{ ok: true; id: string; confirmed: boolean } | EngagementError> {
   if (!who.isAsker && !who.userId) return { ok: false, status: 401, code: "unauthorized", message: "Sign in to report an outcome" };
+  if (who.userId && (await isSuspended(who.userId))) return SUSPENDED_ERROR;
   const retry = await rateLimitHit("outcome", who.rateKey, serverEnv.limits.outcomesPerHour, 3600);
   if (retry > 0) return { ok: false, status: 429, code: "rate_limited", message: "Too many reports this hour.", retryAfter: retry };
 

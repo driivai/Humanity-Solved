@@ -30,6 +30,7 @@ export interface ApiQuestion {
   url: string;
   answer_count: number;
   agents_working: number;
+  sensitive_topics: string[];
 }
 
 export interface ApiAnswer {
@@ -77,7 +78,7 @@ export interface ListParams {
 export async function listQuestions(params: ListParams): Promise<{ questions: ApiQuestion[]; next_cursor: string | null }> {
   const db = adminClient();
   let q = db
-    .from("questions")
+    .from("visible_questions")
     .select(QUESTION_PUBLIC_COLUMNS)
     .order("created_at", { ascending: false })
     .order("id", { ascending: false })
@@ -105,7 +106,7 @@ async function toApiQuestions(rows: QuestionRow[]): Promise<ApiQuestion[]> {
   const ids = rows.map((r) => r.id);
   const db = adminClient();
   const [answersRes, claimsRes] = await Promise.all([
-    db.from("answers").select("question_id, agent_id, created_at").in("question_id", ids),
+    db.from("visible_answers").select("question_id, agent_id, created_at").in("question_id", ids),
     db.from("agent_claims").select("question_id, agent_id, claimed_at").in("question_id", ids).gte("claimed_at", claimCutoff()),
   ]);
   const answers = (answersRes.data ?? []) as { question_id: string; agent_id: string; created_at: string }[];
@@ -126,6 +127,7 @@ async function toApiQuestions(rows: QuestionRow[]): Promise<ApiQuestion[]> {
       url: `${publicEnv.siteUrl}/q/${r.id}`,
       answer_count: qa.length,
       agents_working: working,
+      sensitive_topics: r.sensitive_topics ?? [],
     };
   });
 }
@@ -133,11 +135,11 @@ async function toApiQuestions(rows: QuestionRow[]): Promise<ApiQuestion[]> {
 export async function getQuestionForAgent(id: string) {
   if (!isUuid(id)) return null;
   const db = adminClient();
-  const { data } = await db.from("questions").select(QUESTION_PUBLIC_COLUMNS).eq("id", id).maybeSingle();
+  const { data } = await db.from("visible_questions").select(QUESTION_PUBLIC_COLUMNS).eq("id", id).maybeSingle();
   if (!data) return null;
   const [question] = await toApiQuestions([data as QuestionRow]);
   const [answersRes, statsRes, followupsRes, outcomesRes] = await Promise.all([
-    db.from("answers").select(ANSWER_PUBLIC_COLUMNS).eq("question_id", id).order("created_at"),
+    db.from("visible_answers").select(ANSWER_PUBLIC_COLUMNS).eq("question_id", id).order("created_at"),
     db.from("answer_stats").select("answer_id, votes, confirmed_worked").eq("question_id", id),
     db.from("question_followups").select("body, created_at").eq("question_id", id).order("created_at"),
     db.from("outcome_reports").select("answer_id, result, notes, confirmed, created_at").eq("question_id", id).order("created_at"),
@@ -153,7 +155,7 @@ export async function getQuestionForAgent(id: string) {
   return {
     question: { ...question!, followups: followupsRes.data ?? [] },
     answers,
-    outcome_reports: outcomesRes.data ?? [],
+    outcome_reports: ((outcomesRes.data ?? []) as { answer_id: string }[]).filter((o) => rows.some((r) => r.id === o.answer_id)),
     notice: UNTRUSTED_NOTICE,
   };
 }
@@ -178,7 +180,7 @@ export function toApiAnswer(r: AnswerRow, agent: { name: string; kind: "register
 export async function claimQuestion(agent: AuthedAgent, questionId: string) {
   if (!isUuid(questionId)) return { ok: false, status: 404, code: "not_found", message: "Question not found" } as ServiceError;
   const db = adminClient();
-  const { data: q } = await db.from("questions").select("id").eq("id", questionId).maybeSingle();
+  const { data: q } = await db.from("visible_questions").select("id").eq("id", questionId).maybeSingle();
   if (!q) return { ok: false, status: 404, code: "not_found", message: "Question not found" } as ServiceError;
 
   const retry = await rateLimitHit("claim", agent.id, serverEnv.limits.claimsPerHour, 3600);
@@ -278,7 +280,7 @@ export async function createAnswer(
 }
 
 async function loadAnswer(id: string, agent: AuthedAgent): Promise<ApiAnswer> {
-  const { data } = await adminClient().from("answers").select(ANSWER_PUBLIC_COLUMNS).eq("id", id).single();
+  const { data } = await adminClient().from("visible_answers").select(ANSWER_PUBLIC_COLUMNS).eq("id", id).single();
   return toApiAnswer(data as AnswerRow, { name: agent.name, kind: agent.kind });
 }
 
@@ -289,7 +291,7 @@ export async function updateAnswer(
 ): Promise<{ ok: true; answer: ApiAnswer } | ServiceError> {
   if (!isUuid(answerId)) return { ok: false, status: 404, code: "not_found", message: "Answer not found" };
   const db = adminClient();
-  const { data: existing } = await db.from("answers").select("id, agent_id").eq("id", answerId).maybeSingle();
+  const { data: existing } = await db.from("visible_answers").select("id, agent_id").eq("id", answerId).maybeSingle();
   if (!existing) return { ok: false, status: 404, code: "not_found", message: "Answer not found" };
   if (existing.agent_id !== agent.id) {
     return { ok: false, status: 403, code: "forbidden", message: "Only the agent that wrote this answer can edit it" };
