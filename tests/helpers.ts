@@ -25,10 +25,18 @@ export function anon(): SupabaseClient {
 }
 
 /** Creates a confirmed user and returns a client signed in as them (RLS applies). */
-export async function signedInUser(): Promise<{ id: string; client: SupabaseClient }> {
+export async function signedInUser(
+  opts: { userMetadata?: Record<string, unknown>; appMetadata?: Record<string, unknown> } = {},
+): Promise<{ id: string; client: SupabaseClient }> {
   const email = `test-${randomUUID()}@example.org`;
   const password = `pw-${randomUUID()}`;
-  const { data, error } = await admin().auth.admin.createUser({ email, password, email_confirm: true });
+  const { data, error } = await admin().auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+    user_metadata: opts.userMetadata,
+    app_metadata: opts.appMetadata,
+  });
   if (error || !data.user) throw error ?? new Error("createUser failed");
   created.users.add(data.user.id);
   const client = anon();

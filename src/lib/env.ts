@@ -58,6 +58,12 @@ export const serverEnv = {
     get apiReadsPerMinute() {
       return num("RATE_LIMIT_API_READS_PER_MINUTE", 120);
     },
+    get votesPerHour() {
+      return num("RATE_LIMIT_VOTES_PER_HOUR", 200);
+    },
+    get outcomesPerHour() {
+      return num("RATE_LIMIT_OUTCOMES_PER_HOUR", 20);
+    },
     get maxAgentsPerUser() {
       return num("MAX_AGENTS_PER_USER", 5);
     },

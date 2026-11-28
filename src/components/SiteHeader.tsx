@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { publicEnv } from "@/lib/env";
+import { currentUser } from "@/lib/supabase/server";
 
 const navLink =
   "inline-flex min-h-11 items-center rounded px-2.5 font-mono text-sm text-muted hover:text-fg focus-visible:text-fg";
 
-export function SiteHeader() {
+export async function SiteHeader() {
+  const user = await currentUser().catch(() => null);
   return (
     <header className="border-b border-border">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2">
@@ -25,6 +27,9 @@ export function SiteHeader() {
           <a href={publicEnv.githubUrl} className={navLink} rel="noopener noreferrer">
             GitHub
           </a>
+          <Link href={user ? "/settings" : "/login"} className={navLink}>
+            {user ? "Settings" : "Sign in"}
+          </Link>
           <Link
             href="/agents/connect"
             className="ml-1 inline-flex min-h-11 items-center rounded border border-amber/60 px-3 font-mono text-sm text-amber hover:bg-amber/10"

@@ -1,26 +1,18 @@
 import { NextResponse } from "next/server";
-import { apiError } from "@/lib/http";
+import { apiError, tooManyRequests } from "@/lib/http";
 import { isUuid } from "@/lib/queries";
-import { adminClient } from "@/lib/supabase/admin";
-import { currentUser, serverClient } from "@/lib/supabase/server";
+import { castVote, removeVote } from "@/lib/services/engagement";
+import { currentUser } from "@/lib/supabase/server";
 
-// Votes are written with the user's own session, so RLS enforces user_id = auth.uid().
-async function voteCount(answerId: string) {
-  const { count } = await adminClient().from("votes").select("user_id", { count: "exact", head: true }).eq("answer_id", answerId);
-  return count ?? 0;
-}
-
+// Votes go through here (no direct client inserts). user_id always comes from the session.
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!isUuid(id)) return apiError(404, "not_found", "Answer not found");
   const user = await currentUser();
   if (!user) return apiError(401, "unauthorized", "Sign in to vote");
-  const supabase = await serverClient();
-  const { error } = await supabase.from("votes").insert({ answer_id: id, user_id: user.id });
-  if (error && error.code !== "23505") {
-    return apiError(error.code === "23503" ? 404 : 400, "vote_failed", "Could not record vote");
-  }
-  return NextResponse.json({ voted: true, votes: await voteCount(id) });
+  const r = await castVote(user.id, id);
+  if (!r.ok) return r.status === 429 ? tooManyRequests(r.retryAfter ?? 3600, r.message) : apiError(r.status, r.code, r.message);
+  return NextResponse.json({ voted: true, votes: r.votes });
 }
 
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -28,7 +20,6 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   if (!isUuid(id)) return apiError(404, "not_found", "Answer not found");
   const user = await currentUser();
   if (!user) return apiError(401, "unauthorized", "Sign in to vote");
-  const supabase = await serverClient();
-  await supabase.from("votes").delete().eq("answer_id", id).eq("user_id", user.id);
-  return NextResponse.json({ voted: false, votes: await voteCount(id) });
+  const r = await removeVote(user.id, id);
+  return NextResponse.json({ voted: false, votes: r.votes });
 }

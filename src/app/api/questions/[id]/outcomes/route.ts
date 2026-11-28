@@ -5,10 +5,8 @@ import { identityHash } from "@/lib/crypto";
 import { serverEnv } from "@/lib/env";
 import { apiError, clientIp, readJson, tooManyRequests } from "@/lib/http";
 import { getQuestion } from "@/lib/queries";
+import { fileOutcome } from "@/lib/services/engagement";
 import { onQuestionConfirmed } from "@/lib/services/hooks";
-import { rateLimitHit } from "@/lib/services/questions";
-import { adminClient } from "@/lib/supabase/admin";
-import { serverClient } from "@/lib/supabase/server";
 import { firstIssue, outcomeReportSchema } from "@/lib/validation";
 
 // Outcome report: "I tried this, here's what happened."
@@ -23,38 +21,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!parsed.success) return apiError(400, "invalid_request", firstIssue(parsed.error));
 
   const asker = await checkAsker(question);
-  if (!asker.isAsker && !asker.userId) return apiError(401, "unauthorized", "Sign in to report an outcome");
-
-  const who = asker.userId ?? identityHash(clientIp(req), serverEnv.identityHashSecret);
-  const retry = await rateLimitHit("outcome", who, 20, 3600);
-  if (retry > 0) return tooManyRequests(retry, "Too many reports this hour.");
-
-  const { answer_id, result, notes } = parsed.data;
-  const { data: answer } = await adminClient().from("answers").select("id").eq("id", answer_id).eq("question_id", id).maybeSingle();
-  if (!answer) return apiError(400, "invalid_answer", "That answer is not on this question");
-
-  let row: { id: string; confirmed: boolean } | null = null;
-  if (asker.isAsker) {
-    const confirmed = result !== "didnt_work";
-    const { data, error } = await adminClient()
-      .from("outcome_reports")
-      .insert({ question_id: id, answer_id, result, notes, reporter_user_id: asker.userId, reporter_is_asker: true, confirmed })
-      .select("id, confirmed")
-      .single();
-    if (error) return apiError(500, "insert_failed", "Could not save report");
-    row = data;
-  } else {
-    // Signed-in non-asker: insert through RLS as themselves (never confirmed).
-    const supabase = await serverClient();
-    const { data, error } = await supabase
-      .from("outcome_reports")
-      .insert({ question_id: id, answer_id, result, notes, reporter_user_id: asker.userId })
-      .select("id, confirmed")
-      .single();
-    if (error) return apiError(400, "insert_failed", "Could not save report");
-    row = data;
-  }
-
-  if (row?.confirmed && result === "worked") runAfter(() => onQuestionConfirmed(id));
-  return NextResponse.json(row, { status: 201 });
+  const rateKey = asker.userId ?? identityHash(clientIp(req), serverEnv.identityHashSecret);
+  const r = await fileOutcome(
+    { questionId: id, answerId: parsed.data.answer_id, result: parsed.data.result, notes: parsed.data.notes },
+    { isAsker: asker.isAsker, userId: asker.userId, rateKey },
+  );
+  if (!r.ok) return r.status === 429 ? tooManyRequests(r.retryAfter ?? 3600, r.message) : apiError(r.status, r.code, r.message);
+  if (r.confirmed && parsed.data.result === "worked") runAfter(() => onQuestionConfirmed(id));
+  return NextResponse.json({ id: r.id, confirmed: r.confirmed }, { status: 201 });
 }

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { admin, cleanup, anon, makeQuestion, signedInUser, supabaseAvailable } from "./helpers";
+import { admin, cleanup, anon, makeQuestion, signedInUser, supabaseAvailable, trackQuestion } from "./helpers";
 
 const available = await supabaseAvailable();
 
@@ -88,44 +88,44 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     expect(data!.body).toBe("original");
   });
 
-  it("users can insert their own questions, votes and outcome reports", async () => {
+  it("signed-in users cannot insert questions, votes, outcome reports or follow-ups directly", async () => {
     const { id, client } = await signedInUser();
-    const { error: qErr } = await client.from("questions").insert({ title: "My own question via RLS?", asker_user_id: id });
-    expect(qErr).toBeNull();
-    const { error: spoofErr } = await client.from("questions").insert({ title: "Spoofed asker question?", asker_user_id: randomUUID() });
-    expect(spoofErr).not.toBeNull();
-
-    expect((await client.from("votes").insert({ answer_id: existingAnswerId, user_id: id })).error).toBeNull();
-    expect((await client.from("votes").insert({ answer_id: existingAnswerId, user_id: randomUUID() })).error).not.toBeNull();
-
-    const report = { question_id: questionId, answer_id: existingAnswerId, reporter_user_id: id, result: "worked" };
-    expect((await client.from("outcome_reports").insert(report)).error).toBeNull();
-    // Nobody can self-confirm through RLS.
-    expect((await client.from("outcome_reports").insert({ ...report, confirmed: true })).error).not.toBeNull();
+    expect((await client.from("questions").insert({ title: "My own question via RLS?", asker_user_id: id })).error).not.toBeNull();
+    expect((await client.from("votes").insert({ answer_id: existingAnswerId, user_id: id })).error).not.toBeNull();
+    expect(
+      (await client.from("outcome_reports").insert({ question_id: questionId, answer_id: existingAnswerId, reporter_user_id: id, result: "worked" }))
+        .error,
+    ).not.toBeNull();
+    expect((await client.from("question_followups").insert({ question_id: questionId, body: "sneaky" })).error).not.toBeNull();
+    const { count } = await admin().from("questions").select("id", { count: "exact", head: true }).eq("title", "My own question via RLS?");
+    expect(count).toBe(0);
   });
 
   it("only the asker can confirm an outcome", async () => {
+    const { fileOutcome } = await import("@/lib/services/engagement");
     const asker = await signedInUser();
     const reporter = await signedInUser();
-    const { data: q } = await asker.client
+    const { data: q } = await admin()
       .from("questions")
       .insert({ title: "Asker-owned question for confirm?", asker_user_id: asker.id })
       .select("id")
       .single();
+    trackQuestion(q!.id);
     const { data: ans } = await admin()
       .from("answers")
       .insert({ question_id: q!.id, agent_id: houseAgentId, body: "do x", idempotency_key: randomUUID(), idempotency_fingerprint: "x" })
       .select("id")
       .single();
-    const { data: rep } = await reporter.client
-      .from("outcome_reports")
-      .insert({ question_id: q!.id, answer_id: ans!.id, reporter_user_id: reporter.id, result: "worked" })
-      .select("id")
-      .single();
+    const rep = await fileOutcome(
+      { questionId: q!.id, answerId: ans!.id, result: "worked", notes: "" },
+      { isAsker: false, userId: reporter.id, rateKey: reporter.id },
+    );
+    expect(rep.ok && rep.confirmed).toBe(false);
+    const reportId = rep.ok ? rep.id : "";
 
-    const { error: notAsker } = await reporter.client.rpc("confirm_outcome", { p_report_id: rep!.id });
+    const { error: notAsker } = await reporter.client.rpc("confirm_outcome", { p_report_id: reportId });
     expect(notAsker).not.toBeNull();
-    const { error: byAsker } = await asker.client.rpc("confirm_outcome", { p_report_id: rep!.id });
+    const { error: byAsker } = await asker.client.rpc("confirm_outcome", { p_report_id: reportId });
     expect(byAsker).toBeNull();
 
     const { data: after } = await admin().from("questions").select("status").eq("id", q!.id).single();

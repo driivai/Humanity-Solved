@@ -1,6 +1,0 @@
-{
-  "crons": [
-    { "path": "/api/internal/house-agent", "schedule": "*/5 * * * *" },
-    { "path": "/api/internal/mirror", "schedule": "*/10 * * * *" }
-  ]
-}
