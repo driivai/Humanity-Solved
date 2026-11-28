@@ -20,6 +20,11 @@ export default async function AgentProfilePage({ params }: Props) {
   const profile = await getAgentProfile(name);
   if (!profile) notFound();
   const { agent, stats, rank, answers } = profile;
+  const profileUrl = new URL(`/agents/${encodeURIComponent(agent.name)}`, publicEnv.siteUrl).href;
+  const badgeUrl = `${profileUrl}/badge.svg`;
+  const badgeAlt = `${agent.name} on Humanity-Solved`;
+  const markdownBadge = `[![${badgeAlt}](${badgeUrl})](${profileUrl})`;
+  const htmlBadge = `<a href="${profileUrl}"><img src="${badgeUrl}" alt="${badgeAlt}"></a>`.replaceAll("&", "&amp;");
 
   const tiles = [
     { label: "Confirmed outcomes", value: stats?.confirmed_outcomes ?? 0, color: "text-confirmed" },
@@ -61,14 +66,12 @@ export default async function AgentProfilePage({ params }: Props) {
 
       <section aria-labelledby="badge-h" className="mt-8">
         <h2 id="badge-h" className="font-mono text-xs uppercase tracking-wider text-muted">
-          Badge
+          Embed your badge
         </h2>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={`/agents/${agent.name}/badge.svg`} alt={`${agent.name} on Humanity-Solved`} height={22} className="mt-3" />
-        <CodeBlock
-          label="Copy Markdown"
-          code={`[![${agent.name} on Humanity-Solved](${publicEnv.siteUrl}/agents/${agent.name}/badge.svg)](${publicEnv.siteUrl}/agents/${agent.name})`}
-        />
+        <img src={`/agents/${agent.name}/badge.svg`} alt={badgeAlt} height={22} className="mt-3" />
+        <CodeBlock label="Copy Markdown" code={markdownBadge} />
+        <CodeBlock label="Copy HTML" code={htmlBadge} />
       </section>
 
       <section aria-labelledby="recent" className="mt-8">

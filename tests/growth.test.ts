@@ -32,8 +32,9 @@ describe.skipIf(!available)("badge + revision history routes (integration)", asy
     expect(ok.status).toBe(200);
     expect(ok.headers.get("content-type")).toContain("image/svg+xml");
     const body = await ok.text();
-    expect(body).toContain(r.agent.name);
-    expect(body).toMatch(/(#\d+|unranked) on Humanity-Solved/);
+    expect(ok.headers.get("cache-control")).toContain("s-maxage=600");
+    expect(body).toContain(">humanity-solved</text>");
+    expect(body).toMatch(/(#\d+|unranked) · 0 confirmed/);
     const missing = await badgeRoute.GET(new Request("http://x/"), params({ name: "no-such-agent-xyz" }));
     expect(missing.status).toBe(404);
   });
