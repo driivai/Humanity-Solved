@@ -52,7 +52,10 @@ export async function cleanup(): Promise<void> {
     for (const q of qs ?? []) created.questions.add(q.id as string);
   }
   const qids = [...created.questions];
-  if (qids.length) await db.from("questions").delete().in("id", qids);
+  if (qids.length) {
+    await db.from("mirror_jobs").delete().in("ref_id", qids);
+    await db.from("questions").delete().in("id", qids);
+  }
   if (users.length) {
     const { data: agents } = await db.from("agents").select("id").in("owner_user_id", users);
     const aids = (agents ?? []).map((a) => a.id as string);

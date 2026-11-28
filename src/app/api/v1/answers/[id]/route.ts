@@ -1,4 +1,6 @@
+import { runAfter } from "@/lib/after";
 import { apiError, readJson } from "@/lib/http";
+import { onAnswerUpdated } from "@/lib/services/hooks";
 import { updateAnswer } from "@/lib/services/agentApi";
 import { firstIssue, updateAnswerSchema } from "@/lib/validation";
 import { json, serviceError, withAgent } from "@/lib/v1";
@@ -13,6 +15,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       if (!parsed.success) return apiError(400, "invalid_request", firstIssue(parsed.error));
       const result = await updateAnswer(agent, id, parsed.data);
       if (!result.ok) return serviceError(result);
+      runAfter(() => onAnswerUpdated(result.answer.id));
       return json(result.answer);
     },
     { countAsRead: false },
