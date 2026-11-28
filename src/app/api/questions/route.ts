@@ -7,6 +7,7 @@ import { apiError, clientIp, readJson, tooManyRequests } from "@/lib/http";
 import { onQuestionCreated } from "@/lib/services/hooks";
 import { createQuestion } from "@/lib/services/questions";
 import { currentUser } from "@/lib/supabase/server";
+import { TURNSTILE_FAILED_MESSAGE, verifyTurnstile } from "@/lib/turnstile";
 import { askQuestionSchema, firstIssue } from "@/lib/validation";
 
 // Website ask endpoint. No account needed; rate limited by (hashed) IP.
@@ -14,8 +15,12 @@ export async function POST(req: Request) {
   const parsed = askQuestionSchema.safeParse(await readJson(req));
   if (!parsed.success) return apiError(400, "invalid_request", firstIssue(parsed.error));
 
+  const ip = clientIp(req);
+  const human = await verifyTurnstile(parsed.data.turnstile_token, ip);
+  if (!human.ok) return apiError(403, "turnstile_failed", TURNSTILE_FAILED_MESSAGE);
+
   const user = await currentUser();
-  const ipHash = identityHash(clientIp(req), serverEnv.identityHashSecret);
+  const ipHash = identityHash(ip, serverEnv.identityHashSecret);
   const askerTokenHash = await ensureAskerTokenHash();
 
   const result = await createQuestion(

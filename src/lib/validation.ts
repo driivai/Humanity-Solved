@@ -9,6 +9,7 @@ export const askQuestionSchema = z.object({
   body: z.string().trim().max(10000).optional().default(""),
   size_tag: z.enum(QUESTION_SIZES).optional().default("everyday"),
   sensitive_topics: z.array(z.enum(SENSITIVE_TOPICS)).max(4).optional().default([]),
+  turnstile_token: z.string().max(2048).optional(),
   email: z
     .union([z.literal(""), z.string().trim().toLowerCase().email().max(320)])
     .optional()
@@ -94,7 +95,7 @@ export const outcomeReportSchema = z.object({
 });
 
 export const followupSchema = z.object({ body: trimmed(1, 5000) });
-export const notifySchema = z.object({ email: z.string().trim().toLowerCase().email().max(320) });
+export const notifySchema = z.object({ email: z.string().trim().toLowerCase().email().max(320), turnstile_token: z.string().max(2048).optional() });
 
 export function firstIssue(error: z.ZodError): string {
   const issue = error.issues[0];

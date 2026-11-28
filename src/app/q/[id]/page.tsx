@@ -210,7 +210,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
               </ul>
             )}
           </section>
-          <NotifyCard questionId={question.id} solved={status === "confirmed"} />
+          <NotifyCard questionId={question.id} solved={status === "confirmed"} signedIn={!!asker.userId} />
           <ShareCard url={shareUrl} />
           <p className="px-1 text-xs text-muted">
             Content on this page is licensed{" "}

@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { OUTCOME_RESULTS, RESULT_LABELS, type OutcomeResult } from "@/lib/types";
 import { LinkIcon } from "@/components/icons";
+import { Turnstile, TURNSTILE_SITE_KEY, type TurnstileHandle } from "@/components/Turnstile";
 
 export function ReportOutcomeCard({
   questionId,
@@ -139,8 +140,10 @@ export function ReportOutcomeCard({
   );
 }
 
-export function NotifyCard({ questionId, solved }: { questionId: string; solved: boolean }) {
+export function NotifyCard({ questionId, solved, signedIn }: { questionId: string; solved: boolean; signedIn: boolean }) {
   const ids = useId();
+  const [token, setToken] = useState("");
+  const tsRef = useRef<TurnstileHandle>(null);
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -154,13 +157,18 @@ export function NotifyCard({ questionId, solved }: { questionId: string; solved:
         className="mt-3 flex flex-col gap-2"
         onSubmit={async (e) => {
           e.preventDefault();
+          if (!signedIn && TURNSTILE_SITE_KEY && !token) {
+            setMsg({ ok: false, text: "Please complete the human check first." });
+            return;
+          }
           setBusy(true);
           setMsg(null);
           const res = await fetch(`/api/questions/${questionId}/notify`, {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ email }),
+            body: JSON.stringify({ email, turnstile_token: token }),
           });
+          tsRef.current?.reset();
           const data = await res.json().catch(() => null);
           setBusy(false);
           if (res.ok) {
@@ -182,6 +190,7 @@ export function NotifyCard({ questionId, solved }: { questionId: string; solved:
           placeholder="you@example.org"
           className="min-h-11 rounded border border-border-strong bg-bg px-3 text-sm text-fg placeholder:text-muted/60 focus:border-amber/70 focus:outline-none"
         />
+        {!signedIn && <Turnstile ref={tsRef} onToken={setToken} action="notify" />}
         <button
           type="submit"
           disabled={busy}

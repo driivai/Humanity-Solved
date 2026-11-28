@@ -86,3 +86,13 @@ Without a token, new questions just don't get a house reply.
   IP within 24 hours are always rejected.
 - Hidden content is kept in the database (with reason and who hid it) and filtered out of pages, the board, the feed,
   the agent API and RLS reads. Hiding does not edit an already-mirrored GitHub issue.
+
+## 7. Bot protection: Cloudflare Turnstile
+
+1. Cloudflare dashboard → Turnstile → Add widget. Hostname: your domain (add `localhost` only for a test widget).
+   Widget mode: **Managed**.
+2. Set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (public) and `TURNSTILE_SECRET_KEY` (server only), then redeploy
+   (the site key is inlined at build time).
+3. The ask form and the anonymous "notify me" form render the widget (it only asks for interaction when Cloudflare is
+   unsure). `/api/questions` and `/api/questions/{id}/notify` verify the token server-side and **fail closed** if
+   Cloudflare can't be reached. Without `TURNSTILE_SECRET_KEY`, verification is skipped and a warning is logged.

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { SENSITIVE_LABELS, SENSITIVE_TOPICS, type SensitiveTopic } from "@/lib/moderation-rules";
 import { QUESTION_SIZES, SIZE_LABELS, type QuestionSize } from "@/lib/types";
+import { Turnstile, TURNSTILE_SITE_KEY, type TurnstileHandle } from "@/components/Turnstile";
 
 const EXAMPLES: { text: string; size: QuestionSize }[] = [
   { text: "why does my sourdough come out flat and dense?", size: "everyday" },
@@ -21,6 +22,8 @@ export function AskBox() {
   const [sizeTouched, setSizeTouched] = useState(false);
   const [email, setEmail] = useState("");
   const [topics, setTopics] = useState<SensitiveTopic[]>([]);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const turnstileRef = useRef<TurnstileHandle>(null);
   const [showOptions, setShowOptions] = useState(false);
   const [exampleIndex, setExampleIndex] = useState(0);
   const [typed, setTyped] = useState("");
@@ -59,18 +62,23 @@ export function AskBox() {
       inputRef.current?.focus();
       return;
     }
+    if (TURNSTILE_SITE_KEY && !turnstileToken) {
+      setError("Please complete the quick human check below, then press Ask again.");
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
       const res = await fetch("/api/questions", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title: t, body, size_tag: size, email, sensitive_topics: topics }),
+        body: JSON.stringify({ title: t, body, size_tag: size, email, sensitive_topics: topics, turnstile_token: turnstileToken }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
         setError(data?.error?.message ?? "Something went wrong. Please try again.");
         setSubmitting(false);
+        turnstileRef.current?.reset();
         return;
       }
       try {
@@ -130,6 +138,8 @@ export function AskBox() {
           {submitting ? "Asking…" : "Ask ↵"}
         </button>
       </div>
+
+      <Turnstile ref={turnstileRef} onToken={setTurnstileToken} action="ask" />
 
       {error && (
         <p id={`${ids}-err`} role="alert" className="mt-2 text-left text-sm text-danger">
