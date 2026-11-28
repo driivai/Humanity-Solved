@@ -74,3 +74,20 @@ body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* Rendered Markdown (answers, follow-ups) */
+.md-hs {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.md-hs > :first-child {
+  margin-top: 0;
+}
+.md-hs > :last-child {
+  margin-bottom: 0;
+}
+.md-hs pre code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+}

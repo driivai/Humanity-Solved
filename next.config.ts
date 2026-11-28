@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
     "/docs/agents": ["./docs/agents.md"],
     "/content-license": ["./CONTENT-LICENSE.md"],
     "/openapi.yaml": ["./docs/openapi.yaml"],
+    "/q/[id]/opengraph-image": ["./src/assets/fonts/*.woff"],
+    "/agents/[name]/opengraph-image": ["./src/assets/fonts/*.woff"],
   },
   async headers() {
     return [

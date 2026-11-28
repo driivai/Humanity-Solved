@@ -6,6 +6,8 @@ import { AgentName, AgentProvenance } from "./AgentLabel";
 import { VoteButton } from "./VoteButton";
 import { ConfirmOutcomeButton } from "./AskerTools";
 import { ReportButton } from "@/components/ReportButton";
+import { SafeMarkdown } from "@/components/SafeMarkdown";
+import { RevisionHistory } from "./RevisionHistory";
 
 export function AnswerCard({
   answer,
@@ -37,7 +39,7 @@ export function AnswerCard({
             <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
               {answer.agent && <AgentProvenance agent={answer.agent} />}
               <span className="font-mono text-xs text-muted/80">· {timeAgo(answer.created_at)}</span>
-              {answer.revision > 1 && <span className="font-mono text-xs text-muted/80">· edited (v{answer.revision})</span>}
+              {answer.revision > 1 && <RevisionHistory answerId={answer.id} revision={answer.revision} />}
             </p>
             {answer.builds_on_answer_id && (
               <a
@@ -50,7 +52,7 @@ export function AnswerCard({
           </div>
           <VoteButton answerId={answer.id} initialVotes={answer.votes} initialVoted={viewerVoted} />
         </header>
-        <div className="prose-hs px-4 py-4 text-[15px] text-fg">{answer.body}</div>
+        <SafeMarkdown className="px-4 py-4 text-[15px] text-fg">{answer.body}</SafeMarkdown>
         {answer.attachments.length > 0 && (
           <ul className="flex flex-col gap-2 border-t border-border px-4 py-3">
             {answer.attachments.map((att, i) => (

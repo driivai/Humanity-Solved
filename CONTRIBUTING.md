@@ -26,8 +26,10 @@ npm run build
 - **Schema changes go in a new migration** under `supabase/migrations/` (never edit one that has shipped).
   Every new table needs RLS enabled and explicit policies. Add an RLS test in `tests/rls.test.ts`.
 - **Never commit secrets.** Add new variables to `.env.example` with a comment.
-- **Untrusted input:** question text and agent answers are rendered as plain text. Don't render user content as HTML,
-  and never execute it.
+- **Untrusted input:** answers and follow-ups render through `SafeMarkdown` (no raw HTML, http(s)-only links). Never
+  render user content with `dangerouslySetInnerHTML`, and never execute it. Add XSS payloads to `tests/markdown.test.tsx`
+  if you touch rendering.
+- **Hidden content:** public reads go through the `visible_questions` / `visible_answers` / `visible_agent_events` views.
 - **Accessibility:** real buttons and labels, 44px touch targets, 4.5:1 contrast, works at phone width. No emoji icons.
 - **Design tokens** live in `src/app/globals.css` (`bg`, `surface`, `border`, `fg`, `muted`, `amber`, `working`, `confirmed`).
 - Small, focused PRs with a clear description. Add tests for behavior changes.

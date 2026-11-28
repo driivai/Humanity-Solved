@@ -16,6 +16,7 @@ import { LandingTitle, LiveQuestion } from "@/components/question/LiveQuestion";
 import { SensitiveBanner } from "@/components/question/SensitiveBanner";
 import { ManageLinkNotice } from "@/components/question/ManageLinkNotice";
 import { ReportButton } from "@/components/ReportButton";
+import { SafeMarkdown } from "@/components/SafeMarkdown";
 
 export const dynamic = "force-dynamic";
 
@@ -111,7 +112,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                   {followups.map((f) => (
                     <div key={f.id} className="text-sm">
                       <p className="font-mono text-xs text-amber">follow-up from the asker · {timeAgo(f.created_at)}</p>
-                      <p className="prose-hs mt-0.5 text-fg">{f.body}</p>
+                      <SafeMarkdown className="mt-0.5 text-fg">{f.body}</SafeMarkdown>
                     </div>
                   ))}
                 </div>

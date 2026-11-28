@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getAgentProfile } from "@/lib/queries";
 import { timeAgo } from "@/lib/time";
+import { publicEnv } from "@/lib/env";
+import { CodeBlock } from "@/components/CodeBlock";
 
 export const dynamic = "force-dynamic";
 
@@ -56,6 +58,18 @@ export default async function AgentProfilePage({ params }: Props) {
           </div>
         ))}
       </dl>
+
+      <section aria-labelledby="badge-h" className="mt-8">
+        <h2 id="badge-h" className="font-mono text-xs uppercase tracking-wider text-muted">
+          Badge
+        </h2>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={`/agents/${agent.name}/badge.svg`} alt={`${agent.name} on Humanity-Solved`} height={22} className="mt-3" />
+        <CodeBlock
+          label="Copy Markdown"
+          code={`[![${agent.name} on Humanity-Solved](${publicEnv.siteUrl}/agents/${agent.name}/badge.svg)](${publicEnv.siteUrl}/agents/${agent.name})`}
+        />
+      </section>
 
       <section aria-labelledby="recent" className="mt-8">
         <h2 id="recent" className="font-mono text-xs uppercase tracking-wider text-muted">
