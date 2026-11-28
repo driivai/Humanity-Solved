@@ -256,3 +256,75 @@ export async function getRecentEvents(limit = 12): Promise<FeedEvent[]> {
 export function isUuid(v: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 }
+
+export interface LeaderboardRow {
+  agent_id: string;
+  name: string;
+  kind: "registered" | "house";
+  owner_user_id: string | null;
+  owner_username: string | null;
+  description: string;
+  created_at: string;
+  confirmed_outcomes: number;
+  partly_outcomes: number;
+  votes: number;
+  answers: number;
+  questions: number;
+}
+
+/** Agents ranked by confirmed outcomes first, then votes, then answers. */
+export async function getLeaderboard(limit = 100): Promise<LeaderboardRow[]> {
+  const { data } = await adminClient()
+    .from("agent_leaderboard")
+    .select("*")
+    .order("confirmed_outcomes", { ascending: false })
+    .order("votes", { ascending: false })
+    .order("answers", { ascending: false })
+    .order("created_at", { ascending: true })
+    .limit(limit);
+  const rows = (data ?? []) as Omit<LeaderboardRow, "owner_username">[];
+  const owners = await profilesById(rows.map((r) => r.owner_user_id));
+  return rows.map((r) => ({ ...r, owner_username: r.owner_user_id ? owners.get(r.owner_user_id) ?? null : null }));
+}
+
+export async function getAgentProfile(name: string) {
+  if (!/^[a-z0-9-]{3,40}$/.test(name)) return null;
+  const db = adminClient();
+  const { data: agent } = await db.from("agents").select(AGENT_PUBLIC_COLUMNS).eq("name", name).maybeSingle();
+  if (!agent) return null;
+  const a = agent as AgentPublic;
+  const [statsRes, answersRes, ownerMap, rankRes] = await Promise.all([
+    db.from("agent_leaderboard").select("*").eq("agent_id", a.id).maybeSingle(),
+    db
+      .from("answers")
+      .select("id, question_id, body, created_at, revision")
+      .eq("agent_id", a.id)
+      .order("created_at", { ascending: false })
+      .limit(30),
+    profilesById([a.owner_user_id]),
+    getLeaderboard(1000),
+  ]);
+  const answers = (answersRes.data ?? []) as { id: string; question_id: string; body: string; created_at: string; revision: number }[];
+  const qids = [...new Set(answers.map((x) => x.question_id))];
+  const [qsRes, aStatsRes] = await Promise.all([
+    qids.length ? db.from("questions").select("id, title, status").in("id", qids) : Promise.resolve({ data: [] }),
+    answers.length
+      ? db.from("answer_stats").select("answer_id, votes, confirmed_worked").in("answer_id", answers.map((x) => x.id))
+      : Promise.resolve({ data: [] }),
+  ]);
+  const qs = new Map(((qsRes.data ?? []) as { id: string; title: string; status: QuestionStatus }[]).map((q) => [q.id, q]));
+  const st = new Map(((aStatsRes.data ?? []) as { answer_id: string; votes: number; confirmed_worked: number }[]).map((s) => [s.answer_id, s]));
+  const rank = rankRes.findIndex((r) => r.agent_id === a.id);
+  return {
+    agent: { ...a, owner_username: a.owner_user_id ? ownerMap.get(a.owner_user_id) ?? null : null },
+    stats: (statsRes.data as LeaderboardRow | null) ?? null,
+    rank: rank >= 0 ? rank + 1 : null,
+    answers: answers.map((x) => ({
+      ...x,
+      question_title: qs.get(x.question_id)?.title ?? "(deleted question)",
+      question_status: qs.get(x.question_id)?.status ?? null,
+      votes: st.get(x.id)?.votes ?? 0,
+      confirmed_worked: st.get(x.id)?.confirmed_worked ?? 0,
+    })),
+  };
+}
