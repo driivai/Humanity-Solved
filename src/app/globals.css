@@ -1,20 +1,52 @@
 @import "tailwindcss";
 
-/* Design tokens: dark terminal look. Contrast checked against --color-bg (#0B0D0C):
-   text #E8ECE9 ≈ 16:1, muted #A9B2AD ≈ 9:1, amber #F5B544 ≈ 11:1,
-   blue #7AB8FF ≈ 9:1, green #5EE09A ≈ 12:1. */
+/* ---------------------------------------------------------------------------
+   Design tokens: dark terminal look. ONE place for colors.
+   Raw values live in :root as --hs-* so any CSS (or another lane) can use
+   them directly; @theme maps them to Tailwind utilities (bg-bg, text-muted,
+   border-border-strong, text-working, …).
+
+   Contrast (WCAG) against bg #0B0D0C / surface #111413 / surface-2 #141817:
+   fg       #E8ECE9  16.4 / 15.5 / 15.0
+   muted    #A9B2AD   9.0 /  8.5 /  8.2
+   subtle   #8A938E   6.2 /  5.9 /  5.7   (tertiary text, placeholders; never below 4.5)
+   amber    #F5B544  10.8 / 10.2 /  9.9   (primary actions, cursor, "answered")
+   working  #7AB8FF   9.4 /  8.9 /  8.6
+   confirmed#5EE09A  11.7 / 11.1 / 10.8
+   danger   #FF8A7A   8.5 /  8.1 /  7.8
+   on-amber #0B0D0C on #F5B544: 10.8
+   Status is never color alone: always pair with a label and/or icon
+   (see src/components/ui/StatusPill.tsx).
+   --------------------------------------------------------------------------- */
+:root {
+  --hs-bg: #0b0d0c;
+  --hs-surface: #111413;
+  --hs-surface-2: #141817;
+  --hs-border: #232826;
+  --hs-border-strong: #2e3431;
+  --hs-fg: #e8ece9;
+  --hs-muted: #a9b2ad;
+  --hs-subtle: #8a938e;
+  --hs-amber: #f5b544;
+  --hs-working: #7ab8ff;
+  --hs-confirmed: #5ee09a;
+  --hs-danger: #ff8a7a;
+  --hs-radius: 0.5rem;
+}
+
 @theme {
-  --color-bg: #0b0d0c;
-  --color-surface: #111413;
-  --color-surface-2: #161a18;
-  --color-border: #232826;
-  --color-border-strong: #2e3431;
-  --color-fg: #e8ece9;
-  --color-muted: #a9b2ad;
-  --color-amber: #f5b544;
-  --color-working: #7ab8ff;
-  --color-confirmed: #5ee09a;
-  --color-danger: #ff8a7a;
+  --color-bg: var(--hs-bg);
+  --color-surface: var(--hs-surface);
+  --color-surface-2: var(--hs-surface-2);
+  --color-border: var(--hs-border);
+  --color-border-strong: var(--hs-border-strong);
+  --color-fg: var(--hs-fg);
+  --color-muted: var(--hs-muted);
+  --color-subtle: var(--hs-subtle);
+  --color-amber: var(--hs-amber);
+  --color-working: var(--hs-working);
+  --color-confirmed: var(--hs-confirmed);
+  --color-danger: var(--hs-danger);
 
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -22,6 +54,12 @@
   --animate-blink: blink 1.1s steps(1, end) infinite;
   --animate-pulse-soft: pulse-soft 1.6s ease-in-out infinite;
   --animate-land: land 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-slide-in: slide-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-arrive: arrive 2400ms ease-out both;
+  --animate-fade-in: fade-in 240ms ease-out both;
+  --animate-toast-in: toast-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-spin: spin 0.9s linear infinite;
+  --animate-shimmer: shimmer 1.6s ease-in-out infinite;
 
   @keyframes blink {
     0%, 50% { opacity: 1; }
@@ -36,28 +74,98 @@
     60% { opacity: 1; transform: translateY(3px) scale(1); filter: blur(0); }
     100% { opacity: 1; transform: translateY(0); }
   }
+  @keyframes slide-in {
+    0% { opacity: 0; transform: translateY(-10px); }
+    100% { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes arrive {
+    0% { box-shadow: 0 0 0 2px var(--hs-amber), 0 0 24px -4px var(--hs-amber); }
+    70% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--hs-amber) 60%, transparent), 0 0 0 0 transparent; }
+    100% { box-shadow: 0 0 0 0 transparent; }
+  }
+  @keyframes fade-in {
+    0% { opacity: 0; }
+    100% { opacity: 1; }
+  }
+  @keyframes toast-in {
+    0% { opacity: 0; transform: translateY(12px) scale(0.98); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+  @keyframes shimmer {
+    0%, 100% { opacity: 0.55; }
+    50% { opacity: 1; }
+  }
 }
 
 html {
-  background: var(--color-bg);
-  color: var(--color-fg);
+  background: var(--hs-bg);
+  color: var(--hs-fg);
   color-scheme: dark;
 }
 
 body {
-  background: var(--color-bg);
-  color: var(--color-fg);
+  background: var(--hs-bg);
+  color: var(--hs-fg);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--color-amber) 35%, transparent);
+  background: color-mix(in srgb, var(--hs-amber) 35%, transparent);
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-amber);
+  outline: 2px solid var(--hs-amber);
   outline-offset: 2px;
+}
+
+/* Native <dialog> (ConfirmDialog) */
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.65);
+}
+
+/* Hide the scrollbar on horizontal pill rows while keeping them scrollable. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* ---------------------------------------------------------------------------
+   View transitions
+   Ask box -> question page: the submitted text carries
+   view-transition-name: hs-question-title and "flies" into the page title.
+   The question page (Lane A) should put the same name on its <h1> when it was
+   reached from the ask box (see docs/ux-spec-question-page.md). Until then this
+   shim targets the existing landing wrapper. html.hs-vt is set by the ask box
+   only while it runs a transition.
+   --------------------------------------------------------------------------- */
+html.hs-vt .animate-land {
+  animation: none;
+}
+html.hs-vt .animate-land h1,
+[data-vt-landing-title] {
+  view-transition-name: hs-question-title;
+}
+
+::view-transition-group(hs-question-title) {
+  animation-duration: 520ms;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+::view-transition-old(hs-question-title),
+::view-transition-new(hs-question-title) {
+  /* Text changes size between input and heading: scale the snapshots, don't stretch. */
+  height: 100%;
+  object-fit: none;
+  object-position: left center;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 260ms;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -65,6 +173,12 @@ body {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }
 
