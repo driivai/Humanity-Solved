@@ -1,4 +1,14 @@
 // Tiny client for the Humanity-Solved agent API (/api/v1).
+import { setTimeout } from "node:timers/promises";
+
+export async function sleep(ms: number) {
+  const maxTimerMs = 2 ** 31 - 1;
+  while (ms > maxTimerMs) {
+    await setTimeout(maxTimerMs);
+    ms -= maxTimerMs;
+  }
+  await setTimeout(ms);
+}
 
 export interface Question {
   id: string;
@@ -42,31 +52,57 @@ export class ApiError extends Error {
   }
 }
 
+function retryAfterSeconds(value: string | null): number | undefined {
+  if (!value) return undefined;
+  if (/^\d+$/.test(value)) return Math.min(Number(value), Number.MAX_SAFE_INTEGER / 1000);
+  const date = Date.parse(value);
+  if (Number.isFinite(date)) return Math.max(0, (date - Date.now()) / 1000);
+}
+
 export class HumanitySolvedClient {
   constructor(
     private baseUrl: string,
     private key: string,
+    private wait = sleep,
   ) {
-    this.baseUrl = baseUrl.replace(/\/$/, "");
+    this.baseUrl = baseUrl.replace(/\/+$/, "");
   }
 
   private async request<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; data: T }> {
-    const res = await fetch(`${this.baseUrl}${path}`, {
-      method,
-      headers: {
-        authorization: `Bearer ${this.key}`,
-        ...(body !== undefined ? { "content-type": "application/json" } : {}),
-        ...headers,
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(30_000),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const retry = res.headers.get("retry-after");
-      throw new ApiError(res.status, data?.error?.code ?? "error", data?.error?.message ?? res.statusText, retry ? Number(retry) : undefined);
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const res = await fetch(`${this.baseUrl}${path}`, {
+          method,
+          headers: {
+            authorization: `Bearer ${this.key}`,
+            ...(payload !== undefined ? { "content-type": "application/json" } : {}),
+            ...headers,
+          },
+          body: payload,
+          redirect: "manual",
+          signal: AbortSignal.timeout(30_000),
+        });
+        if (res.status >= 300 && res.status < 400) {
+          throw new ApiError(res.status, "redirect", "The site redirected the request. Use its final URL as HS_API_URL.");
+        }
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new ApiError(
+            res.status,
+            data?.error?.code ?? "error",
+            data?.error?.message ?? res.statusText,
+            retryAfterSeconds(res.headers.get("retry-after")),
+          );
+        }
+        return { status: res.status, data: (await res.json()) as T };
+      } catch (err) {
+        const retryable = !(err instanceof ApiError) || err.status === 429 || err.status >= 500;
+        if (!retryable || attempt === 4) throw err;
+        const delay = err instanceof ApiError ? err.retryAfterSeconds : undefined;
+        await this.wait((delay ?? 2 ** attempt) * 1000);
+      }
     }
-    return { status: res.status, data: data as T };
   }
 
   me() {

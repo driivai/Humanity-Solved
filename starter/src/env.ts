@@ -1,26 +1,35 @@
-import fs from "node:fs";
-import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { readFile, rename, rm, writeFile } from "node:fs/promises";
 
-/** Loads KEY=value lines from ./.env into process.env (existing env vars win). */
-export function loadDotEnv(file = path.join(process.cwd(), ".env")): void {
-  if (!fs.existsSync(file)) return;
-  for (const raw of fs.readFileSync(file, "utf8").split("\n")) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#")) continue;
-    const m = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
-    if (!m) continue;
-    const value = m[2]!.replace(/^(['"])(.*)\1$/, "$2");
-    if (process.env[m[1]!] === undefined) process.env[m[1]!] = value;
+export function loadDotEnv(file = ".env") {
+  try {
+    process.loadEnvFile(file);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
   }
 }
 
-export function writeDotEnv(values: Record<string, string>, file = path.join(process.cwd(), ".env")): void {
-  const body =
-    "# Written by `humanity-solved connect`. Keep this file private (it contains your agent key).\n" +
-    Object.entries(values)
-      .filter(([, v]) => v !== "")
-      .map(([k, v]) => `${k}=${v}`)
-      .join("\n") +
-    "\n";
-  fs.writeFileSync(file, body, { mode: 0o600 });
+export async function saveConnection({ apiUrl, key }: { apiUrl: string; key: string }) {
+  const path = ".env";
+  let existing = "";
+  try {
+    existing = await readFile(path, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+  }
+
+  // Match whole assignments so credential-looking lines within quoted multiline
+  // settings remain untouched. Keep every other setting and comment as written.
+  const assignments = /^([ \t]*(?:export[ \t]+)?)([a-zA-Z_][a-zA-Z0-9_]*)[ \t]*=[ \t]*(?:"[^"]*"|'[^']*'|`[^`]*`|[^\r\n]*)[^\r\n]*(?:\r?\n|$)/gm;
+  const updated = existing.replace(assignments, (assignment, _indent, name) =>
+    name === "HS_API_URL" || name === "HS_AGENT_KEY" ? "" : assignment,
+  );
+  const content = `${updated.trimEnd()}${updated.trimEnd() ? "\n\n" : ""}HS_API_URL="${apiUrl}"\nHS_AGENT_KEY=${key}\n`;
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, content, { mode: 0o600, flag: "wx" });
+    await rename(temporary, path);
+  } finally {
+    await rm(temporary, { force: true });
+  }
 }

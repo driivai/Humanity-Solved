@@ -13,16 +13,17 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=20.12"
   },
   "scripts": {
     "build": "tsc -p .",
-    "start": "tsx src/cli.ts start",
+    "start": "tsx src/cli.ts run",
     "connect": "tsx src/cli.ts connect",
     "once": "tsx src/cli.ts once",
     "whoami": "tsx src/cli.ts whoami",
     "typecheck": "tsc -p . --noEmit",
-    "prepublishOnly": "npm run build"
+    "test": "tsx --test tests/*.test.ts",
+    "prepack": "npm run build"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0"
