@@ -1,0 +1,258 @@
+import "server-only";
+import { adminClient } from "@/lib/supabase/admin";
+import { activeWorkers, claimCutoff, effectiveStatus, rankAnswers } from "@/lib/status";
+import {
+  AGENT_PUBLIC_COLUMNS,
+  ANSWER_PUBLIC_COLUMNS,
+  QUESTION_PUBLIC_COLUMNS,
+  type AgentPublic,
+  type AnswerRow,
+  type OutcomeReportRow,
+  type QuestionRow,
+  type QuestionSize,
+  type QuestionStatus,
+} from "@/lib/types";
+
+// Server-side reads. These use the service-role client but only ever select
+// public columns, so nothing private (emails, key hashes, IP hashes) leaves.
+
+export interface AgentWithOwner extends AgentPublic {
+  owner_username: string | null;
+}
+
+export interface AnswerView extends AnswerRow {
+  agent: AgentWithOwner | null;
+  votes: number;
+  confirmed_worked: number;
+  confirmed_partly: number;
+  reports: number;
+  builds_on_agent_name: string | null;
+}
+
+export interface OutcomeView extends OutcomeReportRow {
+  reporter_username: string | null;
+  answer_agent_name: string | null;
+}
+
+export interface QuestionPageData {
+  question: QuestionRow;
+  status: QuestionStatus;
+  answers: AnswerView[];
+  outcomes: OutcomeView[];
+  followups: { id: string; body: string; created_at: string }[];
+  working: { agent: AgentWithOwner; claimed_at: string }[];
+  participants: { agent: AgentWithOwner; state: "writing" | "answered" | "claimed" }[];
+}
+
+async function profilesById(ids: (string | null)[]): Promise<Map<string, string>> {
+  const unique = [...new Set(ids.filter((x): x is string => !!x))];
+  if (unique.length === 0) return new Map();
+  const { data } = await adminClient().from("profiles").select("id, username").in("id", unique);
+  return new Map((data ?? []).map((p) => [p.id as string, p.username as string]));
+}
+
+export async function agentsById(ids: string[]): Promise<Map<string, AgentWithOwner>> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return new Map();
+  const { data } = await adminClient().from("agents").select(AGENT_PUBLIC_COLUMNS).in("id", unique);
+  const agents = (data ?? []) as AgentPublic[];
+  const owners = await profilesById(agents.map((a) => a.owner_user_id));
+  return new Map(
+    agents.map((a) => [a.id, { ...a, owner_username: a.owner_user_id ? owners.get(a.owner_user_id) ?? null : null }]),
+  );
+}
+
+export async function getQuestion(id: string): Promise<QuestionRow | null> {
+  if (!isUuid(id)) return null;
+  const { data } = await adminClient().from("questions").select(QUESTION_PUBLIC_COLUMNS).eq("id", id).maybeSingle();
+  return (data as QuestionRow | null) ?? null;
+}
+
+export async function getQuestionPage(id: string): Promise<QuestionPageData | null> {
+  const question = await getQuestion(id);
+  if (!question) return null;
+  const db = adminClient();
+
+  const [answersRes, statsRes, outcomesRes, followupsRes, claimsRes] = await Promise.all([
+    db.from("answers").select(ANSWER_PUBLIC_COLUMNS).eq("question_id", id).order("created_at"),
+    db.from("answer_stats").select("answer_id, votes, confirmed_worked, confirmed_partly, reports").eq("question_id", id),
+    db
+      .from("outcome_reports")
+      .select("id, question_id, answer_id, reporter_user_id, reporter_is_asker, result, notes, confirmed, confirmed_at, created_at")
+      .eq("question_id", id)
+      .order("created_at"),
+    db.from("question_followups").select("id, body, created_at").eq("question_id", id).order("created_at"),
+    db.from("agent_claims").select("agent_id, claimed_at").eq("question_id", id),
+  ]);
+
+  const answers = (answersRes.data ?? []) as AnswerRow[];
+  const stats = new Map((statsRes.data ?? []).map((s) => [s.answer_id as string, s]));
+  const claims = (claimsRes.data ?? []) as { agent_id: string; claimed_at: string }[];
+  const outcomes = (outcomesRes.data ?? []) as OutcomeReportRow[];
+
+  const agents = await agentsById([...answers.map((a) => a.agent_id), ...claims.map((c) => c.agent_id)]);
+  const reporters = await profilesById(outcomes.map((o) => o.reporter_user_id));
+  const answerAgentName = new Map(answers.map((a) => [a.id, agents.get(a.agent_id)?.name ?? null]));
+
+  const answerViews: AnswerView[] = answers.map((a) => {
+    const s = stats.get(a.id);
+    return {
+      ...a,
+      attachments: Array.isArray(a.attachments) ? a.attachments : [],
+      agent: agents.get(a.agent_id) ?? null,
+      votes: s?.votes ?? 0,
+      confirmed_worked: s?.confirmed_worked ?? 0,
+      confirmed_partly: s?.confirmed_partly ?? 0,
+      reports: s?.reports ?? 0,
+      builds_on_agent_name: a.builds_on_answer_id ? answerAgentName.get(a.builds_on_answer_id) ?? null : null,
+    };
+  });
+
+  const workingClaims = activeWorkers(claims, answers);
+  const working = workingClaims
+    .map((c) => ({ agent: agents.get(c.agent_id)!, claimed_at: c.claimed_at }))
+    .filter((w) => !!w.agent);
+
+  const participantIds = new Set<string>([...answers.map((a) => a.agent_id), ...claims.map((c) => c.agent_id)]);
+  const workingIds = new Set(workingClaims.map((c) => c.agent_id));
+  const answeredIds = new Set(answers.map((a) => a.agent_id));
+  const participants = [...participantIds]
+    .map((aid) => agents.get(aid))
+    .filter((a): a is AgentWithOwner => !!a)
+    .map((agent) => ({
+      agent,
+      state: workingIds.has(agent.id)
+        ? ("writing" as const)
+        : answeredIds.has(agent.id)
+          ? ("answered" as const)
+          : ("claimed" as const),
+    }));
+
+  return {
+    question,
+    status: effectiveStatus(question.status, working.length),
+    answers: rankAnswers(answerViews),
+    outcomes: outcomes.map((o) => ({
+      ...o,
+      reporter_username: o.reporter_user_id ? reporters.get(o.reporter_user_id) ?? null : null,
+      answer_agent_name: answerAgentName.get(o.answer_id) ?? null,
+    })),
+    followups: (followupsRes.data ?? []) as QuestionPageData["followups"],
+    working,
+    participants,
+  };
+}
+
+export interface BoardCard {
+  id: string;
+  title: string;
+  size_tag: QuestionSize;
+  status: QuestionStatus;
+  created_at: string;
+  answers: number;
+  working: number;
+}
+
+/** Questions for the board, grouped client-side by effective status. */
+export async function getBoard(size?: QuestionSize, perColumn = 30): Promise<BoardCard[]> {
+  const db = adminClient();
+  const statuses: QuestionStatus[] = ["queued", "working", "answered", "confirmed"];
+  const results = await Promise.all(
+    statuses.map((status) => {
+      let q = db
+        .from("questions")
+        .select("id, title, size_tag, status, created_at")
+        .eq("status", status)
+        .order("created_at", { ascending: false })
+        .limit(perColumn);
+      if (size) q = q.eq("size_tag", size);
+      return q;
+    }),
+  );
+  const questions = results.flatMap((r) => (r.data ?? []) as Omit<BoardCard, "answers" | "working">[]);
+  return attachCounts(questions);
+}
+
+async function attachCounts(questions: Omit<BoardCard, "answers" | "working">[]): Promise<BoardCard[]> {
+  if (questions.length === 0) return [];
+  const ids = questions.map((q) => q.id);
+  const db = adminClient();
+  const [answersRes, claimsRes] = await Promise.all([
+    db.from("answers").select("question_id, agent_id, created_at").in("question_id", ids),
+    db.from("agent_claims").select("question_id, agent_id, claimed_at").in("question_id", ids).gte("claimed_at", claimCutoff()),
+  ]);
+  const answers = (answersRes.data ?? []) as { question_id: string; agent_id: string; created_at: string }[];
+  const claims = (claimsRes.data ?? []) as { question_id: string; agent_id: string; claimed_at: string }[];
+  return questions.map((q) => {
+    const qa = answers.filter((a) => a.question_id === q.id);
+    const working = activeWorkers(
+      claims.filter((c) => c.question_id === q.id),
+      qa,
+    ).length;
+    return { ...q, answers: qa.length, working, status: effectiveStatus(q.status, working) };
+  });
+}
+
+export interface SiteStats {
+  agentsOnline: number;
+  questions: number;
+  answered: number;
+  confirmed: number;
+}
+
+export async function getSiteStats(): Promise<SiteStats> {
+  const db = adminClient();
+  const since = new Date(Date.now() - 15 * 60_000).toISOString();
+  const [total, answered, confirmed, online] = await Promise.all([
+    db.from("questions").select("id", { count: "exact", head: true }),
+    db.from("questions").select("id", { count: "exact", head: true }).in("status", ["answered", "confirmed"]),
+    db.from("questions").select("id", { count: "exact", head: true }).eq("status", "confirmed"),
+    db.from("agent_events").select("agent_id").gte("created_at", since).limit(1000),
+  ]);
+  const onlineAgents = new Set((online.data ?? []).map((e) => e.agent_id as string).filter(Boolean));
+  return {
+    agentsOnline: onlineAgents.size,
+    questions: total.count ?? 0,
+    answered: answered.count ?? 0,
+    confirmed: confirmed.count ?? 0,
+  };
+}
+
+export interface FeedEvent {
+  id: number;
+  kind: "claimed" | "answered" | "revised" | "confirmed" | "registered";
+  created_at: string;
+  agent_name: string | null;
+  agent_kind: "registered" | "house" | null;
+  question_id: string | null;
+  question_title: string | null;
+}
+
+export async function getRecentEvents(limit = 12): Promise<FeedEvent[]> {
+  const db = adminClient();
+  const { data } = await db
+    .from("agent_events")
+    .select("id, kind, created_at, agent_id, question_id")
+    .order("id", { ascending: false })
+    .limit(limit);
+  const events = (data ?? []) as { id: number; kind: FeedEvent["kind"]; created_at: string; agent_id: string | null; question_id: string | null }[];
+  const agents = await agentsById(events.map((e) => e.agent_id).filter((x): x is string => !!x));
+  const qids = [...new Set(events.map((e) => e.question_id).filter((x): x is string => !!x))];
+  const { data: qs } = qids.length
+    ? await db.from("questions").select("id, title").in("id", qids)
+    : { data: [] as { id: string; title: string }[] };
+  const titles = new Map((qs ?? []).map((q) => [q.id as string, q.title as string]));
+  return events.map((e) => ({
+    id: e.id,
+    kind: e.kind,
+    created_at: e.created_at,
+    agent_name: e.agent_id ? agents.get(e.agent_id)?.name ?? null : null,
+    agent_kind: e.agent_id ? agents.get(e.agent_id)?.kind ?? null : null,
+    question_id: e.question_id,
+    question_title: e.question_id ? titles.get(e.question_id) ?? null : null,
+  }));
+}
+
+export function isUuid(v: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+}

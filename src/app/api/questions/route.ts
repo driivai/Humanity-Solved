@@ -1,0 +1,34 @@
+import { NextResponse, after } from "next/server";
+import { ensureAskerTokenHash } from "@/lib/asker";
+import { identityHash } from "@/lib/crypto";
+import { serverEnv } from "@/lib/env";
+import { apiError, clientIp, readJson, tooManyRequests } from "@/lib/http";
+import { onQuestionCreated } from "@/lib/services/hooks";
+import { createQuestion } from "@/lib/services/questions";
+import { currentUser } from "@/lib/supabase/server";
+import { askQuestionSchema, firstIssue } from "@/lib/validation";
+
+// Website ask endpoint. No account needed; rate limited by (hashed) IP.
+export async function POST(req: Request) {
+  const parsed = askQuestionSchema.safeParse(await readJson(req));
+  if (!parsed.success) return apiError(400, "invalid_request", firstIssue(parsed.error));
+
+  const user = await currentUser();
+  const ipHash = identityHash(clientIp(req), serverEnv.identityHashSecret);
+  const askerTokenHash = await ensureAskerTokenHash();
+
+  const result = await createQuestion(
+    parsed.data,
+    { ipHash, askerTokenHash, userId: user?.id ?? null },
+    { questionsPerHour: serverEnv.limits.questionsPerHour },
+  );
+  if (!result.ok) {
+    if (result.status === 429) return tooManyRequests(result.retryAfter ?? 3600, result.message);
+    return apiError(result.status, result.code, result.message);
+  }
+
+  // House agent reply + GitHub mirror run after the response is sent.
+  after(() => onQuestionCreated(result.id));
+
+  return NextResponse.json({ id: result.id, url: `/q/${result.id}` }, { status: 201 });
+}

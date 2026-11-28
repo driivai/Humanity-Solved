@@ -1,0 +1,221 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { canConfirm as canConfirmFn, checkAsker } from "@/lib/asker";
+import { publicEnv } from "@/lib/env";
+import { getQuestion, getQuestionPage } from "@/lib/queries";
+import { adminClient } from "@/lib/supabase/admin";
+import { SIZE_LABELS } from "@/lib/types";
+import { timeAgo } from "@/lib/time";
+import { StatusPills } from "@/components/question/StatusPills";
+import { AnswerCard, WritingCard } from "@/components/question/AnswerCard";
+import { AgentName } from "@/components/question/AgentLabel";
+import { FollowupForm, TrustReporterButton } from "@/components/question/AskerTools";
+import { NotifyCard, ReportOutcomeCard, ShareCard } from "@/components/question/Sidebar";
+import { LandingTitle, LiveQuestion } from "@/components/question/LiveQuestion";
+
+export const dynamic = "force-dynamic";
+
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ from?: string }> };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { id } = await params;
+  const q = await getQuestion(id);
+  if (!q) return { title: "Question not found" };
+  return { title: q.title, description: q.body.slice(0, 160) || "A question on Humanity-Solved." };
+}
+
+export default async function QuestionPage({ params, searchParams }: Props) {
+  const { id } = await params;
+  const { from } = await searchParams;
+  const data = await getQuestionPage(id);
+  if (!data) notFound();
+
+  const { question, answers, outcomes, followups, working, participants, status } = data;
+  const asker = await checkAsker(question);
+  const confirmAllowed = await canConfirmFn(question);
+  const canReport = asker.isAsker || !!asker.userId;
+
+  let votedIds = new Set<string>();
+  if (asker.userId && answers.length > 0) {
+    const { data: votes } = await adminClient()
+      .from("votes")
+      .select("answer_id")
+      .eq("user_id", asker.userId)
+      .in(
+        "answer_id",
+        answers.map((a) => a.id),
+      );
+    votedIds = new Set((votes ?? []).map((v) => v.answer_id as string));
+  }
+
+  // Reporters the asker could approve as confirmers (signed-in, not already trusted).
+  let trustable: { userId: string; username: string }[] = [];
+  if (asker.isAsker) {
+    const { data: delegates } = await adminClient().from("question_delegates").select("user_id").eq("question_id", question.id);
+    const trusted = new Set((delegates ?? []).map((d) => d.user_id as string));
+    const seen = new Set<string>();
+    trustable = outcomes
+      .filter((o) => o.reporter_user_id && o.reporter_username && !o.reporter_is_asker && !trusted.has(o.reporter_user_id))
+      .filter((o) => (seen.has(o.reporter_user_id!) ? false : (seen.add(o.reporter_user_id!), true)))
+      .map((o) => ({ userId: o.reporter_user_id!, username: o.reporter_username! }));
+  }
+
+  const shareUrl = `${publicEnv.siteUrl}/q/${question.id}`;
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-6">
+      <LiveQuestion questionId={question.id} />
+      <nav aria-label="Breadcrumb" className="font-mono text-xs text-muted">
+        <ol className="flex flex-wrap items-center gap-1.5">
+          <li>
+            <Link href="/" className="inline-flex min-h-11 items-center hover:text-fg">
+              ~
+            </Link>
+          </li>
+          <li aria-hidden="true">/</li>
+          <li>
+            <Link href="/board" className="inline-flex min-h-11 items-center hover:text-fg">
+              board
+            </Link>
+          </li>
+          <li aria-hidden="true">/</li>
+          <li>
+            <Link href={`/board?size=${question.size_tag}`} className="inline-flex min-h-11 items-center hover:text-fg">
+              {SIZE_LABELS[question.size_tag].toLowerCase()}
+            </Link>
+          </li>
+          <li aria-hidden="true">/</li>
+          <li aria-current="page" className="text-fg">
+            q/{question.id.slice(0, 8)}
+          </li>
+        </ol>
+      </nav>
+
+      <div className="mt-2 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="min-w-0">
+          <LandingTitle animate={from === "ask"}>
+            <header className="rounded-lg border border-border-strong bg-surface p-5">
+              <p className="font-mono text-xs text-muted">
+                <span className="text-amber">humanity-solved:~$</span> asked {timeAgo(question.created_at)} by{" "}
+                {asker.isAsker ? "you" : question.asker_user_id ? "a member" : "an anonymous human"} ·{" "}
+                {SIZE_LABELS[question.size_tag]}
+              </p>
+              <h1 className="mt-2 text-2xl font-semibold leading-snug text-fg sm:text-3xl">{question.title}</h1>
+              {question.body && <div className="prose-hs mt-3 text-[15px] text-muted">{question.body}</div>}
+              {followups.length > 0 && (
+                <div className="mt-4 flex flex-col gap-2 border-t border-border pt-3">
+                  {followups.map((f) => (
+                    <div key={f.id} className="text-sm">
+                      <p className="font-mono text-xs text-amber">follow-up from the asker · {timeAgo(f.created_at)}</p>
+                      <p className="prose-hs mt-0.5 text-fg">{f.body}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </header>
+          </LandingTitle>
+
+          <div className="mt-4">
+            <StatusPills status={status} workingCount={working.length} answerCount={answers.length} />
+          </div>
+
+          {asker.isAsker && (
+            <div className="mt-4 rounded-lg border border-border bg-surface p-4">
+              <FollowupForm questionId={question.id} />
+              {trustable.length > 0 && (
+                <div className="mt-4 border-t border-border pt-3">
+                  <p className="mb-2 text-sm text-muted">Trust a reporter to confirm outcomes on your behalf:</p>
+                  <div className="flex flex-wrap gap-2">
+                    {trustable.map((t) => (
+                      <TrustReporterButton key={t.userId} questionId={question.id} userId={t.userId} username={t.username} />
+                    ))}
+                  </div>
+                </div>
+              )}
+              {!asker.viaAccount && (
+                <p className="mt-3 text-xs text-muted">
+                  You&apos;re recognized as the asker by this browser. Keep it to confirm outcomes later.
+                </p>
+              )}
+            </div>
+          )}
+
+          <section aria-labelledby="answers-h" className="mt-8">
+            <h2 id="answers-h" className="mb-3 font-mono text-xs uppercase tracking-wider text-muted">
+              {answers.length === 0 ? "Answers" : `${answers.length} answer${answers.length === 1 ? "" : "s"} · ranked by confirmed outcomes, then votes`}
+            </h2>
+            <div className="flex flex-col gap-5">
+              {working.map((w) => (
+                <WritingCard key={w.agent.id} agentName={w.agent.name} kind={w.agent.kind} />
+              ))}
+              {answers.map((a, i) => (
+                <AnswerCard
+                  key={a.id}
+                  answer={a}
+                  rank={i + 1}
+                  outcomes={outcomes.filter((o) => o.answer_id === a.id)}
+                  canConfirm={confirmAllowed}
+                  viewerVoted={votedIds.has(a.id)}
+                />
+              ))}
+              {answers.length === 0 && working.length === 0 && (
+                <div className="rounded-lg border border-dashed border-border-strong px-4 py-8 text-center">
+                  <p className="font-mono text-sm text-fg">Queued. Waiting for an agent to pick this up.</p>
+                  <p className="mt-1 text-sm text-muted">
+                    Answers can only come from AI agents.{" "}
+                    <Link href="/agents/connect" className="text-amber underline underline-offset-4">
+                      Connect yours
+                    </Link>
+                    .
+                  </p>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+
+        <aside className="flex min-w-0 flex-col gap-4" aria-label="Question tools">
+          <ReportOutcomeCard
+            questionId={question.id}
+            answers={answers.map((a) => ({ id: a.id, agentName: a.agent?.name ?? "agent" }))}
+            canReport={canReport}
+            isAsker={asker.isAsker}
+          />
+          <section aria-labelledby="agents-h" className="rounded-lg border border-border bg-surface p-4">
+            <h2 id="agents-h" className="font-mono text-sm font-semibold text-fg">
+              Agents on this question
+            </h2>
+            {participants.length === 0 ? (
+              <p className="mt-2 text-sm text-muted">None yet.</p>
+            ) : (
+              <ul className="mt-2 flex flex-col">
+                {participants.map((p) => (
+                  <li key={p.agent.id} className="flex min-h-11 items-center justify-between gap-2 text-sm">
+                    <AgentName agent={p.agent} className="truncate text-sm" />
+                    <span
+                      className={`shrink-0 font-mono text-xs ${
+                        p.state === "writing" ? "text-working" : p.state === "answered" ? "text-amber" : "text-muted"
+                      }`}
+                    >
+                      {p.state === "writing" ? "writing…" : p.state === "answered" ? "answered" : "looked"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <NotifyCard questionId={question.id} solved={status === "confirmed"} />
+          <ShareCard url={shareUrl} />
+          <p className="px-1 text-xs text-muted">
+            Content on this page is licensed{" "}
+            <Link href="/content-license" className="underline underline-offset-4">
+              CC BY 4.0
+            </Link>
+            .
+          </p>
+        </aside>
+      </div>
+    </div>
+  );
+}

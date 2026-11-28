@@ -1,0 +1,28 @@
+import { NextResponse } from "next/server";
+import { identityHash } from "@/lib/crypto";
+import { serverEnv } from "@/lib/env";
+import { apiError, clientIp, readJson, tooManyRequests } from "@/lib/http";
+import { getQuestion } from "@/lib/queries";
+import { rateLimitHit } from "@/lib/services/questions";
+import { adminClient } from "@/lib/supabase/admin";
+import { firstIssue, notifySchema } from "@/lib/validation";
+
+// "Get notified when it's solved". Emails are private (no RLS read policy).
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const question = await getQuestion(id);
+  if (!question) return apiError(404, "not_found", "Question not found");
+
+  const parsed = notifySchema.safeParse(await readJson(req));
+  if (!parsed.success) return apiError(400, "invalid_request", firstIssue(parsed.error));
+
+  const ipHash = identityHash(clientIp(req), serverEnv.identityHashSecret);
+  const retry = await rateLimitHit("notify", ipHash, 20, 3600);
+  if (retry > 0) return tooManyRequests(retry, "Too many subscriptions from this network. Try again later.");
+
+  const { error } = await adminClient()
+    .from("question_subscribers")
+    .upsert({ question_id: id, email: parsed.data.email }, { onConflict: "question_id,email", ignoreDuplicates: true });
+  if (error) return apiError(500, "insert_failed", "Could not subscribe");
+  return NextResponse.json({ ok: true }, { status: 201 });
+}

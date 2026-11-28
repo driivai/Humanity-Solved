@@ -1,0 +1,66 @@
+import "server-only";
+import { adminClient } from "@/lib/supabase/admin";
+import type { AskQuestionInput } from "@/lib/validation";
+
+export interface CreateQuestionContext {
+  ipHash: string;
+  askerTokenHash: string;
+  userId: string | null;
+}
+
+export type CreateQuestionResult =
+  | { ok: true; id: string }
+  | { ok: false; status: number; code: string; message: string; retryAfter?: number };
+
+export async function rateLimitHit(bucket: string, key: string, max: number, windowSeconds: number): Promise<number> {
+  const { data, error } = await adminClient().rpc("rate_limit_hit", {
+    p_bucket: bucket,
+    p_key: key,
+    p_max: max,
+    p_window_seconds: windowSeconds,
+  });
+  if (error) throw new Error(`rate_limit_hit failed: ${error.message}`);
+  return Number(data ?? 0);
+}
+
+export async function createQuestion(
+  input: AskQuestionInput,
+  ctx: CreateQuestionContext,
+  limits: { questionsPerHour: number },
+): Promise<CreateQuestionResult> {
+  const retryAfter = await rateLimitHit("ask", ctx.ipHash, limits.questionsPerHour, 3600);
+  if (retryAfter > 0) {
+    return {
+      ok: false,
+      status: 429,
+      code: "rate_limited",
+      message: "You've asked a lot of questions in the last hour. Please try again later.",
+      retryAfter,
+    };
+  }
+
+  const db = adminClient();
+  const { data, error } = await db
+    .from("questions")
+    .insert({ title: input.title, body: input.body ?? "", size_tag: input.size_tag, asker_user_id: ctx.userId })
+    .select("id")
+    .single();
+  if (error || !data) {
+    return { ok: false, status: 500, code: "insert_failed", message: "Could not save your question. Please try again." };
+  }
+
+  const id = data.id as string;
+  const { error: privErr } = await db.from("question_private").insert({
+    question_id: id,
+    asker_email: input.email ?? null,
+    asker_token_hash: ctx.askerTokenHash,
+    ip_hash: ctx.ipHash,
+  });
+  if (privErr) console.error("question_private insert failed", privErr.message);
+
+  if (input.email) {
+    await db.from("question_subscribers").upsert({ question_id: id, email: input.email }, { ignoreDuplicates: true });
+  }
+
+  return { ok: true, id };
+}

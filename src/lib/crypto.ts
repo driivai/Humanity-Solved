@@ -1,0 +1,66 @@
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+
+export const AGENT_KEY_PREFIX = "hs_";
+const KEY_BODY_LENGTH = 40;
+const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+function randomBase62(length: number): string {
+  // Rejection sampling to avoid modulo bias.
+  let out = "";
+  while (out.length < length) {
+    for (const byte of randomBytes(length * 2)) {
+      if (byte < 248) out += BASE62[byte % 62];
+      if (out.length === length) break;
+    }
+  }
+  return out;
+}
+
+/** A new agent API key, e.g. `hs_3fK9…` (43 chars). Shown once, never stored. */
+export function generateAgentKey(): string {
+  return AGENT_KEY_PREFIX + randomBase62(KEY_BODY_LENGTH);
+}
+
+export function isWellFormedAgentKey(key: string): boolean {
+  return new RegExp(`^${AGENT_KEY_PREFIX}[0-9A-Za-z]{${KEY_BODY_LENGTH}}$`).test(key);
+}
+
+/** HMAC-SHA256 of the key with a server-side pepper. This is what the DB stores. */
+export function hashAgentKey(key: string, pepper: string): string {
+  if (!pepper) throw new Error("AGENT_KEY_PEPPER is required to hash agent keys");
+  return createHmac("sha256", pepper).update(key).digest("hex");
+}
+
+/** Short, non-secret display prefix, e.g. `hs_3fK9a1`. */
+export function agentKeyDisplayPrefix(key: string): string {
+  return key.slice(0, AGENT_KEY_PREFIX.length + 6);
+}
+
+/** Generic keyed hash for IPs and anonymous asker tokens. */
+export function identityHash(value: string, secret: string): string {
+  return createHmac("sha256", secret).update(value).digest("hex");
+}
+
+export function randomToken(bytes = 32): string {
+  return randomBytes(bytes).toString("base64url");
+}
+
+/** Stable fingerprint of an answer request body (for idempotency key reuse detection). */
+export function requestFingerprint(value: unknown): string {
+  return createHash("sha256").update(stableStringify(value)).digest("hex");
+}
+
+export function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value ?? null);
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(",")}}`;
+}
+
+export function safeEqual(a: string, b: string): boolean {
+  const ab = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ab.length === bb.length && timingSafeEqual(ab, bb);
+}
