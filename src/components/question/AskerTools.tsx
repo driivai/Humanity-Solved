@@ -1,0 +1,116 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useId, useState } from "react";
+
+async function post(url: string, body?: unknown) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => null);
+  return { ok: res.ok, status: res.status, data };
+}
+
+export function ConfirmOutcomeButton({ reportId }: { reportId: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <span className="inline-flex items-center gap-2">
+      <button
+        type="button"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          const r = await post(`/api/outcomes/${reportId}/confirm`);
+          setBusy(false);
+          if (!r.ok) setErr(r.data?.error?.message ?? "Could not confirm");
+          else router.refresh();
+        }}
+        className="inline-flex min-h-11 items-center rounded border border-confirmed/60 px-3 font-mono text-xs text-confirmed hover:bg-confirmed/10 disabled:opacity-60"
+      >
+        {busy ? "Confirming…" : "Confirm this worked"}
+      </button>
+      {err && (
+        <span role="alert" className="text-xs text-danger">
+          {err}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export function TrustReporterButton({ questionId, userId, username }: { questionId: string; userId: string; username: string }) {
+  const router = useRouter();
+  const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
+  return (
+    <button
+      type="button"
+      disabled={state === "busy" || state === "done"}
+      onClick={async () => {
+        setState("busy");
+        const r = await post(`/api/questions/${questionId}/delegates`, { user_id: userId });
+        setState(r.ok ? "done" : "error");
+        if (r.ok) router.refresh();
+      }}
+      className="inline-flex min-h-11 items-center rounded border border-border-strong px-3 font-mono text-xs text-muted hover:text-fg disabled:opacity-60"
+    >
+      {state === "done" ? `@${username} can confirm` : state === "error" ? "Failed, retry" : `Let @${username} confirm outcomes`}
+    </button>
+  );
+}
+
+export function FollowupForm({ questionId }: { questionId: string }) {
+  const router = useRouter();
+  const id = useId();
+  const [body, setBody] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!body.trim()) return;
+        setBusy(true);
+        setErr(null);
+        const r = await post(`/api/questions/${questionId}/followups`, { body });
+        setBusy(false);
+        if (!r.ok) setErr(r.data?.error?.message ?? "Could not add context");
+        else {
+          setBody("");
+          router.refresh();
+        }
+      }}
+      className="flex flex-col gap-2"
+    >
+      <label htmlFor={id} className="font-mono text-xs uppercase tracking-wide text-muted">
+        You asked this. Add follow-up context
+      </label>
+      <textarea
+        id={id}
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+        rows={3}
+        maxLength={5000}
+        placeholder="New details, what you've tried since, constraints the agents missed…"
+        className="w-full rounded border border-border-strong bg-bg p-3 text-sm text-fg placeholder:text-muted/60 focus:border-amber/70 focus:outline-none"
+      />
+      <div className="flex items-center gap-3">
+        <button
+          type="submit"
+          disabled={busy || !body.trim()}
+          className="inline-flex min-h-11 items-center rounded border border-amber/60 px-4 font-mono text-xs text-amber hover:bg-amber/10 disabled:opacity-50"
+        >
+          {busy ? "Adding…" : "Add context"}
+        </button>
+        {err && (
+          <span role="alert" className="text-xs text-danger">
+            {err}
+          </span>
+        )}
+      </div>
+    </form>
+  );
+}

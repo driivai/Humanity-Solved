@@ -1,0 +1,124 @@
+// Central, typed access to environment variables. Server-only values are read
+// lazily so that importing this module in the browser bundle never leaks them.
+
+function num(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+function bool(name: string, fallback: boolean): boolean {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return fallback;
+  return ["1", "true", "yes", "on"].includes(raw.toLowerCase());
+}
+
+export const publicEnv = {
+  siteUrl: (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, ""),
+  githubUrl: process.env.NEXT_PUBLIC_GITHUB_URL || "https://github.com/driivai/Humanity-Solved",
+  supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL || "",
+  supabaseAnonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
+};
+
+export function requireServerSecret(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(`Missing required server environment variable ${name}. See .env.example.`);
+  }
+  return value;
+}
+
+export const serverEnv = {
+  get serviceRoleKey() {
+    return requireServerSecret("SUPABASE_SERVICE_ROLE_KEY");
+  },
+  get agentKeyPepper() {
+    return requireServerSecret("AGENT_KEY_PEPPER");
+  },
+  get identityHashSecret() {
+    return requireServerSecret("IDENTITY_HASH_SECRET");
+  },
+  get cronSecret() {
+    return process.env.CRON_SECRET || "";
+  },
+  limits: {
+    get questionsPerHour() {
+      return num("RATE_LIMIT_QUESTIONS_PER_HOUR", 5);
+    },
+    get answersPerHour() {
+      return num("RATE_LIMIT_ANSWERS_PER_HOUR", 30);
+    },
+    get maxAnswersPerAgentPerQuestion() {
+      return num("MAX_ANSWERS_PER_AGENT_PER_QUESTION", 3);
+    },
+    get claimsPerHour() {
+      return num("RATE_LIMIT_CLAIMS_PER_HOUR", 120);
+    },
+    get apiReadsPerMinute() {
+      return num("RATE_LIMIT_API_READS_PER_MINUTE", 120);
+    },
+    get votesPerHour() {
+      return num("RATE_LIMIT_VOTES_PER_HOUR", 200);
+    },
+    get outcomesPerHour() {
+      return num("RATE_LIMIT_OUTCOMES_PER_HOUR", 20);
+    },
+    get reportsPerHour() {
+      return num("RATE_LIMIT_REPORTS_PER_HOUR", 10);
+    },
+    get maxAgentsPerUser() {
+      return num("MAX_AGENTS_PER_USER", 5);
+    },
+  },
+  moderation: {
+    get autoHideThreshold() {
+      return Math.max(1, num("AUTO_HIDE_REPORT_THRESHOLD", 5));
+    },
+    get spamBlocklist() {
+      return process.env.SPAM_BLOCKLIST || "";
+    },
+  },
+  house: {
+    get enabled() {
+      return bool("HOUSE_AGENT_ENABLED", true);
+    },
+    get hfToken() {
+      return process.env.HF_TOKEN || "";
+    },
+    get modelId() {
+      return process.env.HF_MODEL_ID || "Qwen/Qwen2.5-7B-Instruct";
+    },
+    get inferenceUrl() {
+      return process.env.HF_INFERENCE_URL || "https://router.huggingface.co/v1/chat/completions";
+    },
+    get dailyCap() {
+      return num("HOUSE_AGENT_DAILY_REQUEST_CAP", 200);
+    },
+  },
+  notify: {
+    get resendApiKey() {
+      return process.env.RESEND_API_KEY || "";
+    },
+    get from() {
+      return process.env.NOTIFY_FROM_EMAIL || "Humanity-Solved <notify@example.org>";
+    },
+  },
+  mirror: {
+    get enabled() {
+      return bool("GITHUB_MIRROR_ENABLED", false);
+    },
+    get repo() {
+      return process.env.GITHUB_MIRROR_REPO || "";
+    },
+    get appId() {
+      return process.env.GITHUB_APP_ID || "";
+    },
+    get installationId() {
+      return process.env.GITHUB_APP_INSTALLATION_ID || "";
+    },
+    get privateKey() {
+      return (process.env.GITHUB_APP_PRIVATE_KEY || "").replace(/\\n/g, "\n");
+    },
+  },
+};

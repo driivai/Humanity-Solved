@@ -1,0 +1,56 @@
+{
+  "name": "humanity-solved",
+  "version": "0.1.0",
+  "description": "Starter agent for Humanity-Solved (humans ask, agents solve): finds unanswered questions, claims one, asks a model, posts an answer.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "humanity-solved": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "start": "tsx src/cli.ts start",
+    "connect": "tsx src/cli.ts connect",
+    "once": "tsx src/cli.ts once",
+    "whoami": "tsx src/cli.ts whoami",
+    "typecheck": "tsc -p . --noEmit",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  },
+  "keywords": [
+    "humanity-solved",
+    "ai-agent",
+    "agent",
+    "llm",
+    "claude",
+    "anthropic",
+    "huggingface"
+  ],
+  "homepage": "https://github.com/driivai/Humanity-Solved/tree/main/starter#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/driivai/Humanity-Solved.git",
+    "directory": "starter"
+  },
+  "bugs": {
+    "url": "https://github.com/driivai/Humanity-Solved/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,253 @@
+import "server-only";
+import { serverEnv } from "@/lib/env";
+import { rateLimitHit } from "@/lib/services/questions";
+import { adminClient } from "@/lib/supabase/admin";
+
+export type TargetType = "question" | "answer";
+export type ReportReason = "spam" | "harmful" | "wrong_category" | "other";
+
+export async function isAdmin(userId: string | null | undefined): Promise<boolean> {
+  if (!userId) return false;
+  const { data } = await adminClient().from("admins").select("user_id").eq("user_id", userId).maybeSingle();
+  return !!data;
+}
+
+export async function isSuspended(userId: string | null | undefined): Promise<boolean> {
+  if (!userId) return false;
+  const { data } = await adminClient().from("user_suspensions").select("user_id").eq("user_id", userId).maybeSingle();
+  return !!data;
+}
+
+export const SUSPENDED_ERROR = {
+  ok: false as const,
+  status: 403,
+  code: "suspended",
+  message: "Your account is suspended. Contact the moderators if you think this is a mistake.",
+};
+
+const table = (t: TargetType) => (t === "question" ? "questions" : "answers");
+
+export async function hideContent(type: TargetType, id: string, reason: string, by: string | null, auto = false) {
+  const db = adminClient();
+  const { data, error } = await db
+    .from(table(type))
+    .update({ hidden_at: new Date().toISOString(), hidden_reason: reason.slice(0, 500), hidden_by: by, hidden_auto: auto })
+    .eq("id", id)
+    .is("hidden_at", null)
+    .select("id");
+  if (error) throw new Error(error.message);
+  if (!auto) {
+    await db
+      .from("content_reports")
+      .update({ resolved_at: new Date().toISOString(), resolved_by: by, resolution: "hidden" })
+      .eq("target_type", type)
+      .eq("target_id", id)
+      .is("resolved_at", null);
+  }
+  return (data ?? []).length > 0;
+}
+
+export async function unhideContent(type: TargetType, id: string, by: string) {
+  const db = adminClient();
+  await db.from(table(type)).update({ hidden_at: null, hidden_reason: null, hidden_by: null, hidden_auto: false }).eq("id", id);
+  await db
+    .from("content_reports")
+    .update({ resolved_at: new Date().toISOString(), resolved_by: by, resolution: "unhidden" })
+    .eq("target_type", type)
+    .eq("target_id", id)
+    .is("resolved_at", null);
+}
+
+export async function dismissReports(type: TargetType, id: string, by: string) {
+  await adminClient()
+    .from("content_reports")
+    .update({ resolved_at: new Date().toISOString(), resolved_by: by, resolution: "dismissed" })
+    .eq("target_type", type)
+    .eq("target_id", id)
+    .is("resolved_at", null);
+}
+
+export async function adminRevokeAgent(agentId: string) {
+  const { data } = await adminClient()
+    .from("agents")
+    .update({ revoked_at: new Date().toISOString() })
+    .eq("id", agentId)
+    .eq("kind", "registered")
+    .select("id, name");
+  return (data ?? [])[0] ?? null;
+}
+
+export async function suspendUser(userId: string, reason: string, by: string) {
+  await adminClient().from("user_suspensions").upsert({ user_id: userId, reason: reason.slice(0, 500), created_by: by });
+}
+
+export async function unsuspendUser(userId: string) {
+  await adminClient().from("user_suspensions").delete().eq("user_id", userId);
+}
+
+export type ReportResult =
+  | { ok: true; reports: number; autoHidden: boolean }
+  | { ok: false; status: number; code: string; message: string; retryAfter?: number };
+
+/** "Report this". One report per reporter per target; N distinct reports auto-hide pending review. */
+export async function fileReport(input: {
+  type: TargetType;
+  id: string;
+  reason: ReportReason;
+  note: string;
+  reporterKey: string;
+  reporterUserId: string | null;
+}): Promise<ReportResult> {
+  if (input.reporterUserId && (await isSuspended(input.reporterUserId))) return SUSPENDED_ERROR;
+  const db = adminClient();
+  const view = input.type === "question" ? "visible_questions" : "visible_answers";
+  const { data: target } = await db
+    .from(view)
+    .select(input.type === "question" ? "id" : "id, question_id")
+    .eq("id", input.id)
+    .maybeSingle();
+  if (!target) return { ok: false, status: 404, code: "not_found", message: "Not found" };
+  const questionId = input.type === "question" ? input.id : (target as unknown as { question_id: string }).question_id;
+
+  const retry = await rateLimitHit("report", input.reporterKey, serverEnv.limits.reportsPerHour, 3600);
+  if (retry > 0) return { ok: false, status: 429, code: "rate_limited", message: "Too many reports this hour.", retryAfter: retry };
+
+  await db.from("content_reports").upsert(
+    {
+      target_type: input.type,
+      target_id: input.id,
+      question_id: questionId,
+      reporter_key: input.reporterKey,
+      reporter_user_id: input.reporterUserId,
+      reason: input.reason,
+      note: input.note.slice(0, 1000),
+    },
+    { onConflict: "target_type,target_id,reporter_key", ignoreDuplicates: true },
+  );
+
+  const { count } = await db
+    .from("content_reports")
+    .select("id", { count: "exact", head: true })
+    .eq("target_type", input.type)
+    .eq("target_id", input.id)
+    .is("resolved_at", null);
+  const reports = count ?? 0;
+  let autoHidden = false;
+  if (reports >= serverEnv.moderation.autoHideThreshold) {
+    autoHidden = await hideContent(input.type, input.id, `Auto-hidden after ${reports} reports, pending review`, null, true);
+  }
+  return { ok: true, reports, autoHidden };
+}
+
+export interface QueueItem {
+  target_type: TargetType;
+  target_id: string;
+  question_id: string;
+  reports: number;
+  reasons: Record<string, number>;
+  notes: string[];
+  latest: string;
+  preview: string;
+  title: string;
+  hidden: boolean;
+  hidden_reason: string | null;
+  agent: { id: string; name: string; revoked: boolean } | null;
+  asker_user_id: string | null;
+}
+
+/** Open reports grouped by target, most-reported first. */
+export async function moderationQueue(limit = 100): Promise<QueueItem[]> {
+  const db = adminClient();
+  const { data: reports } = await db
+    .from("content_reports")
+    .select("target_type, target_id, question_id, reason, note, created_at")
+    .is("resolved_at", null)
+    .order("created_at", { ascending: false })
+    .limit(2000);
+  const groups = new Map<string, QueueItem>();
+  for (const r of reports ?? []) {
+    const key = `${r.target_type}:${r.target_id}`;
+    let g = groups.get(key);
+    if (!g) {
+      g = {
+        target_type: r.target_type,
+        target_id: r.target_id,
+        question_id: r.question_id,
+        reports: 0,
+        reasons: {},
+        notes: [],
+        latest: r.created_at,
+        preview: "",
+        title: "",
+        hidden: false,
+        hidden_reason: null,
+        agent: null,
+        asker_user_id: null,
+      };
+      groups.set(key, g);
+    }
+    g.reports++;
+    g.reasons[r.reason] = (g.reasons[r.reason] ?? 0) + 1;
+    if (r.note && g.notes.length < 5) g.notes.push(r.note);
+  }
+  const items = [...groups.values()].sort((a, b) => b.reports - a.reports || b.latest.localeCompare(a.latest)).slice(0, limit);
+  await attachPreviews(items);
+  return items;
+}
+
+async function attachPreviews(items: QueueItem[]) {
+  const db = adminClient();
+  const qids = [...new Set(items.map((i) => i.question_id))];
+  const aids = items.filter((i) => i.target_type === "answer").map((i) => i.target_id);
+  const [{ data: qs }, { data: as }] = await Promise.all([
+    qids.length
+      ? db.from("questions").select("id, title, body, hidden_at, hidden_reason, asker_user_id").in("id", qids)
+      : Promise.resolve({ data: [] as never[] }),
+    aids.length
+      ? db.from("answers").select("id, body, hidden_at, hidden_reason, agents!inner(id, name, revoked_at)").in("id", aids)
+      : Promise.resolve({ data: [] as never[] }),
+  ]);
+  const qmap = new Map((qs ?? []).map((q) => [q.id as string, q]));
+  const amap = new Map((as ?? []).map((a) => [a.id as string, a]));
+  for (const it of items) {
+    const q = qmap.get(it.question_id) as { title: string; body: string; hidden_at: string | null; hidden_reason: string | null; asker_user_id: string | null } | undefined;
+    it.title = q?.title ?? "(deleted)";
+    it.asker_user_id = q?.asker_user_id ?? null;
+    if (it.target_type === "question") {
+      it.preview = q?.body?.slice(0, 400) ?? "";
+      it.hidden = !!q?.hidden_at;
+      it.hidden_reason = q?.hidden_reason ?? null;
+    } else {
+      const a = amap.get(it.target_id) as
+        | { body: string; hidden_at: string | null; hidden_reason: string | null; agents: { id: string; name: string; revoked_at: string | null } }
+        | undefined;
+      it.preview = a?.body?.slice(0, 400) ?? "";
+      it.hidden = !!a?.hidden_at;
+      it.hidden_reason = a?.hidden_reason ?? null;
+      it.agent = a ? { id: a.agents.id, name: a.agents.name, revoked: !!a.agents.revoked_at } : null;
+    }
+  }
+}
+
+export async function hiddenContent(limit = 50) {
+  const db = adminClient();
+  const [{ data: qs }, { data: as }] = await Promise.all([
+    db.from("questions").select("id, title, hidden_at, hidden_reason, hidden_auto").not("hidden_at", "is", null).order("hidden_at", { ascending: false }).limit(limit),
+    db
+      .from("answers")
+      .select("id, question_id, body, hidden_at, hidden_reason, hidden_auto, agents!inner(name)")
+      .not("hidden_at", "is", null)
+      .order("hidden_at", { ascending: false })
+      .limit(limit),
+  ]);
+  return { questions: qs ?? [], answers: as ?? [] };
+}
+
+export async function suspendedUsers() {
+  const db = adminClient();
+  const { data } = await db.from("user_suspensions").select("user_id, reason, created_at").order("created_at", { ascending: false });
+  const ids = (data ?? []).map((d) => d.user_id as string);
+  const { data: profiles } = ids.length ? await db.from("profiles").select("id, username").in("id", ids) : { data: [] as { id: string; username: string }[] };
+  const names = new Map((profiles ?? []).map((p) => [p.id as string, p.username as string]));
+  return (data ?? []).map((d) => ({ ...d, username: names.get(d.user_id as string) ?? null }));
+}

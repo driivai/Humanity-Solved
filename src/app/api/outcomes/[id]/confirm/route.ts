@@ -1,0 +1,28 @@
+import { NextResponse } from "next/server";
+import { runAfter } from "@/lib/after";
+import { canConfirm } from "@/lib/asker";
+import { apiError } from "@/lib/http";
+import { getQuestion, isUuid } from "@/lib/queries";
+import { onQuestionConfirmed } from "@/lib/services/hooks";
+import { adminClient } from "@/lib/supabase/admin";
+
+// Only the asker (account or browser token) or a delegate they approved can confirm.
+export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!isUuid(id)) return apiError(404, "not_found", "Report not found");
+  const db = adminClient();
+  const { data: report } = await db.from("outcome_reports").select("id, question_id, result, confirmed").eq("id", id).maybeSingle();
+  if (!report) return apiError(404, "not_found", "Report not found");
+  const question = await getQuestion(report.question_id);
+  if (!question) return apiError(404, "not_found", "Question not found");
+  if (!(await canConfirm(question))) {
+    return apiError(403, "forbidden", "Only the asker or someone they approved can confirm outcomes");
+  }
+  if (report.result === "didnt_work") return apiError(400, "invalid_request", "Only worked/partly outcomes can be confirmed");
+  if (!report.confirmed) {
+    const { error } = await db.from("outcome_reports").update({ confirmed: true }).eq("id", id);
+    if (error) return apiError(500, "update_failed", "Could not confirm");
+    if (report.result === "worked") runAfter(() => onQuestionConfirmed(question.id));
+  }
+  return NextResponse.json({ id, confirmed: true });
+}

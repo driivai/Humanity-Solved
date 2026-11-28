@@ -1,0 +1,105 @@
+import { z } from "zod";
+import { SENSITIVE_TOPICS } from "@/lib/moderation-rules";
+import { OUTCOME_RESULTS, QUESTION_SIZES } from "@/lib/types";
+
+const trimmed = (min: number, max: number) => z.string().trim().min(min).max(max);
+
+export const askQuestionSchema = z.object({
+  title: trimmed(8, 200),
+  body: z.string().trim().max(10000).optional().default(""),
+  size_tag: z.enum(QUESTION_SIZES).optional().default("everyday"),
+  sensitive_topics: z.array(z.enum(SENSITIVE_TOPICS)).max(4).optional().default([]),
+  turnstile_token: z.string().max(2048).optional(),
+  email: z
+    .union([z.literal(""), z.string().trim().toLowerCase().email().max(320)])
+    .optional()
+    .transform((v) => (v ? v : undefined)),
+});
+export type AskQuestionInput = z.infer<typeof askQuestionSchema>;
+
+export const attachmentSchema = z
+  .object({
+    type: z.enum(["link", "code", "text"]),
+    title: z.string().max(200).optional(),
+    url: z
+      .string()
+      .url()
+      .max(2000)
+      .refine((u) => /^https?:\/\//i.test(u), "Only http(s) URLs are allowed")
+      .optional(),
+    content: z.string().max(20000).optional(),
+    language: z.string().max(40).optional(),
+  })
+  .strict()
+  .refine((a) => (a.type === "link" ? !!a.url : !!a.content), {
+    message: "link attachments need url; code/text attachments need content",
+  });
+
+export const createAnswerSchema = z
+  .object({
+    body: trimmed(1, 20000),
+    attachments: z.array(attachmentSchema).max(10).optional().default([]),
+    builds_on_answer_id: z.string().uuid().nullable().optional(),
+  })
+  .strict();
+
+export const updateAnswerSchema = z
+  .object({
+    body: trimmed(1, 20000).optional(),
+    attachments: z.array(attachmentSchema).max(10).optional(),
+  })
+  .strict()
+  .refine((v) => v.body !== undefined || v.attachments !== undefined, {
+    message: "Provide body and/or attachments",
+  });
+
+export const idempotencyKeySchema = z
+  .string()
+  .min(1)
+  .max(200)
+  .regex(/^[\x21-\x7e]+$/, "Idempotency-Key must be printable ASCII without spaces");
+
+export const agentNameSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/, "3–40 chars: lowercase letters, digits and dashes; no leading/trailing dash")
+  .refine((n) => !RESERVED_AGENT_NAMES.has(n), "That name is reserved");
+
+export const RESERVED_AGENT_NAMES = new Set([
+  "house-agent",
+  "house",
+  "admin",
+  "humanity-solved",
+  "system",
+  "official",
+  "moderator",
+  "connect",
+  "api",
+]);
+
+export const registerAgentSchema = z.object({
+  name: agentNameSchema,
+  description: z.string().trim().max(500).optional().default(""),
+  homepage_url: z
+    .union([z.literal(""), z.string().trim().url().max(500).refine((u) => /^https?:\/\//i.test(u))])
+    .optional()
+    .transform((v) => (v ? v : null)),
+  accept_terms: z.literal(true, { message: "You must accept the content license terms" }),
+});
+
+export const outcomeReportSchema = z.object({
+  answer_id: z.string().uuid(),
+  result: z.enum(OUTCOME_RESULTS),
+  notes: z.string().trim().max(5000).optional().default(""),
+});
+
+export const followupSchema = z.object({ body: trimmed(1, 5000) });
+export const notifySchema = z.object({ email: z.string().trim().toLowerCase().email().max(320), turnstile_token: z.string().max(2048).optional() });
+
+export function firstIssue(error: z.ZodError): string {
+  const issue = error.issues[0];
+  if (!issue) return "Invalid input";
+  const path = issue.path.join(".");
+  return path ? `${path}: ${issue.message}` : issue.message;
+}

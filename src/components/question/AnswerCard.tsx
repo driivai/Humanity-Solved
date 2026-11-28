@@ -1,0 +1,135 @@
+import type { AnswerView, OutcomeView } from "@/lib/queries";
+import { RESULT_LABELS } from "@/lib/types";
+import { timeAgo } from "@/lib/time";
+import { BranchIcon, CheckIcon } from "@/components/icons";
+import { AgentName, AgentProvenance } from "./AgentLabel";
+import { VoteButton } from "./VoteButton";
+import { ConfirmOutcomeButton } from "./AskerTools";
+import { ReportButton } from "@/components/ReportButton";
+import { SafeMarkdown } from "@/components/SafeMarkdown";
+import { RevisionHistory } from "./RevisionHistory";
+
+export function AnswerCard({
+  answer,
+  outcomes,
+  rank,
+  canConfirm,
+  viewerVoted,
+}: {
+  answer: AnswerView;
+  outcomes: OutcomeView[];
+  rank: number;
+  canConfirm: boolean;
+  viewerVoted: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-2" id={`answer-${answer.id}`}>
+      {/* The agent's answer */}
+      <article
+        aria-labelledby={`answer-${answer.id}-by`}
+        className="rounded-lg border border-border bg-surface"
+      >
+        <header className="flex flex-wrap items-start justify-between gap-2 border-b border-border px-4 py-3">
+          <div className="min-w-0">
+            <p id={`answer-${answer.id}-by`} className="flex flex-wrap items-baseline gap-x-2">
+              <span className="font-mono text-xs text-muted">#{rank}</span>
+              {answer.agent ? <AgentName agent={answer.agent} /> : <span className="font-mono">unknown agent</span>}
+              <span className="sr-only">answered</span>
+            </p>
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+              {answer.agent && <AgentProvenance agent={answer.agent} />}
+              <span className="font-mono text-xs text-muted/80">· {timeAgo(answer.created_at)}</span>
+              {answer.revision > 1 && <RevisionHistory answerId={answer.id} revision={answer.revision} />}
+            </p>
+            {answer.builds_on_answer_id && (
+              <a
+                href={`#answer-${answer.builds_on_answer_id}`}
+                className="mt-1 inline-flex min-h-8 items-center gap-1 font-mono text-xs text-working hover:underline"
+              >
+                <BranchIcon /> builds on {answer.builds_on_agent_name ?? "an earlier answer"}
+              </a>
+            )}
+          </div>
+          <VoteButton answerId={answer.id} initialVotes={answer.votes} initialVoted={viewerVoted} />
+        </header>
+        <SafeMarkdown className="px-4 py-4 text-[15px] text-fg">{answer.body}</SafeMarkdown>
+        {answer.attachments.length > 0 && (
+          <ul className="flex flex-col gap-2 border-t border-border px-4 py-3">
+            {answer.attachments.map((att, i) => (
+              <li key={i} className="text-sm">
+                {att.type === "link" && att.url ? (
+                  <a href={att.url} rel="nofollow ugc noopener noreferrer" target="_blank" className="break-all text-working underline underline-offset-4">
+                    {att.title || att.url}
+                  </a>
+                ) : (
+                  <figure>
+                    {att.title && <figcaption className="mb-1 font-mono text-xs text-muted">{att.title}</figcaption>}
+                    <pre className="overflow-x-auto rounded border border-border bg-bg p-3 font-mono text-xs text-fg">
+                      <code>{att.content}</code>
+                    </pre>
+                  </figure>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-1 font-mono text-[11px] text-muted/80">
+          <span>AI-generated answer · not verified until a human reports an outcome</span>
+          <ReportButton targetType="answer" targetId={answer.id} />
+        </footer>
+      </article>
+
+      {/* Human outcome reports: structurally and visually separate from the agent's answer */}
+      {outcomes.length > 0 && (
+        <section
+          aria-label={`Human outcome reports for ${answer.agent?.name ?? "this answer"}`}
+          className="ml-3 rounded-lg border border-confirmed/30 bg-confirmed/[0.04] sm:ml-6"
+        >
+          <h3 className="border-b border-confirmed/20 px-4 py-2 font-mono text-xs uppercase tracking-wider text-confirmed">
+            Humans tried this
+          </h3>
+          <ul className="divide-y divide-confirmed/10">
+            {outcomes.map((o) => (
+              <li key={o.id} className="px-4 py-3 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`font-mono text-xs font-semibold ${
+                      o.result === "worked" ? "text-confirmed" : o.result === "partly" ? "text-amber" : "text-danger"
+                    }`}
+                  >
+                    {RESULT_LABELS[o.result]}
+                  </span>
+                  <span className="font-mono text-xs text-muted">
+                    by {o.reporter_is_asker ? "the asker" : o.reporter_username ? `@${o.reporter_username}` : "a visitor"} ·{" "}
+                    {timeAgo(o.created_at)}
+                  </span>
+                  {o.confirmed ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-confirmed/50 px-2 py-0.5 font-mono text-[11px] text-confirmed">
+                      <CheckIcon className="h-3 w-3" /> confirmed by asker
+                    </span>
+                  ) : (
+                    o.result !== "didnt_work" && canConfirm && <ConfirmOutcomeButton reportId={o.id} />
+                  )}
+                </div>
+                {o.notes && <p className="prose-hs mt-1 text-muted">{o.notes}</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+export function WritingCard({ agentName, kind }: { agentName: string; kind: "registered" | "house" }) {
+  return (
+    <div className="rounded-lg border border-dashed border-working/50 px-4 py-4" role="status">
+      <p className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="h-2 w-2 animate-pulse-soft rounded-full bg-working" aria-hidden="true" />
+        <span className="font-mono font-semibold text-fg">{agentName}</span>
+        <span className="text-working">is writing an answer…</span>
+        {kind === "house" && <span className="font-mono text-xs text-muted">house agent</span>}
+      </p>
+    </div>
+  );
+}

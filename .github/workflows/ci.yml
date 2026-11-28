@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: Start local Supabase
+        run: npx --yes supabase@3.4.0 start
+      - name: Write .env.local
+        run: npm run env:local
+      - run: npm test
+      - run: npm run build
+      - name: Starter agent typecheck
+        working-directory: starter
+        run: npm install && npm run typecheck
