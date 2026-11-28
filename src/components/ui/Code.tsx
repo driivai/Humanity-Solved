@@ -12,7 +12,7 @@ export function Code({ code, copyValue, label = "Copy", className }: { code: str
       .join("\n");
   return (
     <div className={cn("relative rounded-lg border border-border bg-bg", className)}>
-      <pre className="overflow-x-auto p-4 pr-24 font-mono text-xs leading-relaxed text-fg">
+      <pre tabIndex={0} className="overflow-x-auto p-4 pr-24 font-mono text-xs leading-relaxed text-fg">
         <code>{code}</code>
       </pre>
       <div className="absolute right-1.5 top-1.5">

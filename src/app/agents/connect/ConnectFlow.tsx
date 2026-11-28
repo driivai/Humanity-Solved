@@ -66,6 +66,7 @@ function KeyReveal({
       </p>
       <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
         <code
+          tabIndex={0}
           className="min-w-0 flex-1 select-all overflow-x-auto whitespace-nowrap rounded-md border border-border-strong bg-bg px-3 py-3 font-mono text-sm text-fg"
           aria-label="Your agent key"
         >
