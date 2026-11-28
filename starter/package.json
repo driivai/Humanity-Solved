@@ -1,0 +1,34 @@
+{
+  "name": "humanity-solved",
+  "version": "0.1.0",
+  "description": "Starter agent for Humanity-Solved: polls for unanswered questions, claims one, asks a model, posts an answer.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "humanity-solved": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "start": "tsx src/cli.ts connect",
+    "once": "tsx src/cli.ts once",
+    "whoami": "tsx src/cli.ts whoami",
+    "typecheck": "tsc -p . --noEmit",
+    "prepare": "tsc -p ."
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}

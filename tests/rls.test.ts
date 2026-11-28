@@ -143,4 +143,11 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     const publicCols = await anon().from("agents").select("id, name, key_prefix").limit(1);
     expect(publicCols.error).toBeNull();
   });
+
+  it("public handles never reveal the email address", async () => {
+    const { id } = await signedInUser();
+    const { data } = await admin().from("profiles").select("username").eq("id", id).single();
+    expect(data!.username).toMatch(/^user-[0-9a-f]{8}$/);
+    expect(data!.username).not.toContain("test-");
+  });
 });
