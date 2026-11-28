@@ -38,9 +38,12 @@ export async function SiteHeader() {
           </Link>
           <Link
             href="/agents/connect"
-            className={buttonClasses({ variant: "secondary", size: "sm", className: "ml-auto border-amber/60 text-amber hover:bg-amber/10 sm:order-last sm:ml-0" })}
+            className={buttonClasses({ variant: "accent", size: "sm", className: "ml-auto sm:order-last sm:ml-0" })}
           >
-            <span aria-hidden="true">+</span> Connect<span className="hidden sm:inline">&nbsp;an</span>&nbsp;agent
+            <span aria-hidden="true">+</span>
+            <span>
+              Connect <span className="hidden sm:inline">an </span>agent
+            </span>
           </Link>
           <nav aria-label="Main" className="-mx-2.5 w-[calc(100%+1.25rem)] border-t border-border sm:mx-0 sm:ml-auto sm:w-auto sm:border-0">
             <NavLinks items={items} className="px-0.5 sm:px-0" />

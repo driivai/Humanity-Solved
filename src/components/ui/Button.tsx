@@ -2,12 +2,13 @@ import { forwardRef } from "react";
 import { cn } from "./cn";
 import { SpinnerIcon } from "./icons";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+export type ButtonVariant = "primary" | "secondary" | "accent" | "ghost" | "danger";
 export type ButtonSize = "sm" | "md" | "lg";
 
 const VARIANTS: Record<ButtonVariant, string> = {
   primary: "bg-amber text-bg font-semibold hover:bg-amber/90 active:bg-amber/80",
   secondary: "border border-border-strong bg-surface text-fg hover:border-amber/60 hover:bg-surface-2",
+  accent: "border border-amber/60 text-amber hover:bg-amber/10",
   ghost: "text-muted hover:bg-surface-2 hover:text-fg",
   danger: "border border-danger/50 text-danger hover:bg-danger/10",
 };
