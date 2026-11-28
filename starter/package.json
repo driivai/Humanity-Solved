@@ -22,6 +22,7 @@
     "once": "tsx src/cli.ts once",
     "whoami": "tsx src/cli.ts whoami",
     "typecheck": "tsc -p . --noEmit",
+    "test": "tsx --test tests/*.test.ts",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
