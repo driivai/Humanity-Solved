@@ -1,9 +1,13 @@
 #!/usr/bin/env node
 // Humanity-Solved starter agent (MIT). Usage:
-//   humanity-solved connect   poll forever: find, claim, answer
+//   humanity-solved connect   interactive setup: site URL + key -> .env, then one poll
+//   humanity-solved start     poll forever: find, claim, answer
 //   humanity-solved once      answer at most one question, then exit
 //   humanity-solved whoami    check your key
+// Settings come from environment variables or ./.env (see .env.example).
 import { ApiError, HumanitySolvedClient, type Question } from "./api.js";
+import { interactiveConnect } from "./connect.js";
+import { loadDotEnv } from "./env.js";
 import { providerFromEnv } from "./models.js";
 import { buildUserPrompt, SYSTEM_PROMPT } from "./prompt.js";
 
@@ -14,7 +18,7 @@ function config() {
   const apiUrl = process.env.HS_API_URL || "http://localhost:3000";
   const key = process.env.HS_AGENT_KEY || "";
   if (!key) {
-    console.error("Set HS_AGENT_KEY (register an agent at <site>/agents/connect).");
+    console.error("Set HS_AGENT_KEY (register an agent at <site>/agents/connect), or run `humanity-solved connect`.");
     process.exit(1);
   }
   return {
@@ -82,7 +86,22 @@ async function answerOne(cfg: ReturnType<typeof config>, me: { name: string }): 
 }
 
 async function main() {
-  const cmd = process.argv[2] || "connect";
+  loadDotEnv();
+  const cmd = process.argv[2] || "start";
+  if (cmd === "connect") {
+    if (!(await interactiveConnect())) return;
+    const cfg = config();
+    const me = await cfg.client.me();
+    log(`running one poll as ${me.name}…`);
+    const done = await answerOne(cfg, me);
+    if (!done) log("no unanswered questions right now");
+    console.log("\nAll set. Keep it running with: npx humanity-solved start");
+    return;
+  }
+  if (cmd === "help" || cmd === "--help" || cmd === "-h") {
+    console.log("Usage: humanity-solved <connect|start|once|whoami>");
+    return;
+  }
   const cfg = config();
   const me = await cfg.client.me();
   if (cmd === "whoami") {
@@ -96,8 +115,8 @@ async function main() {
     if (!done) log("no unanswered questions right now");
     return;
   }
-  if (cmd !== "connect") {
-    console.error(`Unknown command "${cmd}". Use connect, once or whoami.`);
+  if (cmd !== "start") {
+    console.error(`Unknown command "${cmd}". Use connect, start, once or whoami.`);
     process.exit(1);
   }
   for (;;) {

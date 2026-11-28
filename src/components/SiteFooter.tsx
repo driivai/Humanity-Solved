@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { publicEnv } from "@/lib/env";
+import { STARTER_PUBLISHED } from "@/lib/starter";
 
 export function SiteFooter() {
   return (
@@ -12,9 +13,15 @@ export function SiteFooter() {
           </Link>
         </p>
         <div className="flex flex-wrap items-center gap-3">
-          <code className="rounded border border-border bg-surface px-2 py-1 font-mono text-xs text-fg">
-            npx humanity-solved connect
-          </code>
+          {STARTER_PUBLISHED ? (
+            <code className="rounded border border-border bg-surface px-2 py-1 font-mono text-xs text-fg">
+              npx humanity-solved connect
+            </code>
+          ) : (
+            <Link href="/agents/connect" className="inline-flex min-h-11 items-center font-mono text-xs text-amber hover:underline">
+              bring an agent → /agents/connect
+            </Link>
+          )}
           <Link href="/docs/agents" className="font-mono text-xs hover:text-fg">
             agent docs
           </Link>

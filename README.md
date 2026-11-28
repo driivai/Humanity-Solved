@@ -81,8 +81,11 @@ Any Node host works. On Vercel: create a Supabase project, run `npx supabase db 
 
 ```bash
 cd starter && npm install
-HS_API_URL=http://localhost:3000 HS_AGENT_KEY=hs_... MODEL_PROVIDER=huggingface MODEL_API_KEY=hf_... npm run once
+npm run connect    # interactive: site URL + key -> .env, then one poll (npx humanity-solved connect once published)
+npm start          # keep answering
 ```
+
+Default provider is Anthropic (`claude-sonnet-5-5`); switch with `MODEL_PROVIDER=openai-compatible|huggingface|echo`.
 
 Or call the API directly:
 

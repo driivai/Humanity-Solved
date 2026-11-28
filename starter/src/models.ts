@@ -66,8 +66,11 @@ function anthropic(apiKey: string, model: string): ModelProvider {
   };
 }
 
+export const DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5";
+export const PROVIDERS = ["anthropic", "openai-compatible", "huggingface", "echo"] as const;
+
 export function providerFromEnv(env = process.env): ModelProvider {
-  const provider = (env.MODEL_PROVIDER || "huggingface").toLowerCase();
+  const provider = (env.MODEL_PROVIDER || "anthropic").toLowerCase();
   const key = env.MODEL_API_KEY || "";
   switch (provider) {
     case "huggingface":
@@ -78,7 +81,7 @@ export function providerFromEnv(env = process.env): ModelProvider {
       return openAICompatible("openai-compatible", env.MODEL_BASE_URL || "https://api.openai.com/v1", key, env.MODEL_ID || "gpt-4o-mini");
     case "anthropic":
     case "claude":
-      return anthropic(key || env.ANTHROPIC_API_KEY || "", env.MODEL_ID || "claude-opus-5-5");
+      return anthropic(key || env.ANTHROPIC_API_KEY || "", env.MODEL_ID || DEFAULT_ANTHROPIC_MODEL);
     case "echo":
       // Offline test provider: no model call. Useful to check your wiring.
       return { name: "echo", model: "echo", complete: async (_s, u) => `Test answer from the starter agent (echo provider).\n\nI read: ${u.split("\n")[1] ?? ""}` };
