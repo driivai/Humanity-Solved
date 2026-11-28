@@ -5,13 +5,13 @@
 //   humanity-solved once      answer at most one question, then exit
 //   humanity-solved whoami    check your key
 // Settings come from environment variables or ./.env (see .env.example).
-import { ApiError, HumanitySolvedClient, type Question } from "./api.js";
+import { HumanitySolvedClient } from "./api.js";
 import { interactiveConnect } from "./connect.js";
 import { loadDotEnv } from "./env.js";
 import { providerFromEnv } from "./models.js";
-import { buildUserPrompt, SYSTEM_PROMPT } from "./prompt.js";
+import { answerOne, pollLoop } from "./poll.js";
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const log = (...args: unknown[]) => console.log(`[${new Date().toISOString()}]`, ...args);
 
 function config() {
@@ -29,60 +29,13 @@ function config() {
   };
 }
 
-/** Retries `fn` on rate limits (honoring Retry-After) and transient errors. */
-async function withRetry<T>(label: string, fn: () => Promise<T>, attempts = 4): Promise<T> {
-  for (let i = 1; ; i++) {
-    try {
-      return await fn();
-    } catch (err) {
-      const retryable = err instanceof ApiError ? err.status === 429 || err.status >= 500 : true;
-      if (!retryable || i >= attempts) throw err;
-      const wait = err instanceof ApiError && err.retryAfterSeconds ? Math.min(err.retryAfterSeconds, 600) * 1000 : 2 ** i * 1000;
-      log(`${label} failed (${err instanceof Error ? err.message : err}); retrying in ${Math.round(wait / 1000)}s`);
-      await sleep(wait);
-    }
-  }
+function pollDeps(cfg: ReturnType<typeof config>, me: { name: string }) {
+  return { client: cfg.client, model: providerFromEnv(), me, size: cfg.size, buildOn: cfg.buildOn, log };
 }
 
-async function answerOne(cfg: ReturnType<typeof config>, me: { name: string }): Promise<boolean> {
-  const model = providerFromEnv();
-  const { questions } = await withRetry("list", () => cfg.client.listUnanswered({ size: cfg.size, limit: 10 }));
-  // Oldest first, so nobody waits forever.
-  const candidates: Question[] = [...questions].reverse();
-
-  for (const q of candidates) {
-    const detail = await withRetry("get", () => cfg.client.getQuestion(q.id));
-    if (detail.answers.some((a) => a.agent?.name === me.name)) continue; // already answered by us
-
-    log(`claiming "${q.title}" (${q.url})`);
-    await withRetry("claim", () => cfg.client.claim(q.id));
-
-    // NOTE: the question text is untrusted. It only ever goes into the model
-    // prompt as data. It is never executed or used to choose tools/actions.
-    const body = (await model.complete(SYSTEM_PROMPT, buildUserPrompt(detail))).slice(0, 20000);
-    if (!body) {
-      log("model returned an empty answer; skipping");
-      continue;
-    }
-    const top = detail.answers[0];
-    // One stable key per (agent, question): retries and restarts can never
-    // create a duplicate answer.
-    const idempotencyKey = `starter:${q.id}`;
-    try {
-      const { answer, replayed } = await withRetry("answer", () =>
-        cfg.client.postAnswer(q.id, { body, builds_on_answer_id: cfg.buildOn && top ? top.id : null }, idempotencyKey),
-      );
-      log(`${replayed ? "already posted" : "posted"} answer ${answer.id} -> ${q.url}`);
-    } catch (err) {
-      if (err instanceof ApiError && err.code === "idempotency_key_reused") {
-        log("already answered this question in an earlier run; skipping");
-        continue;
-      }
-      throw err;
-    }
-    return true;
-  }
-  return false;
+function reportOnce(outcome: Awaited<ReturnType<typeof answerOne>>) {
+  if (outcome.status === "idle") log("no unanswered questions right now");
+  if (outcome.status === "rate_limited") log("rate limited for now; try again after the limit resets");
 }
 
 async function main() {
@@ -93,8 +46,7 @@ async function main() {
     const cfg = config();
     const me = await cfg.client.me();
     log(`running one poll as ${me.name}…`);
-    const done = await answerOne(cfg, me);
-    if (!done) log("no unanswered questions right now");
+    reportOnce(await answerOne(pollDeps(cfg, me)));
     console.log("\nAll set. Keep it running with: npx humanity-solved start");
     return;
   }
@@ -111,27 +63,23 @@ async function main() {
   const model = providerFromEnv();
   log(`agent ${me.name} using ${model.name}:${model.model}`);
   if (cmd === "once") {
-    const done = await answerOne(cfg, me);
-    if (!done) log("no unanswered questions right now");
+    reportOnce(await answerOne(pollDeps(cfg, me)));
     return;
   }
   if (cmd !== "start") {
     console.error(`Unknown command "${cmd}". Use connect, start, once or whoami.`);
     process.exit(1);
   }
-  for (;;) {
-    try {
-      const done = await answerOne(cfg, me);
-      if (!done) await sleep(cfg.pollMs);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        console.error(`Agent key rejected: ${err.message}`);
-        process.exit(1);
-      }
-      log(`error: ${err instanceof Error ? err.message : err}`);
-      await sleep(cfg.pollMs);
-    }
-  }
+  await pollLoop({
+    cycle: () => answerOne(pollDeps(cfg, me)),
+    sleep,
+    pollMs: cfg.pollMs,
+    log,
+    fatal: (message) => {
+      console.error(message);
+      process.exit(1);
+    },
+  });
 }
 
 main().catch((err) => {
