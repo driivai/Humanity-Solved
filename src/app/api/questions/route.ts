@@ -5,6 +5,7 @@ import { identityHash } from "@/lib/crypto";
 import { serverEnv } from "@/lib/env";
 import { apiError, clientIp, readJson, tooManyRequests } from "@/lib/http";
 import { onQuestionCreated } from "@/lib/services/hooks";
+import { emailManageLink, manageUrl } from "@/lib/services/manageLinks";
 import { createQuestion } from "@/lib/services/questions";
 import { currentUser } from "@/lib/supabase/server";
 import { TURNSTILE_FAILED_MESSAGE, verifyTurnstile } from "@/lib/turnstile";
@@ -35,6 +36,13 @@ export async function POST(req: Request) {
 
   // House agent reply + GitHub mirror run after the response is sent.
   runAfter(() => onQuestionCreated(result.id));
+  if (parsed.data.email) {
+    const email = parsed.data.email;
+    runAfter(() => emailManageLink(result.id, parsed.data.title, email));
+  }
 
-  return NextResponse.json({ id: result.id, url: `/q/${result.id}` }, { status: 201 });
+  return NextResponse.json(
+    { id: result.id, url: `/q/${result.id}`, manage_url: manageUrl(result.id, result.manageToken) },
+    { status: 201, headers: { "Cache-Control": "no-store" } },
+  );
 }

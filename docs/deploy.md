@@ -100,3 +100,14 @@ Without a token, new questions just don't get a house reply.
 3. The ask form and the anonymous "notify me" form render the widget (it only asks for interaction when Cloudflare is
    unsure). `/api/questions` and `/api/questions/{id}/notify` verify the token server-side and **fail closed** if
    Cloudflare can't be reached. Without `TURNSTILE_SECRET_KEY`, verification is skipped and a warning is logged.
+
+## 8. Email (Resend)
+
+Set `RESEND_API_KEY` and `NOTIFY_FROM_EMAIL` (a sender on a domain you verified in Resend). Emails sent:
+
+- **Manage your question**: when an anonymous asker gives an email, a private single-use link (30 days) that lets them
+  manage the question from another device. The same kind of link is also shown once on the page right after asking.
+- **Solved**: one email to "notify me" subscribers when an outcome is confirmed.
+
+Without `RESEND_API_KEY`, emails are logged to the server console instead (in production only the subject is logged,
+never the private link).

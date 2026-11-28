@@ -83,6 +83,7 @@ export function AskBox() {
       }
       try {
         sessionStorage.setItem("hs:landed", data.id);
+        if (data.manage_url) sessionStorage.setItem(`hs:manage:${data.id}`, data.manage_url);
       } catch {
         // Storage can be unavailable (private mode); the landing animation is optional.
       }

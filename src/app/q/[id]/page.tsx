@@ -14,11 +14,12 @@ import { FollowupForm, TrustReporterButton } from "@/components/question/AskerTo
 import { NotifyCard, ReportOutcomeCard, ShareCard } from "@/components/question/Sidebar";
 import { LandingTitle, LiveQuestion } from "@/components/question/LiveQuestion";
 import { SensitiveBanner } from "@/components/question/SensitiveBanner";
+import { ManageLinkNotice } from "@/components/question/ManageLinkNotice";
 import { ReportButton } from "@/components/ReportButton";
 
 export const dynamic = "force-dynamic";
 
-type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ from?: string }> };
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ from?: string; claimed?: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
@@ -29,7 +30,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function QuestionPage({ params, searchParams }: Props) {
   const { id } = await params;
-  const { from } = await searchParams;
+  const { from, claimed } = await searchParams;
   const data = await getQuestionPage(id);
   if (!data) notFound();
 
@@ -118,6 +119,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
             </header>
           </LandingTitle>
 
+          {asker.isAsker && !asker.viaAccount && <ManageLinkNotice questionId={question.id} claimed={claimed === "1"} />}
           <SensitiveBanner topics={question.sensitive_topics ?? []} />
 
           <div className="mt-4 flex flex-wrap items-start justify-between gap-2">

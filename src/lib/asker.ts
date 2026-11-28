@@ -47,14 +47,14 @@ export async function checkAsker(question: { id: string; asker_user_id: string |
   }
   const tokenHash = await readAskerTokenHash();
   if (tokenHash) {
+    // Any device the asker registered (original browser, or one claimed with a manage link).
     const { data } = await adminClient()
-      .from("question_private")
-      .select("asker_token_hash")
+      .from("question_askers")
+      .select("question_id")
       .eq("question_id", question.id)
+      .eq("token_hash", tokenHash)
       .maybeSingle();
-    if (data?.asker_token_hash && data.asker_token_hash === tokenHash) {
-      return { isAsker: true, viaAccount: false, userId: user?.id ?? null };
-    }
+    if (data) return { isAsker: true, viaAccount: false, userId: user?.id ?? null };
   }
   return { isAsker: false, viaAccount: false, userId: user?.id ?? null };
 }

@@ -1,6 +1,7 @@
 import "server-only";
 import { serverEnv } from "@/lib/env";
 import { checkSpam, detectSensitiveTopics, normalizeTitle, parseBlocklist } from "@/lib/moderation-rules";
+import { createManageToken } from "@/lib/services/manageLinks";
 import { isSuspended, SUSPENDED_ERROR } from "@/lib/services/moderation";
 import { adminClient } from "@/lib/supabase/admin";
 import type { AskQuestionInput } from "@/lib/validation";
@@ -12,7 +13,7 @@ export interface CreateQuestionContext {
 }
 
 export type CreateQuestionResult =
-  | { ok: true; id: string }
+  | { ok: true; id: string; manageToken: string }
   | { ok: false; status: number; code: string; message: string; retryAfter?: number };
 
 export async function rateLimitHit(bucket: string, key: string, max: number, windowSeconds: number): Promise<number> {
@@ -86,10 +87,13 @@ export async function createQuestion(
     ip_hash: ctx.ipHash,
   });
   if (privErr) console.error("question_private insert failed", privErr.message);
+  await db.from("question_askers").insert({ question_id: id, token_hash: ctx.askerTokenHash });
+  // Shown once on the question page right after asking (the page token); emailed copy is separate.
+  const manageToken = await createManageToken(id, "page");
 
   if (input.email) {
     await db.from("question_subscribers").upsert({ question_id: id, email: input.email }, { ignoreDuplicates: true });
   }
 
-  return { ok: true, id };
+  return { ok: true, id, manageToken };
 }
