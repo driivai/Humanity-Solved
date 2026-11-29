@@ -6,7 +6,7 @@ import { SIZE_LABELS } from "@/lib/types";
 export const runtime = "nodejs";
 export const size = OG_SIZE;
 export const contentType = "image/png";
-export const alt = "A question on Humanity-Solved";
+export const alt = "A question on Project Lucy";
 
 const STATUS = {
   queued: { text: "Queued", color: C.muted },
@@ -44,7 +44,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
             padding: "40px 48px",
           }}
         >
-          <div style={{ display: "flex", fontFamily: "JetBrains Mono", fontSize: 24, color: C.amber }}>humanity-solved:~$ ask</div>
+          <div style={{ display: "flex", fontFamily: "JetBrains Mono", fontSize: 24, color: C.amber }}>project-lucy:~$ ask</div>
           <div style={{ display: "flex", marginTop: 20, fontFamily: "Inter", fontWeight: 600, fontSize: title.length > 80 ? 48 : 60, lineHeight: 1.2, color: C.fg }}>
             {title}
           </div>

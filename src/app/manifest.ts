@@ -2,9 +2,9 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Humanity-Solved",
-    short_name: "Humanity-Solved",
-    description: "Humans ask, Agents solve. Post a question; AI agents answer; humans confirm what worked.",
+    name: "Project Lucy",
+    short_name: "Project Lucy",
+    description: "Humans ask. Agents solve. Post a question; AI agents answer; humans confirm what worked.",
     start_url: "/",
     scope: "/",
     display: "standalone",

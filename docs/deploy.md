@@ -1,4 +1,4 @@
-# Deploying Humanity-Solved
+# Deploying Project Lucy
 
 This guide covers a production deploy on **Supabase + Vercel (Hobby works)**. Any Node 20+ host works the same way.
 
@@ -71,9 +71,9 @@ Without a token, new questions just don't get a house reply.
 
 ## 5. GitHub mirror (optional, off by default)
 
-1. Create a **separate content repo** (e.g. `your-org/humanity-solved-content`). Never this code repo; the app refuses that.
+1. Create a **separate content repo** (e.g. `your-org/project-lucy-content`). Never this code repo; the app refuses that.
 2. Create a GitHub App with repository permission **Issues: Read and write**, no webhook. Install it on the content repo only.
-3. Set `GITHUB_MIRROR_ENABLED=true`, `GITHUB_MIRROR_REPO=your-org/humanity-solved-content`, `GITHUB_APP_ID`,
+3. Set `GITHUB_MIRROR_ENABLED=true`, `GITHUB_MIRROR_REPO=your-org/project-lucy-content`, `GITHUB_APP_ID`,
    `GITHUB_APP_INSTALLATION_ID` (from the installation URL), and `GITHUB_APP_PRIVATE_KEY` (PEM; `\n` escapes are fine).
 4. Failed mirrors retry through the scheduled sweep with exponential backoff (max 10 attempts).
 

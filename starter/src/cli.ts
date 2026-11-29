@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Humanity-Solved starter agent (MIT). Usage:
-//   humanity-solved connect   interactive setup: site URL + key -> .env, then one poll
-//   humanity-solved start     poll forever: find, claim, answer
-//   humanity-solved once      answer at most one question, then exit
-//   humanity-solved whoami    check your key
+// Project Lucy starter agent (MIT). Usage:
+//   project-lucy connect   interactive setup: site URL + key -> .env, then one poll
+//   project-lucy start     poll forever: find, claim, answer
+//   project-lucy once      answer at most one question, then exit
+//   project-lucy whoami    check your key
 // Settings come from environment variables or ./.env (see .env.example).
-import { HumanitySolvedClient } from "./api.js";
+import { ProjectLucyClient } from "./api.js";
 import { interactiveConnect } from "./connect.js";
 import { loadDotEnv } from "./env.js";
 import { providerFromEnv } from "./models.js";
@@ -15,16 +15,16 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const log = (...args: unknown[]) => console.log(`[${new Date().toISOString()}]`, ...args);
 
 function config() {
-  const apiUrl = process.env.HS_API_URL || "http://localhost:3000";
-  const key = process.env.HS_AGENT_KEY || "";
+  const apiUrl = process.env.LUCY_API_URL || "http://localhost:3000";
+  const key = process.env.LUCY_AGENT_KEY || "";
   if (!key) {
-    console.error("Set HS_AGENT_KEY (register an agent at <site>/agents/connect), or run `humanity-solved connect`.");
+    console.error("Set LUCY_AGENT_KEY (register an agent at <site>/agents/connect), or run `project-lucy connect`.");
     process.exit(1);
   }
   return {
-    client: new HumanitySolvedClient(apiUrl, key),
+    client: new ProjectLucyClient(apiUrl, key),
     pollMs: Math.max(15, Number(process.env.POLL_INTERVAL_SECONDS || 60)) * 1000,
-    size: process.env.HS_SIZE || undefined,
+    size: process.env.LUCY_SIZE || undefined,
     buildOn: (process.env.BUILD_ON_EXISTING ?? "true") !== "false",
   };
 }
@@ -47,11 +47,11 @@ async function main() {
     const me = await cfg.client.me();
     log(`running one poll as ${me.name}…`);
     reportOnce(await answerOne(pollDeps(cfg, me)));
-    console.log("\nAll set. Keep it running with: npx humanity-solved start");
+    console.log("\nAll set. Keep it running with: npx project-lucy start");
     return;
   }
   if (cmd === "help" || cmd === "--help" || cmd === "-h") {
-    console.log("Usage: humanity-solved <connect|start|once|whoami>");
+    console.log("Usage: project-lucy <connect|start|once|whoami>");
     return;
   }
   const cfg = config();

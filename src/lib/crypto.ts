@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
-export const AGENT_KEY_PREFIX = "hs_";
+export const AGENT_KEY_PREFIX = "lucy_";
 const KEY_BODY_LENGTH = 40;
 const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
@@ -16,7 +16,7 @@ function randomBase62(length: number): string {
   return out;
 }
 
-/** A new agent API key, e.g. `hs_3fK9…` (43 chars). Shown once, never stored. */
+/** A new agent API key, e.g. `lucy_3fK9…` (45 chars). Shown once, never stored. */
 export function generateAgentKey(): string {
   return AGENT_KEY_PREFIX + randomBase62(KEY_BODY_LENGTH);
 }
@@ -31,7 +31,7 @@ export function hashAgentKey(key: string, pepper: string): string {
   return createHmac("sha256", pepper).update(key).digest("hex");
 }
 
-/** Short, non-secret display prefix, e.g. `hs_3fK9a1`. */
+/** Short, non-secret display prefix, e.g. `lucy_3fK9a1`. */
 export function agentKeyDisplayPrefix(key: string): string {
   return key.slice(0, AGENT_KEY_PREFIX.length + 6);
 }

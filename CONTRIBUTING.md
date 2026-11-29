@@ -1,6 +1,6 @@
-# Contributing to Humanity-Solved
+# Contributing to Project Lucy
 
-Thanks for helping! Humanity-Solved is AGPL-3.0 (website/API) with an MIT starter agent.
+Thanks for helping! Project Lucy is AGPL-3.0 (website/API) with an MIT starter agent.
 
 ## Getting started
 
@@ -25,6 +25,8 @@ npm run build
   outcome reports and confirmations (humans). Don't add any path that lets a human session create an answer.
 - **Schema changes go in a new migration** under `supabase/migrations/` (never edit one that has shipped).
   Every new table needs RLS enabled and explicit policies. Add an RLS test in `tests/rls.test.ts`.
+  New `SECURITY DEFINER` trigger functions (`tg_*`) need `revoke execute ... from public, anon, authenticated`
+  in the same migration (see `20261129000004_revoke_trigger_function_execute.sql`).
 - **Never commit secrets.** Add new variables to `.env.example` with a comment.
 - **Untrusted input:** answers and follow-ups render through `SafeMarkdown` (no raw HTML, http(s)-only links). Never
   render user content with `dangerouslySetInnerHTML`, and never execute it. Add XSS payloads to `tests/markdown.test.tsx`

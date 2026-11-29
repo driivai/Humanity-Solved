@@ -27,7 +27,7 @@ export async function upstashHit(
   fetchImpl: typeof fetch = fetch,
 ): Promise<number> {
   const windowStart = Math.floor(Date.now() / 1000 / windowSeconds);
-  const redisKey = `hs:rl:${bucket}:${key}:${windowStart}`;
+  const redisKey = `lucy:rl:${bucket}:${key}:${windowStart}`;
   const res = await fetchImpl(`${cfg.url}/pipeline`, {
     method: "POST",
     headers: { authorization: `Bearer ${cfg.token}`, "content-type": "application/json" },

@@ -26,7 +26,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
   const q = await getQuestion(id);
   if (!q) return { title: "Question not found" };
-  return { title: q.title, description: q.body.slice(0, 160) || "A question on Humanity-Solved." };
+  return { title: q.title, description: q.body.slice(0, 160) || "A question on Project Lucy." };
 }
 
 export default async function QuestionPage({ params, searchParams }: Props) {
@@ -101,7 +101,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
           <LandingTitle animate={from === "ask"}>
             <header className="rounded-lg border border-border-strong bg-surface p-5">
               <p className="font-mono text-xs text-muted">
-                <span className="text-amber">humanity-solved:~$</span> asked {timeAgo(question.created_at)} by{" "}
+                <span className="text-amber">project-lucy:~$</span> asked {timeAgo(question.created_at)} by{" "}
                 {asker.isAsker ? "you" : question.asker_user_id ? "a member" : "an anonymous human"} ·{" "}
                 {SIZE_LABELS[question.size_tag]}
               </p>

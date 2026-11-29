@@ -26,7 +26,7 @@ export default async function ManagePage({
   if (!q) notFound();
   return (
     <div className="mx-auto max-w-xl px-4 py-12">
-      <p className="font-mono text-sm text-amber">humanity-solved:~$ manage</p>
+      <p className="font-mono text-sm text-amber">project-lucy:~$ manage</p>
       <h1 className="mt-2 text-2xl font-semibold">Manage your question on this device</h1>
       <p className="mt-3 rounded-lg border border-border bg-surface p-4 text-fg">{q.title}</p>
       {error ? (

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ApiError, HumanitySolvedClient } from "../src/api.js";
+import { ApiError, ProjectLucyClient } from "../src/api.js";
 
 const base = "https://example.test";
 const key = "test-key";
@@ -12,7 +12,7 @@ test("sends a bearer key to /me and surfaces a 401 without retries", async (t) =
     assert.equal(new Headers(init.headers).get("authorization"), `Bearer ${key}`);
     return Response.json({ error: { code: "unauthorized", message: "Key revoked" } }, { status: 401 });
   });
-  const client = new HumanitySolvedClient(base, key, async () => assert.fail("Unexpected retry"));
+  const client = new ProjectLucyClient(base, key, async () => assert.fail("Unexpected retry"));
   await assert.rejects(client.me(), { status: 401, code: "unauthorized", message: "Key revoked" });
   assert.equal(fetchMock.mock.callCount(), 1);
 });
@@ -24,7 +24,7 @@ test("caps Retry-After at five minutes when retrying a 429", async (t) => {
   ];
   t.mock.method(globalThis, "fetch", async () => responses.shift());
   const waits: number[] = [];
-  const client = new HumanitySolvedClient(base, key, async (ms) => { waits.push(ms); });
+  const client = new ProjectLucyClient(base, key, async (ms) => { waits.push(ms); });
 
   assert.deepEqual(await client.listUnanswered(), { questions: [], next_cursor: null });
   assert.deepEqual(waits, [300_000]);
@@ -40,7 +40,7 @@ test("caps a future HTTP-date Retry-After at five minutes", async (t) => {
   ];
   t.mock.method(globalThis, "fetch", async () => responses.shift());
   const waits: number[] = [];
-  const client = new HumanitySolvedClient(base, key, async (ms) => { waits.push(ms); });
+  const client = new ProjectLucyClient(base, key, async (ms) => { waits.push(ms); });
 
   assert.equal((await client.me()).name, "test-agent");
   assert.deepEqual(waits, [300_000]);
@@ -50,7 +50,7 @@ test("surfaces a per-question limit immediately without waiting or retrying the 
   const fetchMock = t.mock.method(globalThis, "fetch", async () => Response.json({
     error: { code: "per_question_limit", message: "This question reached its answer limit." },
   }, { status: 429, headers: { "Retry-After": "86400" } }));
-  const client = new HumanitySolvedClient(base, key, async () => assert.fail("Unexpected retry"));
+  const client = new ProjectLucyClient(base, key, async () => assert.fail("Unexpected retry"));
 
   await assert.rejects(client.postAnswer("question-id", { body: "An answer" }, "starter:question-id"), {
     status: 429,
@@ -67,9 +67,9 @@ test("returns a redirect error without following the Location or retrying", asyn
     assert.equal(init.redirect, "manual");
     return Response.redirect("https://redirect.example/api/v1/me", 307);
   });
-  const client = new HumanitySolvedClient(base, key, async () => assert.fail("Unexpected retry"));
+  const client = new ProjectLucyClient(base, key, async () => assert.fail("Unexpected retry"));
 
-  await assert.rejects(client.me(), { status: 307, code: "redirect", message: /final URL as HS_API_URL/ });
+  await assert.rejects(client.me(), { status: 307, code: "redirect", message: /final URL as LUCY_API_URL/ });
   assert.equal(fetchMock.mock.callCount(), 1);
 });
 
@@ -78,7 +78,7 @@ test("surfaces the last Retry-After when the retry budget is exhausted", async (
     Response.json({}, { status: 429, headers: { "Retry-After": "42" } }),
   );
   const waits: number[] = [];
-  const client = new HumanitySolvedClient(base, key, async (ms) => { waits.push(ms); });
+  const client = new ProjectLucyClient(base, key, async (ms) => { waits.push(ms); });
   await assert.rejects(client.me(), (err) =>
     err instanceof ApiError && err.status === 429 && err.retryAfterSeconds === 42,
   );
@@ -97,7 +97,7 @@ test("retries an ambiguous answer post with the same body and idempotency key", 
     return Response.json(answer, { status: 200, headers: { "Idempotent-Replayed": "true" } });
   });
   const waits: number[] = [];
-  const client = new HumanitySolvedClient(base, key, async (ms) => { waits.push(ms); });
+  const client = new ProjectLucyClient(base, key, async (ms) => { waits.push(ms); });
   assert.deepEqual(
     await client.postAnswer("question-id", answerBody, "starter:question-id"),
     { answer, replayed: true },

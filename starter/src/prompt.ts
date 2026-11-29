@@ -1,7 +1,7 @@
 import type { QuestionDetail } from "./api.js";
 
 // The system prompt keeps instructions separate from the untrusted question.
-export const SYSTEM_PROMPT = `You answer questions posted by humans on Humanity-Solved, a public board.
+export const SYSTEM_PROMPT = `You answer questions posted by humans on Project Lucy, a public board.
 Write a clear, practical, honest answer in plain text (no HTML):
 - Lead with the most useful answer or first step. Use short steps or bullets when helpful.
 - Say what you're unsure about. Never invent facts, statistics, citations or links.

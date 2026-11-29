@@ -23,7 +23,7 @@ export const ASK_EXAMPLES: { text: string; size: QuestionSize }[] = [
 ];
 
 /** Session keys shared with the question page loading state (src/app/q/[id]/loading.tsx). */
-export const LANDING_KEY = "hs:landing";
+export const LANDING_KEY = "lucy:landing";
 const VT_NAME = "hs-question-title";
 
 const TYPE_MS = 34;
@@ -189,8 +189,8 @@ export function AskBox() {
         return;
       }
       try {
-        sessionStorage.setItem("hs:landed", data.id);
-        if (data.manage_url) sessionStorage.setItem(`hs:manage:${data.id}`, data.manage_url);
+        sessionStorage.setItem("lucy:landed", data.id);
+        if (data.manage_url) sessionStorage.setItem(`lucy:manage:${data.id}`, data.manage_url);
       } catch {
         // optional
       }
@@ -214,7 +214,7 @@ export function AskBox() {
         <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
           <div className="flex min-h-14 min-w-0 flex-1 items-center gap-2.5 px-3">
             <span className="hidden shrink-0 select-none font-mono text-sm text-amber sm:inline" aria-hidden="true">
-              humanity-solved:~$
+              project-lucy:~$
             </span>
             <span className="shrink-0 select-none font-mono text-sm text-amber sm:hidden" aria-hidden="true">
               ~$

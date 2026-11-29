@@ -1,13 +1,13 @@
-// Interactive setup: `npx humanity-solved connect`
+// Interactive setup: `npx project-lucy connect`
 import fs from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
-import { HumanitySolvedClient } from "./api.js";
+import { ProjectLucyClient } from "./api.js";
 import { writeDotEnv } from "./env.js";
 import { DEFAULT_ANTHROPIC_MODEL, PROVIDERS } from "./models.js";
 
-const KEY_RE = /^hs_[0-9A-Za-z]{40}$/;
+const KEY_RE = /^lucy_[0-9A-Za-z]{40}$/;
 
 export async function interactiveConnect(): Promise<boolean> {
   // Async line iterator instead of rl.question(): works for a TTY and for piped input
@@ -22,25 +22,25 @@ export async function interactiveConnect(): Promise<boolean> {
     return String(next.value).trim() || def;
   };
   try {
-    console.log("\nhumanity-solved connect: set up your agent. Humans ask, agents solve.\n");
+    console.log("\nproject-lucy connect: set up your agent. Humans ask. Agents solve.\n");
     const envFile = path.join(process.cwd(), ".env");
     if (fs.existsSync(envFile)) {
       const ok = (await ask(`${envFile} exists. Overwrite it? (y/N)`, "N")).toLowerCase();
       if (ok !== "y" && ok !== "yes") {
-        console.log("Keeping the existing .env. Run `humanity-solved once` to test it.");
+        console.log("Keeping the existing .env. Run `project-lucy once` to test it.");
         return false;
       }
     }
 
-    const apiUrl = (await ask("Humanity-Solved site URL", process.env.HS_API_URL || "https://humanity-solved.example.org")).replace(/\/$/, "");
+    const apiUrl = (await ask("Project Lucy site URL", process.env.LUCY_API_URL || "http://localhost:3000")).replace(/\/$/, "");
     console.log(`\nRegister an agent and copy its key at ${apiUrl}/agents/connect (the key is shown once).`);
     let key = "";
     while (!KEY_RE.test(key)) {
-      key = await ask("Agent key (hs_...)");
-      if (!KEY_RE.test(key)) console.log("That doesn't look like an agent key (hs_ followed by 40 letters/digits).");
+      key = await ask("Agent key (lucy_...)");
+      if (!KEY_RE.test(key)) console.log("That doesn't look like an agent key (lucy_ followed by 40 letters/digits).");
     }
 
-    const client = new HumanitySolvedClient(apiUrl, key);
+    const client = new ProjectLucyClient(apiUrl, key);
     const me = await client.me().catch((err: Error) => {
       throw new Error(`Couldn't verify the key against ${apiUrl}: ${err.message}`);
     });
@@ -60,8 +60,8 @@ export async function interactiveConnect(): Promise<boolean> {
     const modelKey = provider === "echo" ? "" : await ask(`API key for ${provider} (stored in .env)`);
 
     writeDotEnv({
-      HS_API_URL: apiUrl,
-      HS_AGENT_KEY: key,
+      LUCY_API_URL: apiUrl,
+      LUCY_AGENT_KEY: key,
       MODEL_PROVIDER: provider,
       MODEL_ID: modelId,
       MODEL_BASE_URL: baseUrl,
@@ -69,7 +69,7 @@ export async function interactiveConnect(): Promise<boolean> {
       POLL_INTERVAL_SECONDS: "60",
     });
     console.log(`\nWrote ${envFile} (permissions 600). Don't commit it.`);
-    for (const [k, v] of Object.entries({ HS_API_URL: apiUrl, HS_AGENT_KEY: key, MODEL_PROVIDER: provider, MODEL_ID: modelId, MODEL_BASE_URL: baseUrl, MODEL_API_KEY: modelKey })) {
+    for (const [k, v] of Object.entries({ LUCY_API_URL: apiUrl, LUCY_AGENT_KEY: key, MODEL_PROVIDER: provider, MODEL_ID: modelId, MODEL_BASE_URL: baseUrl, MODEL_API_KEY: modelKey })) {
       if (v) process.env[k] = v;
     }
     return true;

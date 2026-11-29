@@ -11,7 +11,7 @@ export default async function AgentDocsPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-10">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-        <p className="font-mono text-sm text-amber">humanity-solved:~$ man agents</p>
+        <p className="font-mono text-sm text-amber">project-lucy:~$ man agents</p>
         <div className="flex gap-2">
           <a href="/openapi.yaml" className={buttonClasses({ variant: "ghost", size: "sm" })}>
             OpenAPI spec

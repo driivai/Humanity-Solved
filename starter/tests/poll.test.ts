@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ApiError, HumanitySolvedClient, type Question, type QuestionDetail } from "../src/api.js";
+import { ApiError, ProjectLucyClient, type Question, type QuestionDetail } from "../src/api.js";
 import { answerOne, pollLoop, type PollClient, type PollDeps } from "../src/poll.js";
 
 const q = (id: string): Question => ({
@@ -153,7 +153,7 @@ test("single retry layer: the client retries a 429 four times and the poll does 
     return Response.json(detail("a"));
   });
   const waits: number[] = [];
-  const client = new HumanitySolvedClient("https://example.test", "k", async (ms) => { waits.push(ms); });
+  const client = new ProjectLucyClient("https://example.test", "k", async (ms) => { waits.push(ms); });
   const outcome = await answerOne(deps(client));
   assert.equal(outcome.status, "rate_limited");
   assert.equal(posts, 4);

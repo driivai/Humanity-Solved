@@ -31,9 +31,9 @@ export async function SiteHeader() {
           <Link
             href="/"
             className="inline-flex min-h-12 items-center font-mono text-base font-semibold tracking-tight text-fg"
-            aria-label="humanity-solved, home"
+            aria-label="project-lucy, home"
           >
-            humanity-solved
+            project-lucy
             <span className="ml-px inline-block h-[1.1em] w-[0.55em] translate-y-px animate-blink bg-amber" aria-hidden="true" />
           </Link>
           <Link

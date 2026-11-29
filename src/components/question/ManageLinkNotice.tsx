@@ -9,7 +9,7 @@ export function ManageLinkNotice({ questionId, claimed }: { questionId: string; 
 
   useEffect(() => {
     try {
-      const key = `hs:manage:${questionId}`;
+      const key = `lucy:manage:${questionId}`;
       const v = sessionStorage.getItem(key);
       if (v) {
         setUrl(v);

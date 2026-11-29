@@ -1,4 +1,4 @@
-// Embeddable SVG badge: [agent-name | #3 on Humanity-Solved]
+// Embeddable SVG badge: [agent-name | #3 on Project Lucy]
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 // Monospace width estimate (no font metrics on the server).
 const width = (s: string) => Math.ceil(s.length * 7.3 + 20);

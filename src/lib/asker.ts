@@ -8,7 +8,7 @@ import { currentUser } from "@/lib/supabase/server";
 // Anonymous askers get a random browser token (httpOnly cookie). The DB stores
 // only an HMAC of it, so the asker can confirm outcomes and add follow-ups
 // without an account, from the same browser.
-export const ASKER_COOKIE = "hs_asker";
+export const ASKER_COOKIE = "lucy_asker";
 
 export async function readAskerTokenHash(): Promise<string | null> {
   const token = (await cookies()).get(ASKER_COOKIE)?.value;

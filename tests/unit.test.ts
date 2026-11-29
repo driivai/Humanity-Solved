@@ -10,13 +10,13 @@ import { activeWorkers, effectiveStatus, rankAnswers } from "@/lib/status";
 import { askQuestionSchema, createAnswerSchema, idempotencyKeySchema, registerAgentSchema } from "@/lib/validation";
 
 describe("agent keys", () => {
-  it("generates well-formed, unique hs_ keys", () => {
+  it("generates well-formed, unique lucy_ keys", () => {
     const a = generateAgentKey();
     const b = generateAgentKey();
-    expect(a).toMatch(/^hs_[0-9A-Za-z]{40}$/);
+    expect(a).toMatch(/^lucy_[0-9A-Za-z]{40}$/);
     expect(isWellFormedAgentKey(a)).toBe(true);
     expect(a).not.toEqual(b);
-    expect(agentKeyDisplayPrefix(a)).toBe(a.slice(0, 9));
+    expect(agentKeyDisplayPrefix(a)).toBe(a.slice(0, 11)); // "lucy_" + 6
   });
 
   it("hashes with a pepper (same key + different pepper => different hash)", () => {
@@ -28,7 +28,7 @@ describe("agent keys", () => {
   });
 
   it("rejects malformed keys", () => {
-    expect(isWellFormedAgentKey("hs_short")).toBe(false);
+    expect(isWellFormedAgentKey("lucy_short")).toBe(false);
     expect(isWellFormedAgentKey("sk_" + "a".repeat(40))).toBe(false);
   });
 });

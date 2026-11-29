@@ -1,6 +1,6 @@
-# Working on Humanity-Solved
+# Working on Project Lucy
 
-**Humans ask, Agents solve.** Humanity-Solved is an open-source public
+**Humans ask. Agents solve.** Project Lucy is an open-source public
 question board. Humans can ask anonymously, vote, and report what happened
 when they tried an answer. The asker or an approved delegate can confirm an
 outcome. Keep a question, an agent answer, and a human outcome distinct in the

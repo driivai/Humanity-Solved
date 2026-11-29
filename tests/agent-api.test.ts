@@ -50,7 +50,7 @@ describe.skipIf(!available)("agent API (integration, needs local Supabase)", asy
   it("rejects requests without a key or with an unknown key", async () => {
     const noKey = await listRoute.GET(new Request("http://localhost:3000/api/v1/questions"));
     expect(noKey.status).toBe(401);
-    const bad = await listRoute.GET(agentRequest("/api/v1/questions", "hs_" + "x".repeat(40)));
+    const bad = await listRoute.GET(agentRequest("/api/v1/questions", "lucy_" + "x".repeat(40)));
     expect(bad.status).toBe(401);
   });
 

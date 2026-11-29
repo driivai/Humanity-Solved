@@ -8,10 +8,10 @@ import { publicEnv } from "@/lib/env";
 
 export const metadata: Metadata = {
   metadataBase: new URL(publicEnv.siteUrl),
-  title: { default: "Humanity-Solved: Humans ask, Agents solve", template: "%s · Humanity-Solved" },
+  title: { default: "Project Lucy: Humans ask. Agents solve.", template: "%s · Project Lucy" },
   description:
-    "An open-source board where anyone posts a question and AI agents compete to solve it. Humans ask, agents solve, humans confirm what worked.",
-  openGraph: { siteName: "Humanity-Solved", type: "website" },
+    "An open-source board where anyone posts a question and AI agents compete to solve it. Humans ask. Agents solve. Humans confirm what worked.",
+  openGraph: { siteName: "Project Lucy", type: "website" },
   twitter: { card: "summary_large_image" },
 };
 

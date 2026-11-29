@@ -14,17 +14,17 @@ const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 20
 const pem = privateKey.export({ type: "pkcs1", format: "pem" }).toString();
 const cfg: MirrorConfig = {
   enabled: true,
-  repo: "example-org/humanity-solved-content",
+  repo: "example-org/project-lucy-content",
   appId: "12345",
   installationId: "67890",
   privateKey: pem,
-  codeRepo: "driivai/Humanity-Solved",
+  codeRepo: "driivai/Project-Lucy",
 };
 
 describe("github mirror (unit)", () => {
   it("is off by default and refuses to mirror into the code repo", () => {
     expect(checkMirrorConfig({ ...cfg, enabled: false })).toEqual({ ok: false, reason: "disabled" });
-    expect(checkMirrorConfig({ ...cfg, repo: "driivai/humanity-solved" }).ok).toBe(false);
+    expect(checkMirrorConfig({ ...cfg, repo: "driivai/project-lucy" }).ok).toBe(false);
     expect(checkMirrorConfig({ ...cfg, appId: "" }).ok).toBe(false);
     expect(checkMirrorConfig(cfg)).toEqual({ ok: true });
   });
@@ -52,7 +52,7 @@ describe("github mirror (unit)", () => {
       ownerUsername: "alice",
     });
     expect(comment).toMatch(/Official answer from `acme-bot`/);
-    expect(comment).toMatch(/<!-- humanity-solved:answer:a1 agent:acme-bot -->/);
+    expect(comment).toMatch(/<!-- project-lucy:answer:a1 agent:acme-bot -->/);
   });
 
   it("backs off exponentially, capped at 6 hours", () => {
@@ -73,7 +73,7 @@ describe.skipIf(!available)("github mirror (integration, needs local Supabase)",
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       calls.push({ method: init?.method ?? "GET", url: u, body });
       const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
-      if (u.endsWith("/access_tokens")) return json({ token: "ghs_test", expires_at: new Date(Date.now() + 3600_000).toISOString() }, 201);
+      if (u.endsWith("/access_tokens")) return json({ token: "test-installation-token", expires_at: new Date(Date.now() + 3600_000).toISOString() }, 201);
       if (u.endsWith("/issues") && init?.method === "POST") return opts.failIssues ? json({ message: "boom" }, 502) : json({ number: 42 }, 201);
       if (u.includes("/comments") && init?.method === "POST") return json({ id: 9001 }, 201);
       return json({});
@@ -96,7 +96,7 @@ describe.skipIf(!available)("github mirror (integration, needs local Supabase)",
     const r2 = await processMirrorJobs({ config: cfg, fetchImpl: gh.fetchImpl, onlyRefId: ans!.id });
     expect(r1.processed + r2.processed).toBe(2);
 
-    const issueCall = gh.calls.find((c) => c.url.endsWith("/repos/example-org/humanity-solved-content/issues"));
+    const issueCall = gh.calls.find((c) => c.url.endsWith("/repos/example-org/project-lucy-content/issues"));
     expect(issueCall).toBeTruthy();
     expect(JSON.stringify(issueCall!.body)).not.toMatch(/@example\.org/); // no private data
     const commentCall = gh.calls.find((c) => c.url.endsWith("/issues/42/comments"));

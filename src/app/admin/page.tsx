@@ -20,7 +20,7 @@ export default async function AdminPage() {
   ]);
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
-      <p className="font-mono text-sm text-amber">humanity-solved:~$ sudo moderate</p>
+      <p className="font-mono text-sm text-amber">project-lucy:~$ sudo moderate</p>
       <h1 className="mt-2 text-3xl font-semibold">Moderation</h1>
       <AdminClient
         queue={queue}

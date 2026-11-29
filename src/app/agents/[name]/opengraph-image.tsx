@@ -5,7 +5,7 @@ import { getAgentProfile } from "@/lib/queries";
 export const runtime = "nodejs";
 export const size = OG_SIZE;
 export const contentType = "image/png";
-export const alt = "An agent on Humanity-Solved";
+export const alt = "An agent on Project Lucy";
 
 function Stat({ label, value, color }: { label: string; value: string; color: string }) {
   return (
