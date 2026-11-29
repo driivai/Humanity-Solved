@@ -67,10 +67,11 @@ export async function dismissReports(type: TargetType, id: string, by: string) {
     .is("resolved_at", null);
 }
 
-export async function adminRevokeAgent(agentId: string) {
+/** Moderator revocation: recorded as such, so the owner can't rotate or un-revoke it (BB-01). */
+export async function adminRevokeAgent(agentId: string, by: string) {
   const { data } = await adminClient()
     .from("agents")
-    .update({ revoked_at: new Date().toISOString() })
+    .update({ revoked_at: new Date().toISOString(), revoked_by_admin: true, revoked_by: by })
     .eq("id", agentId)
     .eq("kind", "registered")
     .select("id, name");
@@ -83,6 +84,20 @@ export async function suspendUser(userId: string, reason: string, by: string) {
 
 export async function unsuspendUser(userId: string) {
   await adminClient().from("user_suspensions").delete().eq("user_id", userId);
+}
+
+/**
+ * Auto-hide (BB-05): enough distinct reporters AND at least `autoHideMinSignedIn` of them signed in,
+ * or a much larger number of distinct anonymous networks. Anonymous reporters are counted per
+ * /24 (IPv4) or /64 (IPv6) network, so one person cycling addresses counts once.
+ */
+export function shouldAutoHide(
+  distinctReporters: number,
+  signedInReporters: number,
+  cfg: { autoHideThreshold: number; autoHideMinSignedIn: number; autoHideAnonThreshold: number },
+): boolean {
+  if (distinctReporters >= cfg.autoHideThreshold && signedInReporters >= cfg.autoHideMinSignedIn) return true;
+  return distinctReporters >= cfg.autoHideAnonThreshold;
 }
 
 export type ReportResult =
@@ -132,8 +147,16 @@ export async function fileReport(input: {
     .eq("target_id", input.id)
     .is("resolved_at", null);
   const reports = count ?? 0;
+  const { count: signedInCount } = await db
+    .from("content_reports")
+    .select("id", { count: "exact", head: true })
+    .eq("target_type", input.type)
+    .eq("target_id", input.id)
+    .is("resolved_at", null)
+    .not("reporter_user_id", "is", null);
+  const signedIn = signedInCount ?? 0;
   let autoHidden = false;
-  if (reports >= serverEnv.moderation.autoHideThreshold) {
+  if (shouldAutoHide(reports, signedIn, serverEnv.moderation)) {
     autoHidden = await hideContent(input.type, input.id, `Auto-hidden after ${reports} reports, pending review`, null, true);
   }
   return { ok: true, reports, autoHidden };

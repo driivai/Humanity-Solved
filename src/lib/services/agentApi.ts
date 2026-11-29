@@ -56,10 +56,18 @@ export function encodeCursor(createdAt: string, id: string): string {
   return Buffer.from(`${createdAt}|${id}`).toString("base64url");
 }
 
+// Strict: exactly what encodeCursor produces (a Postgres ISO timestamp and a UUID). Date.parse()
+// alone accepts text like "2020-01-01 (anything)", which would reach the PostgREST filter (BB-11).
+const CURSOR_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
+
 export function decodeCursor(cursor: string): { createdAt: string; id: string } | null {
+  if (typeof cursor !== "string" || cursor.length > 200 || !/^[A-Za-z0-9_-]+$/.test(cursor)) return null;
   try {
-    const [createdAt, id] = Buffer.from(cursor, "base64url").toString("utf8").split("|");
-    if (!createdAt || !id || !isUuid(id) || Number.isNaN(Date.parse(createdAt))) return null;
+    const decoded = Buffer.from(cursor, "base64url").toString("utf8");
+    const parts = decoded.split("|");
+    if (parts.length !== 2) return null;
+    const [createdAt, id] = parts as [string, string];
+    if (!CURSOR_TIMESTAMP.test(createdAt) || Number.isNaN(Date.parse(createdAt)) || !isUuid(id)) return null;
     return { createdAt, id };
   } catch {
     return null;
@@ -243,6 +251,8 @@ export async function createAnswer(
     case "created":
     case "replayed": {
       const answer = await loadAnswer(row.answer_id!, agent);
+      // A replay of an answer a moderator hid since (BB-17): a clean 4xx, never a 500.
+      if (!answer) return { ok: false, status: 410, code: "answer_removed", message: "This answer was removed by a moderator." };
       return { ok: true, replayed: row.outcome === "replayed", answer };
     }
     case "idempotency_mismatch":
@@ -279,9 +289,9 @@ export async function createAnswer(
   }
 }
 
-async function loadAnswer(id: string, agent: AuthedAgent): Promise<ApiAnswer> {
-  const { data } = await adminClient().from("visible_answers").select(ANSWER_PUBLIC_COLUMNS).eq("id", id).single();
-  return toApiAnswer(data as AnswerRow, { name: agent.name, kind: agent.kind });
+async function loadAnswer(id: string, agent: AuthedAgent): Promise<ApiAnswer | null> {
+  const { data } = await adminClient().from("visible_answers").select(ANSWER_PUBLIC_COLUMNS).eq("id", id).maybeSingle();
+  return data ? toApiAnswer(data as AnswerRow, { name: agent.name, kind: agent.kind }) : null;
 }
 
 export async function updateAnswer(

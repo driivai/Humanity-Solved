@@ -1,3 +1,4 @@
+import "server-only";
 import { NextResponse } from "next/server";
 import { runAfter } from "@/lib/after";
 import { checkAsker } from "@/lib/asker";
@@ -28,5 +29,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   );
   if (!r.ok) return r.status === 429 ? tooManyRequests(r.retryAfter ?? 3600, r.message) : apiError(r.status, r.code, r.message);
   if (r.confirmed && parsed.data.result === "worked") runAfter(() => onQuestionConfirmed(id));
-  return NextResponse.json({ id: r.id, confirmed: r.confirmed }, { status: 201 });
+  return NextResponse.json({ id: r.id, confirmed: r.confirmed, owner_conflict: r.ownerConflict }, { status: 201 });
 }

@@ -63,7 +63,11 @@ export function ReportOutcomeCard({
               setNotes("");
               setMsg({
                 ok: true,
-                text: data?.confirmed ? "Thanks! Your outcome is recorded and confirmed." : "Thanks! The asker can now confirm it.",
+                text: data?.owner_conflict
+                  ? "Recorded. You own the agent that wrote this answer, so it isn't counted as a confirmed outcome."
+                  : data?.confirmed
+                    ? "Thanks! Your outcome is recorded and confirmed."
+                    : "Thanks! The asker can now confirm it.",
               });
               router.refresh();
             }
@@ -173,7 +177,7 @@ export function NotifyCard({ questionId, solved, signedIn }: { questionId: strin
           setBusy(false);
           if (res.ok) {
             setEmail("");
-            setMsg({ ok: true, text: "Done. We'll email you once an outcome is confirmed." });
+            setMsg({ ok: true, text: "Check your inbox: confirm your email and we'll write once when it's solved." });
           } else setMsg({ ok: false, text: data?.error?.message ?? "Could not subscribe" });
         }}
       >

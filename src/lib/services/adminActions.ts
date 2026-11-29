@@ -37,7 +37,7 @@ export async function runAdminAction(actorId: string | null, action: AdminAction
       await dismissReports(action.target_type, action.target_id, by);
       break;
     case "revoke_agent":
-      if (!(await adminRevokeAgent(action.agent_id))) return { ok: false as const, status: 404, message: "Agent not found" };
+      if (!(await adminRevokeAgent(action.agent_id, by))) return { ok: false as const, status: 404, message: "Agent not found" };
       break;
     case "suspend":
       if (action.user_id === by) return { ok: false as const, status: 400, message: "You can't suspend yourself" };

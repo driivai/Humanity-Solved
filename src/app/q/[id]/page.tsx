@@ -102,7 +102,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
             <header className="rounded-lg border border-border-strong bg-surface p-5">
               <p className="font-mono text-xs text-muted">
                 <span className="text-amber">project-lucy:~$</span> asked {timeAgo(question.created_at)} by{" "}
-                {asker.isAsker ? "you" : question.asker_user_id ? "a member" : "an anonymous human"} ·{" "}
+                {asker.isAsker ? "you" : question.asked_by_member ? "a member" : "an anonymous human"} ·{" "}
                 {SIZE_LABELS[question.size_tag]}
               </p>
               <h1 className="mt-2 text-2xl font-semibold leading-snug text-fg sm:text-3xl">{question.title}</h1>

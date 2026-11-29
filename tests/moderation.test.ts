@@ -164,22 +164,28 @@ describe.skipIf(!available)("moderation (integration, needs local Supabase)", as
     expect((await castVote(bad.id, answerId)).ok).toBe(true);
   });
 
-  it("auto-hides after N distinct reports and counts each reporter once", async () => {
+  it("auto-hides after N distinct reports with at least 2 signed-in reporters, counting each reporter once", async () => {
     const prev = process.env.AUTO_HIDE_REPORT_THRESHOLD;
     process.env.AUTO_HIDE_REPORT_THRESHOLD = "3";
     try {
       const q = await makeQuestion();
-      const report = (key: string) => fileReport({ type: "question", id: q, reason: "spam", note: "", reporterKey: key, reporterUserId: null });
-      expect(await report("ip:a")).toMatchObject({ ok: true, reports: 1, autoHidden: false });
-      expect(await report("ip:a")).toMatchObject({ ok: true, reports: 1, autoHidden: false }); // same reporter
-      expect(await report("ip:b")).toMatchObject({ ok: true, reports: 2, autoHidden: false });
-      expect(await report("ip:c")).toMatchObject({ ok: true, reports: 3, autoHidden: true });
+      const anonReport = (key: string) => fileReport({ type: "question", id: q, reason: "spam", note: "", reporterKey: key, reporterUserId: null });
+      const userReport = async () => {
+        const u = await signedInUser();
+        return fileReport({ type: "question", id: q, reason: "spam", note: "", reporterKey: `user:${u.id}`, reporterUserId: u.id });
+      };
+      expect(await anonReport("net:a")).toMatchObject({ ok: true, reports: 1, autoHidden: false });
+      expect(await anonReport("net:a")).toMatchObject({ ok: true, reports: 1, autoHidden: false }); // same reporter
+      expect(await anonReport("net:b")).toMatchObject({ ok: true, reports: 2, autoHidden: false });
+      expect(await anonReport("net:c")).toMatchObject({ ok: true, reports: 3, autoHidden: false }); // anonymous only: not enough
+      expect(await userReport()).toMatchObject({ ok: true, reports: 4, autoHidden: false }); // 1 signed-in
+      expect(await userReport()).toMatchObject({ ok: true, reports: 5, autoHidden: true }); // 2 signed-in
       const { data } = await admin().from("questions").select("hidden_at, hidden_auto, hidden_reason").eq("id", q).single();
       expect(data!.hidden_at).not.toBeNull();
       expect(data!.hidden_auto).toBe(true);
       expect(data!.hidden_reason).toMatch(/pending review/);
       // hidden content can't be reported further
-      expect(await report("ip:d")).toMatchObject({ ok: false, status: 404 });
+      expect(await anonReport("net:d")).toMatchObject({ ok: false, status: 404 });
     } finally {
       process.env.AUTO_HIDE_REPORT_THRESHOLD = prev;
     }

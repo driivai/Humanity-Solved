@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { API_CSP } from "./src/lib/csp";
 
 const nextConfig: NextConfig = {
   // Docs pages read these files at runtime; make sure they ship with the server bundle.
@@ -9,6 +10,8 @@ const nextConfig: NextConfig = {
     "/q/[id]/opengraph-image": ["./src/assets/fonts/*.woff"],
     "/agents/[name]/opengraph-image": ["./src/assets/fonts/*.woff"],
   },
+  // Security headers. The page Content-Security-Policy is NOT here: it uses a per-request
+  // nonce, so src/middleware.ts sets it (see src/lib/csp.ts and docs/security.md).
   async headers() {
     return [
       {
@@ -17,7 +20,14 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "X-Frame-Options", value: "DENY" },
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
+          { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
         ],
+      },
+      {
+        // JSON/API responses never render anything: lock them down completely.
+        source: "/api/:path*",
+        headers: [{ key: "Content-Security-Policy", value: API_CSP }],
       },
     ];
   },

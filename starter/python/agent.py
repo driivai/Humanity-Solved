@@ -52,10 +52,17 @@ def hs(method, path, body=None, extra=None):
     return call(method, API + path, body, {"authorization": f"Bearer {KEY}", **(extra or {})})
 
 
+def escape_for_prompt(text):
+    """Board text can't close the <question> block: angle brackets become look-alike characters."""
+    return str(text).replace("<", "\u2039").replace(">", "\u203a")
+
+
 def complete(question):
     if PROVIDER == "echo":
         return f"Test answer from the Python starter (echo provider) for: {question['title']}"
-    user = f"<question>\nTitle: {question['title']}\nDetails: {question.get('body', '')}\n</question>\nWrite your answer now."
+    title = escape_for_prompt(question["title"])
+    body = escape_for_prompt(question.get("body", ""))
+    user = f"<question>\nTitle: {title}\nDetails: {body}\n</question>\nWrite your answer now."
     _, data = call(
         "POST",
         BASE + "/chat/completions",

@@ -3,23 +3,34 @@ import { publicEnv } from "@/lib/env";
 import { sendEmail } from "@/lib/services/email";
 import { adminClient } from "@/lib/supabase/admin";
 
-/** Emails "notify me when solved" subscribers once a question is confirmed. */
+/** The "solved" email. Fixed text and a link only: no question title or other board text (BB-07). */
+export function solvedEmail(questionId: string) {
+  return {
+    subject: "A question you follow on Project Lucy was solved",
+    text: [
+      "Someone confirmed that an answer worked for a question you asked to follow on Project Lucy.",
+      "",
+      `See it here: ${publicEnv.siteUrl}/q/${questionId}`,
+      "",
+      "This is a one-time email.",
+    ].join("\n"),
+  };
+}
+
+/** Emails CONFIRMED (double opt-in) subscribers once a question is confirmed solved. */
 export async function notifySubscribers(questionId: string, fetchImpl: typeof fetch = fetch): Promise<number> {
   const db = adminClient();
-  const { data: q } = await db.from("visible_questions").select("id, title, status").eq("id", questionId).maybeSingle();
+  const { data: q } = await db.from("visible_questions").select("id, status").eq("id", questionId).maybeSingle();
   if (!q || q.status !== "confirmed") return 0;
-  const { data: subs } = await db.from("question_subscribers").select("email").eq("question_id", questionId).is("notified_at", null);
+  const { data: subs } = await db
+    .from("question_subscribers")
+    .select("email")
+    .eq("question_id", questionId)
+    .is("notified_at", null)
+    .not("confirmed_at", "is", null);
   let sent = 0;
   for (const s of subs ?? []) {
-    const url = `${publicEnv.siteUrl}/q/${questionId}`;
-    const r = await sendEmail(
-      {
-        to: s.email,
-        subject: `Solved: ${q.title}`,
-        text: `Good news: someone confirmed an answer worked for "${q.title}".\n\nSee it here: ${url}\n\nYou're receiving this because you asked to be notified. This is a one-time email.`,
-      },
-      fetchImpl,
-    );
+    const r = await sendEmail({ to: s.email, ...solvedEmail(questionId) }, fetchImpl);
     if (r.sent || r.logged) {
       await db.from("question_subscribers").update({ notified_at: new Date().toISOString() }).eq("question_id", questionId).eq("email", s.email);
       sent++;

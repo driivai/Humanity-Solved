@@ -1,12 +1,13 @@
+import "server-only";
 import { NextResponse } from "next/server";
 import { identityHash } from "@/lib/crypto";
 import { serverEnv } from "@/lib/env";
 import { apiError, clientIp, readJson, tooManyRequests } from "@/lib/http";
 import { getQuestion } from "@/lib/queries";
 import { rateLimitHit } from "@/lib/services/questions";
-import { adminClient } from "@/lib/supabase/admin";
 import { currentUser } from "@/lib/supabase/server";
-import { TURNSTILE_FAILED_MESSAGE, verifyTurnstile } from "@/lib/turnstile";
+import { TURNSTILE_FAILED_MESSAGE, TURNSTILE_UNAVAILABLE_MESSAGE, verifyTurnstile } from "@/lib/turnstile";
+import { subscribe } from "@/lib/services/subscriptions";
 import { firstIssue, notifySchema } from "@/lib/validation";
 
 // "Get notified when it's solved". Emails are private (no RLS read policy).
@@ -21,15 +22,20 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   // Anonymous visitors must pass Turnstile; signed-in users are already accountable.
   if (!(await currentUser())) {
     const human = await verifyTurnstile(parsed.data.turnstile_token, clientIp(req));
-    if (!human.ok) return apiError(403, "turnstile_failed", TURNSTILE_FAILED_MESSAGE);
+    if (!human.ok) {
+      if (human.misconfigured) return apiError(503, "bot_protection_unavailable", TURNSTILE_UNAVAILABLE_MESSAGE);
+      return apiError(403, "turnstile_failed", TURNSTILE_FAILED_MESSAGE);
+    }
   }
   const ipHash = identityHash(clientIp(req), serverEnv.identityHashSecret);
   const retry = await rateLimitHit("notify", ipHash, 20, 3600);
   if (retry > 0) return tooManyRequests(retry, "Too many subscriptions from this network. Try again later.");
 
-  const { error } = await adminClient()
-    .from("question_subscribers")
-    .upsert({ question_id: id, email: parsed.data.email }, { onConflict: "question_id,email", ignoreDuplicates: true });
-  if (error) return apiError(500, "insert_failed", "Could not subscribe");
-  return NextResponse.json({ ok: true }, { status: 201 });
+  // Double opt-in (BB-07): the address gets one confirmation email and nothing else until confirmed.
+  try {
+    await subscribe(id, parsed.data.email, "notify");
+  } catch {
+    return apiError(500, "insert_failed", "Could not subscribe");
+  }
+  return NextResponse.json({ ok: true, confirmation_required: true }, { status: 201 });
 }

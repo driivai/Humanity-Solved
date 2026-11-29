@@ -1,6 +1,8 @@
+import "server-only";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { identityHash } from "@/lib/crypto";
+import { ipNetwork } from "@/lib/ipNetwork";
 import { serverEnv } from "@/lib/env";
 import { apiError, clientIp, readJson, tooManyRequests } from "@/lib/http";
 import { fileReport } from "@/lib/services/moderation";
@@ -18,7 +20,8 @@ export async function POST(req: Request) {
   const parsed = schema.safeParse(await readJson(req));
   if (!parsed.success) return apiError(400, "invalid_request", "Invalid report");
   const user = await currentUser();
-  const reporterKey = user ? `user:${user.id}` : `ip:${identityHash(clientIp(req), serverEnv.identityHashSecret)}`;
+  // Anonymous reporters are keyed by network (/24 IPv4, /64 IPv6), not by single address (BB-05).
+  const reporterKey = user ? `user:${user.id}` : `net:${identityHash(ipNetwork(clientIp(req)), serverEnv.identityHashSecret)}`;
   const r = await fileReport({
     type: parsed.data.target_type,
     id: parsed.data.target_id,

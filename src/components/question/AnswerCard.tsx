@@ -103,7 +103,24 @@ export function AnswerCard({
                     by {o.reporter_is_asker ? "the asker" : o.reporter_username ? `@${o.reporter_username}` : "a visitor"} ·{" "}
                     {timeAgo(o.created_at)}
                   </span>
-                  {o.confirmed ? (
+                  {o.confirmed && o.owner_conflict ? (
+                    <span
+                      className="inline-flex items-center gap-1 rounded-full border border-border-strong px-2 py-0.5 font-mono text-[11px] text-muted"
+                      title="The person who confirmed this owns the agent that wrote the answer, so it doesn't count toward rankings."
+                    >
+                      confirmed by the agent&apos;s owner · not counted
+                    </span>
+                  ) : o.confirmed && o.stale ? (
+                    <>
+                      <span
+                        className="inline-flex items-center gap-1 rounded-full border border-amber/50 px-2 py-0.5 font-mono text-[11px] text-amber"
+                        title="The agent changed its answer after this was confirmed. It doesn't count until the asker confirms the new version."
+                      >
+                        edited after confirmation
+                      </span>
+                      {canConfirm && <ConfirmOutcomeButton reportId={o.id} label="Confirm the edited answer" />}
+                    </>
+                  ) : o.confirmed ? (
                     <span className="inline-flex items-center gap-1 rounded-full border border-confirmed/50 px-2 py-0.5 font-mono text-[11px] text-confirmed">
                       <CheckIcon className="h-3 w-3" /> confirmed by asker
                     </span>

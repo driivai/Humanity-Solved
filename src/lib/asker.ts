@@ -2,6 +2,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import { identityHash, randomToken } from "@/lib/crypto";
 import { serverEnv } from "@/lib/env";
+import { questionAskerUserId } from "@/lib/queries";
 import { adminClient } from "@/lib/supabase/admin";
 import { currentUser } from "@/lib/supabase/server";
 
@@ -16,21 +17,40 @@ export async function readAskerTokenHash(): Promise<string | null> {
   return identityHash(token, serverEnv.identityHashSecret);
 }
 
+const ASKER_COOKIE_OPTIONS = {
+  httpOnly: true,
+  sameSite: "lax" as const, // not sent on cross-site POSTs
+  secure: process.env.NODE_ENV === "production",
+  path: "/",
+  maxAge: 60 * 60 * 24 * 365 * 2,
+};
+
+/**
+ * The hash of this browser's asker token, issuing a new token if there is none. The cookie for a
+ * NEW token is only written when `commit()` is called, so a failed action (e.g. a junk manage
+ * token) never replaces a visitor's cookie (BB-06).
+ */
+export async function prepareAskerToken(): Promise<{ hash: string; isNew: boolean; commit: () => Promise<void> }> {
+  const store = await cookies();
+  const existing = store.get(ASKER_COOKIE)?.value;
+  if (existing && existing.length >= 20) {
+    return { hash: identityHash(existing, serverEnv.identityHashSecret), isNew: false, commit: async () => {} };
+  }
+  const token = randomToken(32);
+  return {
+    hash: identityHash(token, serverEnv.identityHashSecret),
+    isNew: true,
+    commit: async () => {
+      (await cookies()).set(ASKER_COOKIE, token, ASKER_COOKIE_OPTIONS);
+    },
+  };
+}
+
 /** Returns the hash of the existing or newly issued asker token (sets the cookie). */
 export async function ensureAskerTokenHash(): Promise<string> {
-  const store = await cookies();
-  let token = store.get(ASKER_COOKIE)?.value;
-  if (!token || token.length < 20) {
-    token = randomToken(32);
-    store.set(ASKER_COOKIE, token, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 365 * 2,
-    });
-  }
-  return identityHash(token, serverEnv.identityHashSecret);
+  const t = await prepareAskerToken();
+  await t.commit();
+  return t.hash;
 }
 
 export interface AskerCheck {
@@ -40,9 +60,9 @@ export interface AskerCheck {
 }
 
 /** Is the current visitor the asker of this question (by account or by browser token)? */
-export async function checkAsker(question: { id: string; asker_user_id: string | null }): Promise<AskerCheck> {
+export async function checkAsker(question: { id: string }): Promise<AskerCheck> {
   const user = await currentUser();
-  if (user && question.asker_user_id === user.id) {
+  if (user && (await questionAskerUserId(question.id)) === user.id) {
     return { isAsker: true, viaAccount: true, userId: user.id };
   }
   const tokenHash = await readAskerTokenHash();
@@ -60,7 +80,7 @@ export async function checkAsker(question: { id: string; asker_user_id: string |
 }
 
 /** Asker, or a signed-in user the asker approved as a delegate. */
-export async function canConfirm(question: { id: string; asker_user_id: string | null }): Promise<boolean> {
+export async function canConfirm(question: { id: string }): Promise<boolean> {
   const asker = await checkAsker(question);
   if (asker.isAsker) return true;
   if (!asker.userId) return false;

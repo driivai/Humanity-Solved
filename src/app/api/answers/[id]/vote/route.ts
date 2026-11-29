@@ -21,5 +21,6 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   const user = await currentUser();
   if (!user) return apiError(401, "unauthorized", "Sign in to vote");
   const r = await removeVote(user.id, id);
+  if (!r.ok) return r.status === 429 ? tooManyRequests(r.retryAfter ?? 3600, r.message) : apiError(r.status, r.code, r.message);
   return NextResponse.json({ voted: false, votes: r.votes });
 }

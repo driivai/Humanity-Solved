@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { admin, cleanup, anon, makeQuestion, signedInUser, supabaseAvailable, trackQuestion } from "./helpers";
+import { admin, cleanup, anon, makeQuestion, newAgent, postAnswer, questionAskedBy, signedInUser, supabaseAvailable, trackQuestion } from "./helpers";
 
 const available = await supabaseAvailable();
 
@@ -180,5 +180,50 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     expect((await anon().rpc("handle_new_user")).error).not.toBeNull();
     const { client } = await signedInUser(); // sign-up still fires handle_new_user
     expect((await client.rpc("tg_claim_changed")).error).not.toBeNull();
+  });
+
+  it("the anon key cannot read which member asked a question (BB-08)", async () => {
+    const asker = await signedInUser();
+    const q = await questionAskedBy(asker.id, "How do I tell my employer about a medical diagnosis?");
+    // The site itself only ever shows "a member" for this question.
+    const { data } = await anon().from("questions").select("asker_user_id").eq("id", q);
+    const leaked = (data ?? []).map((r) => r.asker_user_id).filter(Boolean);
+    expect(leaked, "asker_user_id is readable with the public anon key").toEqual([]);
+    // ...while the public columns still work, on the table and the visible_questions view.
+    expect((await anon().from("questions").select("id, title, status").eq("id", q).single()).data!.id).toBe(q);
+    expect((await anon().from("visible_questions").select("id, title").eq("id", q).single()).data!.id).toBe(q);
+    expect((await anon().from("visible_questions").select("asker_user_id").eq("id", q)).error).not.toBeNull();
+  });
+
+  it("delegates can still be listed by the asker after the asker column was locked down (BB-08)", async () => {
+    const asker = await signedInUser();
+    const delegate = await signedInUser();
+    const stranger = await signedInUser();
+    const q = await questionAskedBy(asker.id);
+    await admin().from("question_delegates").insert({ question_id: q, user_id: delegate.id });
+    const asAsker = await asker.client.from("question_delegates").select("user_id").eq("question_id", q);
+    expect(asAsker.error).toBeNull();
+    expect(asAsker.data).toEqual([{ user_id: delegate.id }]);
+    expect((await delegate.client.from("question_delegates").select("user_id").eq("question_id", q)).data).toEqual([{ user_id: delegate.id }]);
+    expect((await stranger.client.from("question_delegates").select("user_id").eq("question_id", q)).data).toEqual([]);
+  });
+
+  it("outcome reports and votes attached to a hidden answer are not readable with the anon key (BB-12)", async () => {
+    const owner = await signedInUser();
+    const reporter = await signedInUser();
+    const agent = await newAgent(owner.id);
+    const q = await makeQuestion();
+    const answer = await postAnswer(q, agent.key);
+    const answerId = answer.json.id!;
+    await admin().from("outcome_reports").insert({ question_id: q, answer_id: answerId, result: "didnt_work", notes: "It told me to mix bleach and ammonia", reporter_user_id: reporter.id });
+    await admin().from("votes").insert({ answer_id: answerId, user_id: reporter.id });
+    // Visible first: both readable.
+    expect((await anon().from("outcome_reports").select("notes").eq("answer_id", answerId)).data).toHaveLength(1);
+    expect((await anon().from("votes").select("user_id").eq("answer_id", answerId)).data).toHaveLength(1);
+    await admin().from("answers").update({ hidden_at: new Date().toISOString(), hidden_reason: "harmful" }).eq("id", answerId);
+    const outcomes = await anon().from("outcome_reports").select("notes").eq("answer_id", answerId);
+    const votes = await anon().from("votes").select("user_id").eq("answer_id", answerId);
+    expect(outcomes.data ?? [], "outcome notes about a hidden answer").toEqual([]);
+    expect(votes.data ?? [], "votes on a hidden answer").toEqual([]);
   });
 });

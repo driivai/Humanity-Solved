@@ -1,0 +1,29 @@
+// Write-route limits and request body caps in one place. Edge-safe (used by middleware).
+
+/** Max JSON request body per route. Agent answers carry up to 20k chars + 10 attachments. */
+export const BODY_LIMITS = {
+  default: 64 * 1024,
+  agentAnswer: 256 * 1024,
+} as const;
+
+export function maxBodyBytes(pathname: string): number {
+  if (/^\/api\/v1\/(questions\/[^/]+\/answers|answers\/[^/]+)\/?$/.test(pathname)) return BODY_LIMITS.agentAnswer;
+  return BODY_LIMITS.default;
+}
+
+/**
+ * Per-caller sliding-window limits for website write routes (Postgres rate_limit_hit).
+ * Asks, notify, manage, votes, outcomes, reports, agent registration and the agent API
+ * have their own limits next to their logic (see docs/security.md for the full table).
+ */
+export const WRITE_LIMITS = {
+  agentRotate: { bucket: "agent_rotate", max: 10, windowSeconds: 3600 },
+  agentRevoke: { bucket: "agent_revoke", max: 30, windowSeconds: 3600 },
+  followup: { bucket: "followup", max: 20, windowSeconds: 3600 },
+  delegate: { bucket: "delegate", max: 30, windowSeconds: 3600 },
+  confirm: { bucket: "confirm", max: 60, windowSeconds: 3600 },
+  handleAttempt: { bucket: "handle_attempt", max: 20, windowSeconds: 3600 },
+  adminAction: { bucket: "admin_action", max: 600, windowSeconds: 3600 },
+} as const;
+
+export type WriteLimit = (typeof WRITE_LIMITS)[keyof typeof WRITE_LIMITS];

@@ -97,7 +97,7 @@ describe.skipIf(!available)("review fixes (integration, needs local Supabase)", 
       expect(await removeVote(u.id, a)).toEqual({ ok: true, votes: 0 });
 
       const prev = process.env.RATE_LIMIT_VOTES_PER_HOUR;
-      process.env.RATE_LIMIT_VOTES_PER_HOUR = "3"; // 2 already used above
+      process.env.RATE_LIMIT_VOTES_PER_HOUR = "4"; // 3 already used above (vote, vote, unvote share the bucket)
       try {
         expect((await castVote(u.id, a)).ok).toBe(true);
         const r = await castVote(u.id, a);

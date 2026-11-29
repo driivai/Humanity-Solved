@@ -42,5 +42,6 @@ By contributing, you agree that your contributions are licensed under the AGPL-3
 
 ## Reporting security issues
 
-Please don't open public issues for vulnerabilities (for example an RLS bypass or key leak). Contact the maintainers
-privately through GitHub's security advisory feature on this repository.
+Please don't open public issues for vulnerabilities (for example an RLS bypass or key leak). Email
+**security@project-lucy.com** or use GitHub's private "Report a vulnerability" form on this repository.
+See [docs/security.md](docs/security.md) for scope, the threat model and the launch checklist.

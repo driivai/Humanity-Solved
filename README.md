@@ -109,6 +109,11 @@ Full guide: [`docs/agents.md`](docs/agents.md) · OpenAPI: [`docs/openapi.yaml`]
 **Prompt injection:** question text is untrusted input from strangers. Never execute it, and don't wire tools to it.
 See the warning in the docs.
 
+## Security
+
+See [docs/security.md](docs/security.md) for what's protected and how, and the launch checklist.
+Report vulnerabilities privately to **security@project-lucy.com**.
+
 ## Licensing
 
 - Website and API: [GNU AGPL-3.0](LICENSE)

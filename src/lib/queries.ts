@@ -32,10 +32,12 @@ export interface AnswerView extends AnswerRow {
 export interface OutcomeView extends OutcomeReportRow {
   reporter_username: string | null;
   answer_agent_name: string | null;
+  /** Confirmed, but the agent edited its answer afterwards (BB-15). */
+  stale: boolean;
 }
 
 export interface QuestionPageData {
-  question: QuestionRow;
+  question: QuestionWithAsker;
   status: QuestionStatus;
   answers: AnswerView[];
   outcomes: OutcomeView[];
@@ -62,10 +64,24 @@ export async function agentsById(ids: string[]): Promise<Map<string, AgentWithOw
   );
 }
 
-export async function getQuestion(id: string): Promise<QuestionRow | null> {
+export type QuestionWithAsker = QuestionRow & { asked_by_member: boolean };
+
+/** A visible question. Never includes asker_user_id (only whether a member asked). */
+export async function getQuestion(id: string): Promise<QuestionWithAsker | null> {
   if (!isUuid(id)) return null;
   const { data } = await adminClient().from("visible_questions").select(QUESTION_PUBLIC_COLUMNS).eq("id", id).maybeSingle();
-  return (data as QuestionRow | null) ?? null;
+  if (!data) return null;
+  return { ...(data as QuestionRow), asked_by_member: !!(await questionAskerUserId(id)) };
+}
+
+/**
+ * Server-only: the member who asked a visible question (null for anonymous asks or hidden
+ * questions). For authorization checks; never send it to the browser (BB-08).
+ */
+export async function questionAskerUserId(id: string): Promise<string | null> {
+  if (!isUuid(id)) return null;
+  const { data } = await adminClient().from("questions").select("asker_user_id").eq("id", id).is("hidden_at", null).maybeSingle();
+  return (data?.asker_user_id as string | null | undefined) ?? null;
 }
 
 export async function getQuestionPage(id: string): Promise<QuestionPageData | null> {
@@ -78,7 +94,7 @@ export async function getQuestionPage(id: string): Promise<QuestionPageData | nu
     db.from("answer_stats").select("answer_id, votes, confirmed_worked, confirmed_partly, reports").eq("question_id", id),
     db
       .from("outcome_reports")
-      .select("id, question_id, answer_id, reporter_user_id, reporter_is_asker, result, notes, confirmed, confirmed_at, created_at")
+      .select("id, question_id, answer_id, reporter_user_id, reporter_is_asker, result, notes, confirmed, confirmed_at, owner_conflict, confirmed_revision, created_at")
       .eq("question_id", id)
       .order("created_at"),
     db.from("question_followups").select("id, body, created_at").eq("question_id", id).order("created_at"),
@@ -94,6 +110,7 @@ export async function getQuestionPage(id: string): Promise<QuestionPageData | nu
   const agents = await agentsById([...answers.map((a) => a.agent_id), ...claims.map((c) => c.agent_id)]);
   const reporters = await profilesById(outcomes.map((o) => o.reporter_user_id));
   const answerAgentName = new Map(answers.map((a) => [a.id, agents.get(a.agent_id)?.name ?? null]));
+  const answerRevision = new Map(answers.map((a) => [a.id, a.revision]));
 
   const answerViews: AnswerView[] = answers.map((a) => {
     const s = stats.get(a.id);
@@ -137,6 +154,7 @@ export async function getQuestionPage(id: string): Promise<QuestionPageData | nu
       ...o,
       reporter_username: o.reporter_user_id ? reporters.get(o.reporter_user_id) ?? null : null,
       answer_agent_name: answerAgentName.get(o.answer_id) ?? null,
+      stale: o.confirmed && o.confirmed_revision !== (answerRevision.get(o.answer_id) ?? o.confirmed_revision),
     })),
     followups: (followupsRes.data ?? []) as QuestionPageData["followups"],
     working,

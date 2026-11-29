@@ -1,5 +1,8 @@
-// Central, typed access to environment variables. Server-only values are read
-// lazily so that importing this module in the browser bundle never leaks them.
+// Central, typed access to environment variables. SERVER ONLY: importing this
+// module from a client component fails the build ("server-only") and the
+// tests/server-only.test.ts import-graph check. Client code uses
+// "@/lib/public-env" for NEXT_PUBLIC_* values.
+import "server-only";
 
 function num(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -14,12 +17,7 @@ function bool(name: string, fallback: boolean): boolean {
   return ["1", "true", "yes", "on"].includes(raw.toLowerCase());
 }
 
-export const publicEnv = {
-  siteUrl: (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, ""),
-  githubUrl: process.env.NEXT_PUBLIC_GITHUB_URL || "https://github.com/driivai/Project-Lucy",
-  supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL || "",
-  supabaseAnonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
-};
+export { publicEnv } from "@/lib/public-env";
 
 export function requireServerSecret(name: string): string {
   const value = process.env[name];
@@ -75,6 +73,14 @@ export const serverEnv = {
     get autoHideThreshold() {
       return Math.max(1, num("AUTO_HIDE_REPORT_THRESHOLD", 5));
     },
+    /** Distinct signed-in reporters needed (with the threshold) before auto-hiding. */
+    get autoHideMinSignedIn() {
+      return Math.max(0, num("AUTO_HIDE_MIN_SIGNED_IN_REPORTERS", 2));
+    },
+    /** Distinct anonymous networks that can auto-hide on their own (much higher bar). */
+    get autoHideAnonThreshold() {
+      return Math.max(1, num("AUTO_HIDE_ANON_THRESHOLD", 15));
+    },
     get spamBlocklist() {
       return process.env.SPAM_BLOCKLIST || "";
     },
@@ -122,3 +128,23 @@ export const serverEnv = {
     },
   },
 };
+
+/**
+ * Production misconfigurations that weaken abuse protection. Checked once when
+ * this module loads (server start / first request) and logged loudly.
+ */
+export function productionEnvProblems(env: Record<string, string | undefined> = process.env): string[] {
+  if (env.VERCEL_ENV !== "production") return [];
+  const problems: string[] = [];
+  if (!env.TURNSTILE_SECRET_KEY) {
+    problems.push("TURNSTILE_SECRET_KEY is not set: asks and notify-me will be rejected with 503 until it is configured.");
+  }
+  if (!env.NEXT_PUBLIC_TURNSTILE_SITE_KEY) {
+    problems.push("NEXT_PUBLIC_TURNSTILE_SITE_KEY is not set: the Turnstile widget can't render, so asks will fail verification.");
+  }
+  return problems;
+}
+
+for (const problem of productionEnvProblems()) {
+  console.error(`[env] PRODUCTION MISCONFIGURATION: ${problem}`);
+}

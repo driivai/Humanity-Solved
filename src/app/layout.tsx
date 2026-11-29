@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "./globals.css";
@@ -21,7 +22,10 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  // Reading request headers renders every page dynamically, so each response carries the
+  // per-request CSP nonce from middleware (prerendered HTML can't have a fresh nonce).
+  await headers();
   return (
     <html lang="en">
       <body className="flex min-h-dvh flex-col bg-bg text-fg">
