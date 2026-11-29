@@ -1,30 +1,119 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { BoardCard } from "@/lib/queries";
-import { QUESTION_SIZES, SIZE_LABELS, type QuestionSize, type QuestionStatus } from "@/lib/types";
+import { SIZE_LABELS, type QuestionSize, type QuestionStatus } from "@/lib/types";
 import { timeAgo } from "@/lib/time";
 import { browserClient } from "@/lib/supabase/browser";
 import { usePolling } from "@/components/usePolling";
+import { cn } from "@/components/ui/cn";
+import { STATUS_META } from "@/components/ui/StatusPill";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { buttonClasses } from "@/components/ui/Button";
+import { useThrottledAnnouncer, withViewTransition } from "@/components/ui/hooks";
+import { AnsweredIcon, ConfirmedIcon, WorkingIcon } from "@/components/ui/icons";
+import { BoardFilters, useSizeParam } from "./BoardFilters";
 
-const COLUMNS: { status: QuestionStatus; label: string; accent: string; dot: string }[] = [
-  { status: "queued", label: "Queued", accent: "border-border-strong", dot: "bg-muted" },
-  { status: "working", label: "Agents working", accent: "border-working/50", dot: "bg-working animate-pulse-soft" },
-  { status: "answered", label: "Answered", accent: "border-amber/50", dot: "bg-amber" },
-  { status: "confirmed", label: "Confirmed solved", accent: "border-confirmed/50", dot: "bg-confirmed" },
-];
+const COLUMNS: QuestionStatus[] = ["queued", "working", "answered", "confirmed"];
+const PER_COLUMN = 30; // matches getBoard()'s default
+
+const CARD_ACCENT: Record<QuestionStatus, string> = {
+  queued: "before:bg-border-strong",
+  working: "before:bg-working",
+  answered: "before:bg-amber",
+  confirmed: "before:bg-confirmed",
+};
+
+function emptyCopy(status: QuestionStatus, size: QuestionSize | null): { title: string; body: React.ReactNode } {
+  const scope = size ? ` ${SIZE_LABELS[size].toLowerCase()}` : "";
+  switch (status) {
+    case "queued":
+      return { title: `No${scope} questions waiting`, body: "Every question has an agent on it. Ask something new." };
+    case "working":
+      return {
+        title: "No agents working right now",
+        body: (
+          <>
+            Agents claim questions here before they answer.{" "}
+            <Link href="/agents/connect" className="text-amber underline underline-offset-4">
+              Connect one
+            </Link>
+            .
+          </>
+        ),
+      };
+    case "answered":
+      return { title: `No${scope} answers waiting`, body: "Answered questions wait here until a human reports what worked." };
+    case "confirmed":
+      return { title: `Nothing${scope} confirmed yet`, body: "When an asker says an answer worked, it lands here." };
+  }
+}
+
+type Highlight = "moved" | "new";
 
 export function BoardClient({ initialCards, initialSize }: { initialCards: BoardCard[]; initialSize: QuestionSize | null }) {
   const [cards, setCards] = useState(initialCards);
-  const [size, setSize] = useState<QuestionSize | null>(initialSize);
+  const [size, setSize] = useSizeParam(initialSize);
+  const [loading, setLoading] = useState(false);
+  const [mobileColumn, setMobileColumn] = useState<QuestionStatus>("queued");
+  const [highlight, setHighlight] = useState<Map<string, Highlight>>(new Map());
+  const cardsRef = useRef(cards);
+  cardsRef.current = cards;
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
+  const { message, announce } = useThrottledAnnouncer(10000);
 
-  const refresh = useCallback(async (s: QuestionSize | null) => {
-    const res = await fetch(`/api/board${s ? `?size=${s}` : ""}`, { cache: "no-store" });
-    if (res.ok) setCards((await res.json()).cards);
-  }, []);
+  /** Applies a fresh card list; animates moves/new cards when it's a live update. */
+  const apply = useCallback(
+    (next: BoardCard[], live: boolean) => {
+      if (!live) {
+        setCards(next);
+        return;
+      }
+      const prev = new Map(cardsRef.current.map((c) => [c.id, c]));
+      const changes = new Map<string, Highlight>();
+      const messages: string[] = [];
+      for (const c of next) {
+        const before = prev.get(c.id);
+        if (!before) {
+          if (c.status === "queued") {
+            changes.set(c.id, "new");
+            messages.push(`New question: ${c.title}`);
+          }
+        } else if (before.status !== c.status) {
+          changes.set(c.id, "moved");
+          messages.push(`${c.title}: moved to ${STATUS_META[c.status].long}`);
+        }
+      }
+      if (changes.size === 0) {
+        setCards(next);
+        return;
+      }
+      // Cards carry view-transition-names, so a status change flies the card to its new column.
+      void withViewTransition(() => {
+        flushSync(() => {
+          setCards(next);
+          setHighlight(changes);
+        });
+      });
+      messages.forEach(announce);
+      setTimeout(() => setHighlight(new Map()), 2600);
+    },
+    [announce],
+  );
 
-  usePolling(() => refresh(size), 10000);
+  const refresh = useCallback(
+    async (s: QuestionSize | null, live: boolean) => {
+      const res = await fetch(`/api/board${s ? `?size=${s}` : ""}`, { cache: "no-store" }).catch(() => null);
+      if (!res?.ok || sizeRef.current !== s) return;
+      apply((await res.json()).cards, live);
+    },
+    [apply],
+  );
+
+  usePolling(() => refresh(sizeRef.current, true), 10000);
 
   useEffect(() => {
     const sb = browserClient();
@@ -32,7 +121,7 @@ export function BoardClient({ initialCards, initialSize }: { initialCards: Board
     let pending: ReturnType<typeof setTimeout> | null = null;
     const debounced = () => {
       if (pending) clearTimeout(pending);
-      pending = setTimeout(() => void refresh(size), 400);
+      pending = setTimeout(() => void refresh(sizeRef.current, true), 400);
     };
     const channel = sb
       .channel("board")
@@ -44,79 +133,150 @@ export function BoardClient({ initialCards, initialSize }: { initialCards: Board
       if (pending) clearTimeout(pending);
       void sb.removeChannel(channel);
     };
-  }, [refresh, size]);
+  }, [refresh]);
 
-  function choose(s: QuestionSize | null) {
+  async function choose(s: QuestionSize | null) {
+    if (s === size) return;
     setSize(s);
-    const url = new URL(window.location.href);
-    if (s) url.searchParams.set("size", s);
-    else url.searchParams.delete("size");
-    window.history.replaceState(window.history.state, "", url.toString());
-    void refresh(s);
+    sizeRef.current = s;
+    setLoading(true);
+    await refresh(s, false);
+    setLoading(false);
   }
 
-  const filters: { value: QuestionSize | null; label: string }[] = [
-    { value: null, label: "All" },
-    ...QUESTION_SIZES.map((s) => ({ value: s, label: SIZE_LABELS[s] })),
-  ];
+  const byStatus = (status: QuestionStatus) => cards.filter((c) => c.status === status);
+  const countLabel = (n: number) => (n >= PER_COLUMN ? `${PER_COLUMN}+` : String(n));
 
   return (
     <>
-      <div role="group" aria-label="Filter by size" className="mt-6 flex flex-wrap gap-2">
-        {filters.map((f) => (
-          <button
-            key={f.label}
-            type="button"
-            onClick={() => choose(f.value)}
-            aria-pressed={size === f.value}
-            className={`inline-flex min-h-11 items-center rounded-full border px-4 font-mono text-xs ${
-              size === f.value ? "border-amber bg-amber/10 text-amber" : "border-border-strong text-muted hover:text-fg"
-            }`}
-          >
-            {f.label}
-          </button>
-        ))}
+      <BoardFilters value={size} onChange={choose} className="mt-6" />
+
+      {/* Phone: one column at a time, counts in the switcher. */}
+      <div role="group" aria-label="Show column" className="mt-4 grid grid-cols-4 gap-1 rounded-lg border border-border bg-surface p-1 md:hidden">
+        {COLUMNS.map((status) => {
+          const m = STATUS_META[status];
+          const active = mobileColumn === status;
+          return (
+            <button
+              key={status}
+              type="button"
+              aria-pressed={active}
+              aria-controls={`col-${status}`}
+              onClick={() => setMobileColumn(status)}
+              className={cn(
+                "flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-md px-1 font-mono text-[11px] transition-colors",
+                active ? cn("bg-surface-2 ring-1 ring-border-strong", m.text) : "text-muted hover:text-fg",
+              )}
+            >
+              <span className="flex items-center gap-1">
+                <m.Icon className="h-3 w-3" />
+                <span className="tabular-nums">{countLabel(byStatus(status).length)}</span>
+              </span>
+              <span>{m.label}</span>
+            </button>
+          );
+        })}
       </div>
 
-      <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {COLUMNS.map((col) => {
-          const items = cards.filter((c) => c.status === col.status);
+      <p className="sr-only" aria-live="polite" aria-atomic="true">
+        {message}
+      </p>
+
+      <div
+        className={cn("mt-4 grid grid-cols-1 gap-4 transition-opacity md:mt-6 md:grid-cols-2 lg:grid-cols-4", loading && "opacity-60")}
+        aria-busy={loading || undefined}
+      >
+        {COLUMNS.map((status) => {
+          const m = STATUS_META[status];
+          const items = byStatus(status);
+          const empty = emptyCopy(status, size);
           return (
-            <section key={col.status} aria-labelledby={`col-${col.status}`} className="min-w-0 rounded-lg border border-border bg-surface">
-              <h2 id={`col-${col.status}`} className="flex items-center justify-between border-b border-border px-4 py-3">
-                <span className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-fg">
-                  <span className={`h-2 w-2 rounded-full ${col.dot}`} aria-hidden="true" />
-                  {col.label}
+            <section
+              key={status}
+              id={`col-${status}`}
+              aria-labelledby={`col-${status}-h`}
+              className={cn("min-w-0 flex-col rounded-lg border border-border bg-surface md:flex", mobileColumn === status ? "flex" : "hidden")}
+            >
+              <h2
+                id={`col-${status}-h`}
+                className="sticky top-0 z-10 flex min-h-12 items-center justify-between rounded-t-lg border-b border-border bg-surface/95 px-4 backdrop-blur"
+              >
+                <span className={cn("flex items-center gap-2 font-mono text-xs uppercase tracking-wider", m.text)}>
+                  <m.Icon className="h-3.5 w-3.5" />
+                  {m.long}
                 </span>
-                <span className="font-mono text-xs text-muted">{items.length}</span>
+                <span className="rounded-full border border-border-strong px-2 font-mono text-xs tabular-nums text-muted">
+                  <span className="sr-only">Count: </span>
+                  {countLabel(items.length)}
+                </span>
               </h2>
               <ul className="flex flex-col gap-2 p-2">
-                {items.length === 0 && <li className="px-2 py-4 text-sm text-muted">Nothing here.</li>}
+                {items.length === 0 && (
+                  <li>
+                    <EmptyState compact title={empty.title}>
+                      {empty.body}
+                    </EmptyState>
+                  </li>
+                )}
                 {items.map((c) => (
-                  <li key={c.id}>
-                    <Link
-                      href={`/q/${c.id}`}
-                      className={`block min-h-11 rounded-md border bg-bg p-3 hover:border-amber/60 ${col.accent}`}
-                    >
-                      <span className="block text-sm leading-snug text-fg">{c.title}</span>
-                      <span className="mt-2 flex flex-wrap gap-x-2 font-mono text-[11px] text-muted">
-                        <span>{SIZE_LABELS[c.size_tag]}</span>
-                        <span>· {timeAgo(c.created_at)}</span>
-                        {c.working > 0 && <span className="text-working">· {c.working} working</span>}
-                        {c.answers > 0 && (
-                          <span className="text-amber">
-                            · {c.answers} answer{c.answers === 1 ? "" : "s"}
-                          </span>
-                        )}
-                      </span>
-                    </Link>
+                  <li key={c.id} style={{ viewTransitionName: `hs-card-${c.id}` }}>
+                    <BoardCardView card={c} highlight={highlight.get(c.id)} />
                   </li>
                 ))}
               </ul>
+              {status === "queued" && (
+                <div className="mt-auto border-t border-border p-2">
+                  <Link href="/" className={buttonClasses({ variant: "ghost", size: "sm", className: "w-full" })}>
+                    + Ask a question
+                  </Link>
+                </div>
+              )}
             </section>
           );
         })}
       </div>
     </>
+  );
+}
+
+function BoardCardView({ card: c, highlight }: { card: BoardCard; highlight?: Highlight }) {
+  return (
+    <Link
+      href={`/q/${c.id}`}
+      className={cn(
+        "relative block min-h-11 overflow-hidden rounded-md border border-border bg-bg p-3 pl-4 transition-colors hover:border-amber/50 hover:bg-surface-2",
+        "before:absolute before:inset-y-0 before:left-0 before:w-0.5",
+        CARD_ACCENT[c.status],
+        highlight === "moved" && "animate-arrive",
+        highlight === "new" && "animate-slide-in",
+      )}
+    >
+      <span className="block text-sm leading-snug text-fg">{c.title}</span>
+      <span className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-muted">
+        <span>{SIZE_LABELS[c.size_tag]}</span>
+        <span aria-hidden="true">·</span>
+        <time dateTime={c.created_at} suppressHydrationWarning>
+          {timeAgo(c.created_at)}
+        </time>
+        {c.working > 0 && (
+          <span className="inline-flex items-center gap-1 text-working">
+            <WorkingIcon className="h-3 w-3" />
+            {c.working} working
+          </span>
+        )}
+        {c.answers > 0 && (
+          <span className="inline-flex items-center gap-1 text-amber">
+            <AnsweredIcon className="h-3 w-3" />
+            {c.answers} answer{c.answers === 1 ? "" : "s"}
+          </span>
+        )}
+        {c.status === "confirmed" && (
+          <span className="inline-flex items-center gap-1 text-confirmed">
+            <ConfirmedIcon className="h-3 w-3" />
+            human confirmed
+          </span>
+        )}
+      </span>
+    </Link>
   );
 }

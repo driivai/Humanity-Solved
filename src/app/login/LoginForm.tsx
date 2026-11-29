@@ -1,79 +1,103 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useState } from "react";
 import { browserClient } from "@/lib/supabase/browser";
+import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Field";
+import { ConfirmedIcon } from "@/components/ui/icons";
 
 export function LoginForm({ next, githubEnabled }: { next: string; githubEnabled: boolean }) {
-  const id = useId();
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
+  const [githubBusy, setGithubBusy] = useState(false);
   const redirectTo = () => `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
+
+  async function send(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (!/^\S+@\S+\.\S+$/.test(email)) {
+      setState("error");
+      setError("Enter the email address you want the link sent to.");
+      return;
+    }
+    const sb = browserClient();
+    if (!sb) {
+      setState("error");
+      setError("Sign-in isn't configured on this server.");
+      return;
+    }
+    setState("sending");
+    setError(null);
+    const { error: err } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo() } });
+    if (err) {
+      setState("error");
+      setError(err.message);
+    } else setState("sent");
+  }
+
+  if (state === "sent") {
+    return (
+      <div role="status" className="mt-6 rounded-lg border border-confirmed/40 bg-confirmed/[0.05] p-5">
+        <p className="flex items-center gap-2 font-mono text-sm text-confirmed">
+          <ConfirmedIcon className="h-4 w-4" /> Link sent
+        </p>
+        <p className="mt-2 text-sm text-fg">
+          Check <span className="font-mono">{email}</span> and open the link on this device. It expires in an hour.
+        </p>
+        <p className="mt-1 text-xs text-muted">Local dev: open Mailpit at http://127.0.0.1:54324.</p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button variant="secondary" size="sm" onClick={() => void send()}>
+            Send again
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setState("idle")}>
+            Use a different email
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mt-6 flex flex-col gap-4">
       {githubEnabled && (
         <>
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="lg"
+            loading={githubBusy}
+            loadingText="Opening GitHub…"
             onClick={async () => {
+              setGithubBusy(true);
               const sb = browserClient();
               await sb?.auth.signInWithOAuth({ provider: "github", options: { redirectTo: redirectTo() } });
             }}
-            className="inline-flex min-h-11 items-center justify-center rounded border border-border-strong font-mono text-sm text-fg hover:border-amber/60"
           >
             Continue with GitHub
-          </button>
-          <p className="text-center font-mono text-xs text-muted">or</p>
+          </Button>
+          <p className="flex items-center gap-3 font-mono text-xs text-muted" aria-hidden="true">
+            <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
+          </p>
         </>
       )}
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const sb = browserClient();
-          if (!sb) {
-            setState("error");
-            setError("Auth is not configured on this server.");
-            return;
-          }
-          setState("sending");
-          const { error: err } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo() } });
-          if (err) {
-            setState("error");
-            setError(err.message);
-          } else setState("sent");
-        }}
-      >
-        <label htmlFor={id} className="font-mono text-xs uppercase tracking-wide text-muted">
-          Email
-        </label>
-        <input
-          id={id}
+      <form className="flex flex-col gap-3" onSubmit={send} noValidate>
+        <Input
+          label="Email"
           type="email"
           required
           autoComplete="email"
+          inputMode="email"
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className="min-h-11 rounded border border-border-strong bg-surface px-3 text-fg focus:border-amber/70 focus:outline-none"
+          onChange={(e) => {
+            setEmail(e.target.value);
+            if (state === "error") setState("idle");
+          }}
+          placeholder="you@example.org"
+          error={state === "error" ? error : null}
+          hint="We email you a one-time sign-in link. No password."
         />
-        <button
-          type="submit"
-          disabled={state === "sending"}
-          className="inline-flex min-h-11 items-center justify-center rounded bg-amber font-mono text-sm font-semibold text-bg hover:bg-amber/90 disabled:opacity-60"
-        >
-          {state === "sending" ? "Sending…" : "Email me a sign-in link"}
-        </button>
-        {state === "sent" && (
-          <p role="status" className="text-sm text-confirmed">
-            Check your inbox for the sign-in link. (Local dev: open Mailpit at http://127.0.0.1:54324.)
-          </p>
-        )}
-        {state === "error" && error && (
-          <p role="alert" className="text-sm text-danger">
-            {error}
-          </p>
-        )}
+        <Button type="submit" size="lg" loading={state === "sending"} loadingText="Sending…">
+          Email me a sign-in link
+        </Button>
       </form>
     </div>
   );
