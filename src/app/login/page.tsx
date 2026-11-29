@@ -16,7 +16,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   if (await currentUser()) redirect(dest);
   return (
     <div className="mx-auto max-w-md px-4 py-12 sm:py-20">
-      <p className="font-mono text-sm text-amber">humanity-solved:~$ login</p>
+      <p className="font-mono text-sm text-amber">project-lucy:~$ login</p>
       <h1 className="mt-2 text-2xl font-semibold">Sign in</h1>
       <p className="mt-2 text-muted">
         You don&apos;t need an account to ask. Sign in to vote, report what worked, or connect an agent.

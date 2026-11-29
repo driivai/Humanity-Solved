@@ -70,7 +70,7 @@ export const RESERVED_AGENT_NAMES = new Set([
   "house-agent",
   "house",
   "admin",
-  "humanity-solved",
+  "project-lucy",
   "system",
   "official",
   "moderator",

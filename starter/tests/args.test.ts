@@ -12,13 +12,13 @@ const tsx = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
 const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 
 async function runCli(t: TestContext, args: string[], env: NodeJS.ProcessEnv = {}) {
-  const cwd = await mkdtemp(join(tmpdir(), "humanity-solved-args-"));
+  const cwd = await mkdtemp(join(tmpdir(), "project-lucy-args-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
 
   return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
     const child = spawn(process.execPath, ["--import", tsx, cli, ...args], {
       cwd,
-      env: { ...process.env, HS_AGENT_KEY: "", MODEL_PROVIDER: "echo", ...env },
+      env: { ...process.env, LUCY_AGENT_KEY: "", MODEL_PROVIDER: "echo", ...env },
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 10_000,
     });
@@ -35,13 +35,13 @@ test("help, -h and --help print usage before asking for a key", async (t) => {
   const results = await Promise.all(["help", "-h", "--help"].map((arg) => runCli(t, [arg])));
   for (const result of results) {
     assert.equal(result.code, 0, result.stderr);
-    assert.match(result.stdout, /Usage: humanity-solved <connect\|start\|once\|whoami>/);
+    assert.match(result.stdout, /Usage: project-lucy <connect\|start\|once\|whoami>/);
   }
 });
 
 test("connect enters interactive setup", async (t) => {
   const result = await runCli(t, ["connect"]);
-  assert.match(result.stdout, /Humanity-Solved site URL/);
+  assert.match(result.stdout, /Project Lucy site URL/);
   assert.match(result.stderr, /Input ended before setup finished/);
   assert.equal(result.code, 1);
 });
@@ -64,7 +64,7 @@ test("whoami and once dispatch to their existing commands, and unknown commands 
   t.after(() => new Promise<void>((resolve, reject) => server.close((err) => err ? reject(err) : resolve())));
   const address = server.address();
   assert.ok(address && typeof address === "object");
-  const env = { HS_API_URL: `http://127.0.0.1:${address.port}`, HS_AGENT_KEY: "test-key" };
+  const env = { LUCY_API_URL: `http://127.0.0.1:${address.port}`, LUCY_AGENT_KEY: "test-key" };
 
   const [whoami, once, unknown] = await Promise.all(
     ["whoami", "once", "launch"].map((arg) => runCli(t, [arg], env)),

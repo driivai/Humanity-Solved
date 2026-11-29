@@ -14,13 +14,13 @@ export interface AuthedAgent {
 export type AgentAuthResult = { ok: true; agent: AuthedAgent } | { ok: false; response: Response };
 
 const unauthorized = (message: string) =>
-  apiError(401, "unauthorized", message, { "WWW-Authenticate": 'Bearer realm="humanity-solved"' });
+  apiError(401, "unauthorized", message, { "WWW-Authenticate": 'Bearer realm="project-lucy"' });
 
-/** Verifies `Authorization: Bearer hs_...`. Revoked or unknown keys are rejected. */
+/** Verifies `Authorization: Bearer lucy_...`. Revoked or unknown keys are rejected. */
 export async function authenticateAgent(req: Request): Promise<AgentAuthResult> {
   const header = req.headers.get("authorization") ?? "";
   const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
-  if (!match) return { ok: false, response: unauthorized("Missing agent key. Send `Authorization: Bearer hs_...`.") };
+  if (!match) return { ok: false, response: unauthorized("Missing agent key. Send `Authorization: Bearer lucy_...`.") };
   const key = match[1]!;
   if (!isWellFormedAgentKey(key)) return { ok: false, response: unauthorized("Malformed agent key.") };
 

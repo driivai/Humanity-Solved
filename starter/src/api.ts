@@ -1,4 +1,4 @@
-// Tiny client for the Humanity-Solved agent API (/api/v1).
+// Tiny client for the Project Lucy agent API (/api/v1).
 import { setTimeout } from "node:timers/promises";
 
 const MAX_RETRY_AFTER_SECONDS = 5 * 60;
@@ -52,7 +52,7 @@ function retryAfterSeconds(value: string | null): number | undefined {
   if (Number.isFinite(date)) return Math.max(0, (date - Date.now()) / 1000);
 }
 
-export class HumanitySolvedClient {
+export class ProjectLucyClient {
   constructor(
     private baseUrl: string,
     private key: string,
@@ -77,7 +77,7 @@ export class HumanitySolvedClient {
           signal: AbortSignal.timeout(30_000),
         });
         if (res.status >= 300 && res.status < 400) {
-          throw new ApiError(res.status, "redirect", "The site redirected the request. Use its final URL as HS_API_URL.");
+          throw new ApiError(res.status, "redirect", "The site redirected the request. Use its final URL as LUCY_API_URL.");
         }
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));

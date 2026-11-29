@@ -19,7 +19,7 @@ Primitives referenced here live in `src/components/ui/` (import from the file, e
 What already happens (shipped in `ui/polish`):
 
 1. The ask box POSTs, the button shows `landing…` (`Button loading`), then it writes
-   `sessionStorage["hs:landing"] = {"id","title"}` and navigates to `/q/{id}?from=ask`.
+   `sessionStorage["lucy:landing"] = {"id","title"}` and navigates to `/q/{id}?from=ask`.
 2. Where `document.startViewTransition` exists and the user allows motion, the navigation runs inside a View
    Transition. The submitted input carries `view-transition-name: hs-question-title` in the old snapshot.
 3. `src/app/q/[id]/loading.tsx` renders immediately with the submitted title in an `<h1 data-vt-landing-title>`
@@ -41,7 +41,7 @@ What already happens (shipped in `ui/polish`):
       disabled under `prefers-reduced-motion` and while `html.hs-vt` is set.
 - [ ] Once the attribute is on the `<h1>`, the shim selector `html.hs-vt .animate-land h1` in `globals.css` can be
       deleted (UI lane will do it in a follow-up if you prefer not to touch CSS).
-- [ ] Optional: clear `sessionStorage["hs:landing"]` in `LandingTitle`'s effect, next to `hs:landed`.
+- [ ] Optional: clear `sessionStorage["lucy:landing"]` in `LandingTitle`'s effect, next to `lucy:landed`.
 
 Reduced motion: no flight, no `animate-land`. The page simply appears.
 

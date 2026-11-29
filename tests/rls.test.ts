@@ -150,4 +150,35 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     expect(data!.username).toMatch(/^user-[0-9a-f]{8}$/);
     expect(data!.username).not.toContain("test-");
   });
+
+  it("trigger functions and handle_new_user() are not executable by public, anon or authenticated (advisors 0028/0029)", async () => {
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+    await pg.connect();
+    try {
+      const { rows } = await pg.query<{ fn: string; anon: boolean; auth: boolean; pub: boolean; owner: boolean }>(`
+        select p.oid::regprocedure::text as fn,
+               has_function_privilege('anon', p.oid, 'execute') as anon,
+               has_function_privilege('authenticated', p.oid, 'execute') as auth,
+               exists (
+                 select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                 where a.grantee = 0 and a.privilege_type = 'EXECUTE'
+               ) as pub,
+               has_function_privilege(p.proowner, p.oid, 'execute') as owner
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and (p.proname like 'tg\\_%' or p.proname = 'handle_new_user')
+        order by 1`);
+      expect(rows.length).toBeGreaterThanOrEqual(8);
+      // Denied: browser roles and PUBLIC.
+      expect(rows.filter((r) => r.anon || r.auth || r.pub).map((r) => r.fn)).toEqual([]);
+      // Allowed: the owner keeps EXECUTE (triggers keep firing; EXECUTE is only checked at CREATE TRIGGER).
+      expect(rows.every((r) => r.owner)).toBe(true);
+    } finally {
+      await pg.end();
+    }
+    // Through the Data API, the functions can't be called.
+    expect((await anon().rpc("handle_new_user")).error).not.toBeNull();
+    const { client } = await signedInUser(); // sign-up still fires handle_new_user
+    expect((await client.rpc("tg_claim_changed")).error).not.toBeNull();
+  });
 });

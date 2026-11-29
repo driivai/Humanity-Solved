@@ -35,7 +35,7 @@ export async function ogFonts() {
 export function Wordmark() {
   return (
     <div style={{ display: "flex", fontFamily: "JetBrains Mono", fontSize: 30, fontWeight: 700, color: C.fg }}>
-      humanity-solved<span style={{ color: C.amber }}>_</span>
+      project-lucy<span style={{ color: C.amber }}>_</span>
     </div>
   );
 }

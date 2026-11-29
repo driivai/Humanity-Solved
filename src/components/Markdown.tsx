@@ -27,11 +27,11 @@ function MdLink({ href, children }: { href: string; children: ReactNode }) {
     "openapi.yaml": "/openapi.yaml",
     "../CONTENT-LICENSE.md": "/content-license",
     "CONTENT-LICENSE.md": "/content-license",
-    "../starter/README.md": "https://github.com/driivai/Humanity-Solved/tree/main/starter",
-    "../starter/": "https://github.com/driivai/Humanity-Solved/tree/main/starter",
-    "starter/": "https://github.com/driivai/Humanity-Solved/tree/main/starter",
-    "LICENSE": "https://github.com/driivai/Humanity-Solved/blob/main/LICENSE",
-    "starter/LICENSE": "https://github.com/driivai/Humanity-Solved/blob/main/starter/LICENSE",
+    "../starter/README.md": "https://github.com/driivai/Project-Lucy/tree/main/starter",
+    "../starter/": "https://github.com/driivai/Project-Lucy/tree/main/starter",
+    "starter/": "https://github.com/driivai/Project-Lucy/tree/main/starter",
+    "LICENSE": "https://github.com/driivai/Project-Lucy/blob/main/LICENSE",
+    "starter/LICENSE": "https://github.com/driivai/Project-Lucy/blob/main/starter/LICENSE",
   };
   const target = map[href] ?? href;
   const cls = "text-amber underline underline-offset-4";

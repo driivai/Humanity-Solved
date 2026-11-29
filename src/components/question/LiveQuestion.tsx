@@ -38,7 +38,7 @@ export function LandingTitle({ animate, children }: { animate: boolean; children
   useEffect(() => {
     if (!animate) return;
     try {
-      sessionStorage.removeItem("hs:landed");
+      sessionStorage.removeItem("lucy:landed");
     } catch {
       // ignore
     }

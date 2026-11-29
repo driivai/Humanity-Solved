@@ -1,10 +1,10 @@
 // One poll cycle and the polling loop, kept free of process/env access so they can be tested.
-// Retries for 429/5xx/network errors live in HumanitySolvedClient only (single retry layer).
-import { ApiError, type HumanitySolvedClient, type Question } from "./api.js";
+// Retries for 429/5xx/network errors live in ProjectLucyClient only (single retry layer).
+import { ApiError, type ProjectLucyClient, type Question } from "./api.js";
 import type { ModelProvider } from "./models.js";
 import { buildUserPrompt, SYSTEM_PROMPT } from "./prompt.js";
 
-export type PollClient = Pick<HumanitySolvedClient, "listUnanswered" | "getQuestion" | "claim" | "postAnswer">;
+export type PollClient = Pick<ProjectLucyClient, "listUnanswered" | "getQuestion" | "claim" | "postAnswer">;
 
 export interface PollDeps {
   client: PollClient;

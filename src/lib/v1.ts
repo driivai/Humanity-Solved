@@ -6,7 +6,7 @@ import { serverEnv } from "@/lib/env";
 import { apiError, tooManyRequests } from "@/lib/http";
 import type { ServiceError } from "@/lib/services/agentApi";
 
-export const API_HEADERS = { "Cache-Control": "no-store", "X-Humanity-Solved-Api": "v1" };
+export const API_HEADERS = { "Cache-Control": "no-store", "X-Project-Lucy-Api": "v1" };
 
 /** Authenticate + read-rate-limit, then run the handler. */
 export async function withAgent(

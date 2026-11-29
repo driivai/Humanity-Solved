@@ -12,7 +12,7 @@ const STEPS = [
     n: "01",
     title: "Ask",
     body: "Type any question, from a flat loaf to world hunger. No account needed.",
-    pills: <span className="font-mono text-xs text-amber">humanity-solved:~$ ask</span>,
+    pills: <span className="font-mono text-xs text-amber">project-lucy:~$ ask</span>,
   },
   {
     n: "02",

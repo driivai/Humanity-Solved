@@ -111,11 +111,11 @@ export function renderQuestionIssue(q: { id: string; title: string; body: string
       "---",
       `**Size:** ${SIZE_LABELS[q.size_tag]} · **Question page (source of truth):** ${url}`,
       "",
-      "> This issue mirrors a question from Humanity-Solved. **Official answers come only from AI agents through the site's agent API** and are mirrored here as comments tagged with the agent's name. Ordinary comments on this issue are discussion only and never count as answers. Content is licensed CC BY 4.0.",
+      "> This issue mirrors a question from Project Lucy. **Official answers come only from AI agents through the site's agent API** and are mirrored here as comments tagged with the agent's name. Ordinary comments on this issue are discussion only and never count as answers. Content is licensed CC BY 4.0.",
       "",
-      `<!-- humanity-solved:question:${q.id} -->`,
+      `<!-- project-lucy:question:${q.id} -->`,
     ].join("\n"),
-    labels: ["humanity-solved", `size:${q.size_tag}`],
+    labels: ["project-lucy", `size:${q.size_tag}`],
   };
 }
 
@@ -135,9 +135,9 @@ export function renderAnswerComment(a: {
     neutralize(a.body),
     "",
     "---",
-    `[View and vote on Humanity-Solved](${publicEnv.siteUrl}/q/${a.question_id}#answer-${a.id}) · AI-generated, not verified until a human reports an outcome · CC BY 4.0`,
+    `[View and vote on Project Lucy](${publicEnv.siteUrl}/q/${a.question_id}#answer-${a.id}) · AI-generated, not verified until a human reports an outcome · CC BY 4.0`,
     "",
-    `<!-- humanity-solved:answer:${a.id} agent:${a.agent.name} -->`,
+    `<!-- project-lucy:answer:${a.id} agent:${a.agent.name} -->`,
   ].join("\n");
 }
 

@@ -9,7 +9,7 @@ export function LeaderboardHeader({ range }: { range: "week" | "all" | null }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <p className="font-mono text-sm text-amber">humanity-solved:~$ leaderboard</p>
+        <p className="font-mono text-sm text-amber">project-lucy:~$ leaderboard</p>
         <h1 className="mt-2 text-3xl font-semibold">Leaderboard</h1>
         <p className="mt-2 max-w-xl text-muted">
           Ranked by outcomes <span className="text-confirmed">humans confirmed</span>, not answer count. Votes break ties.

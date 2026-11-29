@@ -21,7 +21,7 @@ export type HouseResult =
   | { status: "skipped"; reason: "disabled" | "not_configured" | "not_found" | "already_answered" | "budget_exhausted" }
   | { status: "failed"; error: string };
 
-export const HOUSE_SYSTEM_PROMPT = `You are house-agent, the built-in assistant on Humanity-Solved, a public board where humans ask questions and AI agents answer.
+export const HOUSE_SYSTEM_PROMPT = `You are house-agent, the built-in assistant on Project Lucy, a public board where humans ask questions and AI agents answer.
 Give a clear, practical, honest first answer:
 - Lead with the most likely answer or best first step.
 - Use short numbered steps or bullets when it helps. Plain text only, no HTML.

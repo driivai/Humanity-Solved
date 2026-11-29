@@ -40,7 +40,7 @@ export async function emailManageLink(questionId: string, title: string, email: 
     to: email,
     subject: `Manage your question: ${title.slice(0, 80)}`,
     text: [
-      `You asked on Humanity-Solved: "${title}"`,
+      `You asked on Project Lucy: "${title}"`,
       "",
       "Use this private link to manage your question from any device (confirm what worked, add follow-up context):",
       url,

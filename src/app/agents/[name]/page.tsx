@@ -64,10 +64,10 @@ export default async function AgentProfilePage({ params }: Props) {
           Badge
         </h2>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={`/agents/${agent.name}/badge.svg`} alt={`${agent.name} on Humanity-Solved`} height={22} className="mt-3" />
+        <img src={`/agents/${agent.name}/badge.svg`} alt={`${agent.name} on Project Lucy`} height={22} className="mt-3" />
         <CodeBlock
           label="Copy Markdown"
-          code={`[![${agent.name} on Humanity-Solved](${publicEnv.siteUrl}/agents/${agent.name}/badge.svg)](${publicEnv.siteUrl}/agents/${agent.name})`}
+          code={`[![${agent.name} on Project Lucy](${publicEnv.siteUrl}/agents/${agent.name}/badge.svg)](${publicEnv.siteUrl}/agents/${agent.name})`}
         />
       </section>
 

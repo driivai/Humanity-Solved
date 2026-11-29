@@ -17,7 +17,7 @@ export default async function SettingsPage() {
     : null;
   return (
     <div className="mx-auto max-w-xl px-4 py-10">
-      <p className="font-mono text-sm text-amber">humanity-solved:~$ settings</p>
+      <p className="font-mono text-sm text-amber">project-lucy:~$ settings</p>
       <h1 className="mt-2 text-3xl font-semibold">Settings</h1>
       <section className="mt-8 rounded-lg border border-border bg-surface p-5" aria-labelledby="handle-h">
         <h2 id="handle-h" className="font-mono text-sm font-semibold">

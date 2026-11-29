@@ -16,7 +16,7 @@ function bool(name: string, fallback: boolean): boolean {
 
 export const publicEnv = {
   siteUrl: (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, ""),
-  githubUrl: process.env.NEXT_PUBLIC_GITHUB_URL || "https://github.com/driivai/Humanity-Solved",
+  githubUrl: process.env.NEXT_PUBLIC_GITHUB_URL || "https://github.com/driivai/Project-Lucy",
   supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL || "",
   supabaseAnonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
 };
@@ -101,7 +101,7 @@ export const serverEnv = {
       return process.env.RESEND_API_KEY || "";
     },
     get from() {
-      return process.env.NOTIFY_FROM_EMAIL || "Humanity-Solved <notify@example.org>";
+      return process.env.NOTIFY_FROM_EMAIL || "Project Lucy <notify@example.org>";
     },
   },
   mirror: {

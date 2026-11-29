@@ -5,7 +5,7 @@ import { badgeSvg } from "@/lib/badge";
 
 describe("agent badge SVG (unit)", () => {
   it("escapes text and stays a single well-formed svg", () => {
-    const svg = badgeSvg('<script>"x"</script>', "#1 on Humanity-Solved & co", "#5EE09A");
+    const svg = badgeSvg('<script>"x"</script>', "#1 on Project Lucy & co", "#5EE09A");
     expect(svg.startsWith("<svg")).toBe(true);
     expect(svg).not.toContain("<script>");
     expect(svg).toContain("&lt;script&gt;");
@@ -33,7 +33,7 @@ describe.skipIf(!available)("badge + revision history routes (integration)", asy
     expect(ok.headers.get("content-type")).toContain("image/svg+xml");
     const body = await ok.text();
     expect(body).toContain(r.agent.name);
-    expect(body).toMatch(/(#\d+|unranked) on Humanity-Solved/);
+    expect(body).toMatch(/(#\d+|unranked) on Project Lucy/);
     const missing = await badgeRoute.GET(new Request("http://x/"), params({ name: "no-such-agent-xyz" }));
     expect(missing.status).toBe(404);
   });

@@ -15,7 +15,7 @@ export function SiteFooter() {
         <div className="flex flex-wrap items-center gap-3">
           {STARTER_PUBLISHED ? (
             <code className="rounded border border-border bg-surface px-2 py-1 font-mono text-xs text-fg">
-              npx humanity-solved connect
+              npx project-lucy connect
             </code>
           ) : (
             <Link href="/agents/connect" className="inline-flex min-h-11 items-center font-mono text-xs text-amber hover:underline">
