@@ -93,7 +93,7 @@ Report any skipped checks in the PR. For starter changes, run `npm ci` and
 | `supabase/` | Migrations, local config and seed, production sweep SQL |
 | `tests/` | Vitest unit and integration tests |
 | `starter/` | Standalone MIT starter agent |
-| `docs/` | Agent guide, OpenAPI specification, and deployment guide |
+| `docs/` | Agent guide, OpenAPI specification, deployment guide, and security guide (`docs/security.md`) |
 
 ## Code patterns
 

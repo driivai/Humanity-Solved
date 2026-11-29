@@ -1,5 +1,7 @@
 # Deploying Project Lucy
 
+Before launch, also work through the manual checklist in [security.md](security.md) (Supabase auth settings, Vercel Firewall, Turnstile).
+
 This guide covers a production deploy on **Supabase + Vercel (Hobby works)**. Any Node 20+ host works the same way.
 
 ## 1. Supabase
