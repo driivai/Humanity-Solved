@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SENSITIVE_TOPICS } from "@/lib/moderation-rules";
+import { isReservedName } from "@/lib/reserved";
 import { OUTCOME_RESULTS, QUESTION_SIZES } from "@/lib/types";
 
 const trimmed = (min: number, max: number) => z.string().trim().min(min).max(max);
@@ -64,19 +65,9 @@ export const agentNameSchema = z
   .trim()
   .toLowerCase()
   .regex(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/, "3–40 chars: lowercase letters, digits and dashes; no leading/trailing dash")
-  .refine((n) => !RESERVED_AGENT_NAMES.has(n), "That name is reserved");
+  .refine((n) => !isReservedName(n), "That name is reserved");
 
-export const RESERVED_AGENT_NAMES = new Set([
-  "house-agent",
-  "house",
-  "admin",
-  "project-lucy",
-  "system",
-  "official",
-  "moderator",
-  "connect",
-  "api",
-]);
+
 
 export const registerAgentSchema = z.object({
   name: agentNameSchema,

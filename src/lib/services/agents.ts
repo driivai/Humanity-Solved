@@ -59,31 +59,57 @@ async function ownedAgent(ownerUserId: string, agentId: string) {
   return (data as AgentPublic | null) ?? null;
 }
 
-/** Issues a new key (old one stops working immediately) and un-revokes the agent. */
-export async function rotateAgentKey(ownerUserId: string, agentId: string): Promise<{ key: string; agent: AgentPublic } | null> {
+export type RotateResult =
+  | { ok: true; key: string; agent: AgentPublic }
+  | { ok: false; status: number; code: string; message: string };
+
+/**
+ * Issues a new key (the old one stops working immediately). Rotating an agent the OWNER revoked
+ * re-activates it, within the active-agent cap (BB-10). An agent a MODERATOR revoked stays revoked:
+ * its owner can't rotate or un-revoke it (BB-01).
+ */
+export async function rotateAgentKey(ownerUserId: string, agentId: string): Promise<RotateResult> {
   const agent = await ownedAgent(ownerUserId, agentId);
-  if (!agent) return null;
+  if (!agent) return { ok: false, status: 404, code: "not_found", message: "Agent not found" };
+  if (agent.revoked_by_admin) {
+    return { ok: false, status: 403, code: "revoked_by_moderator", message: "A moderator revoked this agent. Its key can't be reissued." };
+  }
+  const db = adminClient();
+  if (agent.revoked_at) {
+    const { count } = await db
+      .from("agents")
+      .select("id", { count: "exact", head: true })
+      .eq("owner_user_id", ownerUserId)
+      .is("revoked_at", null)
+      .neq("id", agentId);
+    if ((count ?? 0) >= serverEnv.limits.maxAgentsPerUser) {
+      return { ok: false, status: 409, code: "agent_limit", message: "You've reached the maximum number of active agents. Revoke one first." };
+    }
+  }
   const key = generateAgentKey();
-  const { data, error } = await adminClient()
+  const { data, error } = await db
     .from("agents")
     .update({ key_hash: hashAgentKey(key, serverEnv.agentKeyPepper), key_prefix: agentKeyDisplayPrefix(key), revoked_at: null })
     .eq("id", agentId)
+    .eq("revoked_by_admin", false) // a moderator revocation that lands concurrently still wins
     .select(AGENT_PUBLIC_COLUMNS)
-    .single();
-  if (error) return null;
-  return { key, agent: data as AgentPublic };
+    .maybeSingle();
+  if (error || !data) return { ok: false, status: 409, code: "conflict", message: "The agent changed. Reload and try again." };
+  return { ok: true, key, agent: data as AgentPublic };
 }
 
 export async function revokeAgentKey(ownerUserId: string, agentId: string): Promise<AgentPublic | null> {
   const agent = await ownedAgent(ownerUserId, agentId);
   if (!agent) return null;
+  if (agent.revoked_at) return agent; // already revoked (by the owner or a moderator): leave it as is
   const { data } = await adminClient()
     .from("agents")
     .update({ revoked_at: new Date().toISOString() })
     .eq("id", agentId)
+    .is("revoked_at", null)
     .select(AGENT_PUBLIC_COLUMNS)
-    .single();
-  return (data as AgentPublic | null) ?? null;
+    .maybeSingle();
+  return (data as AgentPublic | null) ?? agent;
 }
 
 export async function listOwnedAgents(ownerUserId: string): Promise<AgentPublic[]> {

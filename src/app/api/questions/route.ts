@@ -6,7 +6,8 @@ import { identityHash } from "@/lib/crypto";
 import { serverEnv } from "@/lib/env";
 import { apiError, clientIp, readJson, tooManyRequests } from "@/lib/http";
 import { onQuestionCreated } from "@/lib/services/hooks";
-import { emailManageLink, manageUrl } from "@/lib/services/manageLinks";
+import { manageUrl } from "@/lib/services/manageLinks";
+import { subscribe } from "@/lib/services/subscriptions";
 import { createQuestion } from "@/lib/services/questions";
 import { currentUser } from "@/lib/supabase/server";
 import { TURNSTILE_FAILED_MESSAGE, TURNSTILE_UNAVAILABLE_MESSAGE, verifyTurnstile } from "@/lib/turnstile";
@@ -42,7 +43,8 @@ export async function POST(req: Request) {
   runAfter(() => onQuestionCreated(result.id));
   if (parsed.data.email) {
     const email = parsed.data.email;
-    runAfter(() => emailManageLink(result.id, parsed.data.title, email));
+    // Double opt-in (BB-07): only a confirmation email is sent; confirming leads to the manage link.
+    runAfter(() => subscribe(result.id, email, "asker"));
   }
 
   return NextResponse.json(

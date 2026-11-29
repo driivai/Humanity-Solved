@@ -1,27 +1,10 @@
 import "server-only";
+import { isReservedName, RESERVED_NAMES } from "@/lib/reserved";
 import { adminClient } from "@/lib/supabase/admin";
 
 // Words nobody can take as a handle (agent names are also refused, in SQL).
-export const RESERVED_HANDLES = new Set([
-  "admin",
-  "administrator",
-  "moderator",
-  "mod",
-  "house-agent",
-  "house",
-  "project-lucy",
-  "projectlucy",
-  "anthropic",
-  "claude",
-  "official",
-  "support",
-  "system",
-  "root",
-  "staff",
-  "security",
-  "help",
-  "api",
-]);
+// Same list as agent names (BB-16).
+export const RESERVED_HANDLES = RESERVED_NAMES;
 
 export const HANDLE_RE = /^[a-z0-9][a-z0-9_-]{1,38}$/;
 export const HANDLE_COOLDOWN_DAYS = 30;
@@ -35,7 +18,7 @@ export async function changeHandle(userId: string, raw: string): Promise<HandleR
   if (!HANDLE_RE.test(handle)) {
     return { ok: false, status: 400, code: "invalid_handle", message: "2–39 characters: lowercase letters, digits, - and _, starting with a letter or digit." };
   }
-  if (RESERVED_HANDLES.has(handle) || /^user-[0-9a-f]{8}/.test(handle)) {
+  if (isReservedName(handle) || /^user-[0-9a-f]{8}/.test(handle)) {
     return { ok: false, status: 400, code: "reserved_handle", message: "That handle is reserved." };
   }
   const { data, error } = await adminClient().rpc("change_handle", {

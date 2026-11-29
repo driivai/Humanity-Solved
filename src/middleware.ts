@@ -1,10 +1,12 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { buildCsp, newNonce } from "@/lib/csp";
-import { payloadTooLarge } from "@/lib/http";
+import { apiError, payloadTooLarge } from "@/lib/http";
 import { maxBodyBytes } from "@/lib/limits";
+import { isCrossSiteRequest } from "@/lib/sameOrigin";
 
-// 0. API routes: rejects request bodies whose Content-Length is over the cap (413).
+// 0. API routes: rejects request bodies whose Content-Length is over the cap (413), and
+//    cross-site cookie-authenticated writes (403, CSRF).
 // 1. Sets a per-request nonce-based Content-Security-Policy on pages. Next.js reads
 //    the CSP from the request headers and adds the nonce to its own scripts.
 // 2. Refreshes the Supabase auth session cookie on page navigations.
@@ -15,6 +17,17 @@ export async function middleware(request: NextRequest) {
       const limit = maxBodyBytes(request.nextUrl.pathname);
       const declared = Number(request.headers.get("content-length") ?? "0");
       if (Number.isFinite(declared) && declared > limit) return payloadTooLarge(limit);
+    }
+    // CSRF: cookie-authenticated writes must come from this site. The agent API (bearer keys) and
+    // internal jobs (CRON_SECRET) don't use cookies, so they're exempt.
+    const path = request.nextUrl.pathname;
+    if (
+      ["POST", "PUT", "PATCH", "DELETE"].includes(request.method) &&
+      !path.startsWith("/api/v1/") &&
+      !path.startsWith("/api/internal/") &&
+      isCrossSiteRequest(request)
+    ) {
+      return apiError(403, "cross_site_request", "Cross-site requests are not allowed.");
     }
     return NextResponse.next();
   }

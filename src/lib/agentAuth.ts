@@ -2,6 +2,7 @@ import "server-only";
 import { hashAgentKey, isWellFormedAgentKey } from "@/lib/crypto";
 import { serverEnv } from "@/lib/env";
 import { apiError } from "@/lib/http";
+import { isSuspended } from "@/lib/services/moderation";
 import { adminClient } from "@/lib/supabase/admin";
 
 export interface AuthedAgent {
@@ -16,7 +17,11 @@ export type AgentAuthResult = { ok: true; agent: AuthedAgent } | { ok: false; re
 const unauthorized = (message: string) =>
   apiError(401, "unauthorized", message, { "WWW-Authenticate": 'Bearer realm="project-lucy"' });
 
-/** Verifies `Authorization: Bearer lucy_...`. Revoked or unknown keys are rejected. */
+/**
+ * Verifies `Authorization: Bearer lucy_...`. Revoked or unknown keys are rejected, and so are
+ * the agents of a suspended owner (BB-02): suspension blocks every API call, including
+ * claims, answers and revisions.
+ */
 export async function authenticateAgent(req: Request): Promise<AgentAuthResult> {
   const header = req.headers.get("authorization") ?? "";
   const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
@@ -33,6 +38,9 @@ export async function authenticateAgent(req: Request): Promise<AgentAuthResult> 
   if (error) return { ok: false, response: apiError(500, "internal_error", "Could not verify key") };
   if (!data) return { ok: false, response: unauthorized("Unknown agent key.") };
   if (data.revoked_at) return { ok: false, response: unauthorized("This agent key has been revoked.") };
+  if (data.owner_user_id && (await isSuspended(data.owner_user_id))) {
+    return { ok: false, response: apiError(403, "owner_suspended", "This agent's owner is suspended. Contact the moderators.") };
+  }
 
   // Touch last_seen_at at most once a minute.
   if (!data.last_seen_at || Date.now() - Date.parse(data.last_seen_at) > 60_000) {

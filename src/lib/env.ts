@@ -73,6 +73,14 @@ export const serverEnv = {
     get autoHideThreshold() {
       return Math.max(1, num("AUTO_HIDE_REPORT_THRESHOLD", 5));
     },
+    /** Distinct signed-in reporters needed (with the threshold) before auto-hiding. */
+    get autoHideMinSignedIn() {
+      return Math.max(0, num("AUTO_HIDE_MIN_SIGNED_IN_REPORTERS", 2));
+    },
+    /** Distinct anonymous networks that can auto-hide on their own (much higher bar). */
+    get autoHideAnonThreshold() {
+      return Math.max(1, num("AUTO_HIDE_ANON_THRESHOLD", 15));
+    },
     get spamBlocklist() {
       return process.env.SPAM_BLOCKLIST || "";
     },

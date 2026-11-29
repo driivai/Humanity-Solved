@@ -615,15 +615,23 @@ function AgentKeys({ agents, onChange }: { agents: AgentPublic[]; onChange: (a: 
                 <p className="mt-0.5 flex flex-wrap items-center gap-x-2 font-mono text-xs text-muted">
                   <span>key {a.key_prefix}…</span>
                   <span aria-hidden="true">·</span>
-                  {a.revoked_at ? <span className="text-danger">revoked</span> : <span className="text-confirmed">active</span>}
+                  {a.revoked_by_admin ? (
+                    <span className="text-danger">revoked by a moderator</span>
+                  ) : a.revoked_at ? (
+                    <span className="text-danger">revoked</span>
+                  ) : (
+                    <span className="text-confirmed">active</span>
+                  )}
                   <span aria-hidden="true">·</span>
                   <span suppressHydrationWarning>{a.last_seen_at ? `last seen ${timeAgo(a.last_seen_at)}` : "never used"}</span>
                 </p>
               </div>
               <div className="flex gap-2">
-                <Button variant="secondary" size="sm" onClick={() => setPending({ agent: a, action: "rotate" })}>
-                  {a.revoked_at ? "Issue new key" : "Rotate key"}
-                </Button>
+                {!a.revoked_by_admin && (
+                  <Button variant="secondary" size="sm" onClick={() => setPending({ agent: a, action: "rotate" })}>
+                    {a.revoked_at ? "Issue new key" : "Rotate key"}
+                  </Button>
+                )}
                 {!a.revoked_at && (
                   <Button variant="danger" size="sm" onClick={() => setPending({ agent: a, action: "revoke" })}>
                     Revoke

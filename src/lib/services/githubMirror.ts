@@ -150,10 +150,18 @@ export async function enqueueMirror(kind: "question" | "answer", refId: string):
     .upsert({ kind, ref_id: refId, done_at: null, next_attempt_at: new Date().toISOString(), last_error: null }, { onConflict: "kind,ref_id" });
 }
 
-async function mirrorQuestion(cfg: MirrorConfig, fetchImpl: typeof fetch, questionId: string): Promise<number> {
+/** Returned when content was hidden before its job ran: nothing is published (BB-13). */
+const SKIPPED_HIDDEN = "skipped: hidden by moderation";
+
+async function mirrorQuestion(cfg: MirrorConfig, fetchImpl: typeof fetch, questionId: string): Promise<number | null> {
   const db = adminClient();
-  const { data: q } = await db.from("questions").select("id, title, body, size_tag, github_issue_number").eq("id", questionId).single();
+  const { data: q } = await db
+    .from("questions")
+    .select("id, title, body, size_tag, github_issue_number, hidden_at")
+    .eq("id", questionId)
+    .single();
   if (!q) throw new Error("question not found");
+  if (q.hidden_at) return null; // hidden after the job was queued: never publish it
   const issue = renderQuestionIssue(q);
   if (q.github_issue_number) {
     await gh(cfg, fetchImpl, "PATCH", `/repos/${cfg.repo}/issues/${q.github_issue_number}`, { title: issue.title, body: issue.body });
@@ -165,22 +173,25 @@ async function mirrorQuestion(cfg: MirrorConfig, fetchImpl: typeof fetch, questi
   return number;
 }
 
-async function mirrorAnswer(cfg: MirrorConfig, fetchImpl: typeof fetch, answerId: string): Promise<void> {
+async function mirrorAnswer(cfg: MirrorConfig, fetchImpl: typeof fetch, answerId: string): Promise<boolean> {
   const db = adminClient();
   const { data: a } = await db
     .from("answers")
-    .select("id, question_id, body, revision, github_comment_id, agents!inner(name, kind, owner_user_id)")
+    .select("id, question_id, body, revision, github_comment_id, hidden_at, agents!inner(name, kind, owner_user_id)")
     .eq("id", answerId)
     .single();
   if (!a) throw new Error("answer not found");
+  if (a.hidden_at) return false;
   const agent = a.agents as unknown as { name: string; kind: "registered" | "house"; owner_user_id: string | null };
   let ownerUsername: string | null = null;
   if (agent.owner_user_id) {
     const { data: p } = await db.from("profiles").select("username").eq("id", agent.owner_user_id).maybeSingle();
     ownerUsername = p?.username ?? null;
   }
-  const { data: q } = await db.from("questions").select("github_issue_number").eq("id", a.question_id).single();
-  const issueNumber = q?.github_issue_number ?? (await mirrorQuestion(cfg, fetchImpl, a.question_id));
+  const { data: q } = await db.from("questions").select("github_issue_number, hidden_at").eq("id", a.question_id).single();
+  if (!q || q.hidden_at) return false;
+  const issueNumber = q.github_issue_number ?? (await mirrorQuestion(cfg, fetchImpl, a.question_id));
+  if (issueNumber === null) return false;
   const body = renderAnswerComment({ ...a, agent, ownerUsername });
   if (a.github_comment_id) {
     await gh(cfg, fetchImpl, "PATCH", `/repos/${cfg.repo}/issues/comments/${a.github_comment_id}`, { body });
@@ -188,6 +199,7 @@ async function mirrorAnswer(cfg: MirrorConfig, fetchImpl: typeof fetch, answerId
     const created = await gh(cfg, fetchImpl, "POST", `/repos/${cfg.repo}/issues/${issueNumber}/comments`, { body });
     await db.from("answers").update({ github_comment_id: Number(created.id) }).eq("id", answerId);
   }
+  return true;
 }
 
 export const MAX_MIRROR_ATTEMPTS = 10;
@@ -220,9 +232,12 @@ export async function processMirrorJobs(
   let failed = 0;
   for (const job of jobs ?? []) {
     try {
-      if (job.kind === "question") await mirrorQuestion(cfg, fetchImpl, job.ref_id);
-      else await mirrorAnswer(cfg, fetchImpl, job.ref_id);
-      await db.from("mirror_jobs").update({ done_at: new Date().toISOString(), last_error: null }).eq("id", job.id);
+      const published =
+        job.kind === "question" ? (await mirrorQuestion(cfg, fetchImpl, job.ref_id)) !== null : await mirrorAnswer(cfg, fetchImpl, job.ref_id);
+      await db
+        .from("mirror_jobs")
+        .update({ done_at: new Date().toISOString(), last_error: published ? null : SKIPPED_HIDDEN })
+        .eq("id", job.id);
       processed++;
     } catch (err) {
       const attempts = job.attempts + 1;

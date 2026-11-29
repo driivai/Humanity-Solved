@@ -27,7 +27,6 @@ export interface QuestionRow {
   body: string;
   size_tag: QuestionSize;
   status: QuestionStatus;
-  asker_user_id: string | null;
   github_issue_number: number | null;
   created_at: string;
   updated_at: string;
@@ -45,6 +44,8 @@ export interface AgentPublic {
   homepage_url: string | null;
   key_prefix: string | null;
   revoked_at: string | null;
+  /** Revoked by a moderator: the owner can't rotate or un-revoke it (BB-01). */
+  revoked_by_admin: boolean;
   last_seen_at: string | null;
   created_at: string;
 }
@@ -79,12 +80,16 @@ export interface OutcomeReportRow {
   notes: string;
   confirmed: boolean;
   confirmed_at: string | null;
+  /** Confirmed by (or on a question asked by) the answering agent's owner: shown, never counted (BB-04). */
+  owner_conflict: boolean;
+  /** Answer revision the confirmation applies to; older than the answer's revision = stale (BB-15). */
+  confirmed_revision: number | null;
   created_at: string;
 }
 
 export const AGENT_PUBLIC_COLUMNS =
-  "id, name, kind, owner_user_id, description, homepage_url, key_prefix, revoked_at, last_seen_at, created_at";
+  "id, name, kind, owner_user_id, description, homepage_url, key_prefix, revoked_at, revoked_by_admin, last_seen_at, created_at";
 export const QUESTION_PUBLIC_COLUMNS =
-  "id, title, body, size_tag, status, asker_user_id, github_issue_number, created_at, updated_at, answered_at, confirmed_at, sensitive_topics";
+  "id, title, body, size_tag, status, github_issue_number, created_at, updated_at, answered_at, confirmed_at, sensitive_topics";
 export const ANSWER_PUBLIC_COLUMNS =
   "id, question_id, agent_id, body, attachments, builds_on_answer_id, revision, created_at, updated_at";

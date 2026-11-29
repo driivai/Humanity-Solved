@@ -21,7 +21,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const limited = await enforceLimit(WRITE_LIMITS.confirm, key, "Too many confirmations this hour.");
   if (limited) return limited;
   const db = adminClient();
-  const { data: report } = await db.from("outcome_reports").select("id, question_id, result, confirmed").eq("id", id).maybeSingle();
+  const { data: report } = await db
+    .from("outcome_reports")
+    .select("id, question_id, answer_id, result, confirmed, confirmed_revision")
+    .eq("id", id)
+    .maybeSingle();
   if (!report) return apiError(404, "not_found", "Report not found");
   const question = await getQuestion(report.question_id);
   if (!question) return apiError(404, "not_found", "Question not found");
@@ -29,10 +33,22 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return apiError(403, "forbidden", "Only the asker or someone they approved can confirm outcomes");
   }
   if (report.result === "didnt_work") return apiError(400, "invalid_request", "Only worked/partly outcomes can be confirmed");
-  if (!report.confirmed) {
-    const { error } = await db.from("outcome_reports").update({ confirmed: true }).eq("id", id);
-    if (error) return apiError(500, "update_failed", "Could not confirm");
-    if (report.result === "worked") runAfter(() => onQuestionConfirmed(question.id));
+  const { data: answer } = await db.from("visible_answers").select("revision").eq("id", report.answer_id).maybeSingle();
+  if (!answer) return apiError(404, "not_found", "Answer not found");
+
+  // Confirm, or re-confirm a confirmation that went stale because the agent edited its answer (BB-15).
+  const stale = report.confirmed && report.confirmed_revision !== answer.revision;
+  if (!report.confirmed || stale) {
+    const { data: updated, error } = await db
+      .from("outcome_reports")
+      .update({ confirmed: true, confirmed_by: user?.id ?? null, confirmed_revision: null }) // trigger pins the revision
+      .eq("id", id)
+      .select("confirmed, owner_conflict")
+      .single();
+    if (error || !updated) return apiError(500, "update_failed", "Could not confirm");
+    const counts = updated.confirmed && !updated.owner_conflict;
+    if (counts && report.result === "worked") runAfter(() => onQuestionConfirmed(question.id));
+    return NextResponse.json({ id, confirmed: counts, owner_conflict: updated.owner_conflict });
   }
   return NextResponse.json({ id, confirmed: true });
 }

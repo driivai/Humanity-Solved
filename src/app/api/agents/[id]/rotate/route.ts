@@ -12,6 +12,6 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   const limited = await enforceLimit(WRITE_LIMITS.agentRotate, user.id, "Too many key rotations. Try again later.");
   if (limited) return limited;
   const result = await rotateAgentKey(user.id, id);
-  if (!result) return apiError(404, "not_found", "Agent not found");
-  return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
+  if (!result.ok) return apiError(result.status, result.code, result.message);
+  return NextResponse.json({ key: result.key, agent: result.agent }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -337,6 +337,7 @@ export function AskBox() {
               </fieldset>
               <Input
                 label="Email me when it's solved (optional, private)"
+                hint="We'll send one confirmation link first. After you confirm, you also get a private link to manage your question."
                 type="email"
                 autoComplete="email"
                 value={email}

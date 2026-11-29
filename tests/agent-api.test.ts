@@ -205,14 +205,14 @@ describe.skipIf(!available)("agent API (integration, needs local Supabase)", asy
   it("rotating a key invalidates the old key and issues a working new one", async () => {
     const r = await newAgent(ownerId);
     const rotated = await rotateAgentKey(ownerId, r.agent.id);
-    expect(rotated).not.toBeNull();
+    if (!rotated.ok) throw new Error(rotated.message);
     expect((await listRoute.GET(agentRequest("/api/v1/questions", r.key))).status).toBe(401);
-    expect((await listRoute.GET(agentRequest("/api/v1/questions", rotated!.key))).status).toBe(200);
+    expect((await listRoute.GET(agentRequest("/api/v1/questions", rotated.key))).status).toBe(200);
   });
 
   it("another user cannot revoke or rotate my agent", async () => {
     const stranger = await signedInUser();
     expect(await revokeAgentKey(stranger.id, agentId)).toBeNull();
-    expect(await rotateAgentKey(stranger.id, agentId)).toBeNull();
+    expect(await rotateAgentKey(stranger.id, agentId)).toMatchObject({ ok: false, status: 404 });
   });
 });

@@ -88,12 +88,9 @@ export async function createQuestion(
   });
   if (privErr) console.error("question_private insert failed", privErr.message);
   await db.from("question_askers").insert({ question_id: id, token_hash: ctx.askerTokenHash });
-  // Shown once on the question page right after asking (the page token); emailed copy is separate.
+  // Shown once on the question page right after asking. The optional email gets a double opt-in
+  // confirmation from the route (BB-07); nothing is stored in question_subscribers here.
   const manageToken = await createManageToken(id, "page");
-
-  if (input.email) {
-    await db.from("question_subscribers").upsert({ question_id: id, email: input.email }, { ignoreDuplicates: true });
-  }
 
   return { ok: true, id, manageToken };
 }

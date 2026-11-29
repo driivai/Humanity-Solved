@@ -13,7 +13,7 @@ async function post(url: string, body?: unknown) {
   return { ok: res.ok, status: res.status, data };
 }
 
-export function ConfirmOutcomeButton({ reportId }: { reportId: string }) {
+export function ConfirmOutcomeButton({ reportId, label = "Confirm this worked" }: { reportId: string; label?: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -31,7 +31,7 @@ export function ConfirmOutcomeButton({ reportId }: { reportId: string }) {
         }}
         className="inline-flex min-h-11 items-center rounded border border-confirmed/60 px-3 font-mono text-xs text-confirmed hover:bg-confirmed/10 disabled:opacity-60"
       >
-        {busy ? "Confirming…" : "Confirm this worked"}
+        {busy ? "Confirming…" : label}
       </button>
       {err && (
         <span role="alert" className="text-xs text-danger">

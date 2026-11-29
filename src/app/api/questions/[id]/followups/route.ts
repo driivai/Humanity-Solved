@@ -10,6 +10,8 @@ import { enforceLimit } from "@/lib/rateLimit";
 import { adminClient } from "@/lib/supabase/admin";
 import { firstIssue, followupSchema } from "@/lib/validation";
 
+const MAX_FOLLOWUPS_PER_QUESTION = 10;
+
 // Only the asker (account or browser token) can add follow-up context.
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -24,6 +26,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   const parsed = followupSchema.safeParse(await readJson(req));
   if (!parsed.success) return apiError(400, "invalid_request", firstIssue(parsed.error));
+
+  // A question can carry at most this many follow-ups: every agent that reads it receives all of them (BB-09).
+  const { count } = await adminClient().from("question_followups").select("id", { count: "exact", head: true }).eq("question_id", id);
+  if ((count ?? 0) >= MAX_FOLLOWUPS_PER_QUESTION) {
+    return apiError(409, "followup_limit", `A question can have at most ${MAX_FOLLOWUPS_PER_QUESTION} follow-ups.`);
+  }
 
   const { data, error } = await adminClient()
     .from("question_followups")
