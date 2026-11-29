@@ -8,7 +8,7 @@ import { onQuestionCreated } from "@/lib/services/hooks";
 import { emailManageLink, manageUrl } from "@/lib/services/manageLinks";
 import { createQuestion } from "@/lib/services/questions";
 import { currentUser } from "@/lib/supabase/server";
-import { TURNSTILE_FAILED_MESSAGE, verifyTurnstile } from "@/lib/turnstile";
+import { TURNSTILE_FAILED_MESSAGE, TURNSTILE_UNAVAILABLE_MESSAGE, verifyTurnstile } from "@/lib/turnstile";
 import { askQuestionSchema, firstIssue } from "@/lib/validation";
 
 // Website ask endpoint. No account needed; rate limited by (hashed) IP.
@@ -18,7 +18,10 @@ export async function POST(req: Request) {
 
   const ip = clientIp(req);
   const human = await verifyTurnstile(parsed.data.turnstile_token, ip);
-  if (!human.ok) return apiError(403, "turnstile_failed", TURNSTILE_FAILED_MESSAGE);
+  if (!human.ok) {
+    if (human.misconfigured) return apiError(503, "bot_protection_unavailable", TURNSTILE_UNAVAILABLE_MESSAGE);
+    return apiError(403, "turnstile_failed", TURNSTILE_FAILED_MESSAGE);
+  }
 
   const user = await currentUser();
   const ipHash = identityHash(ip, serverEnv.identityHashSecret);

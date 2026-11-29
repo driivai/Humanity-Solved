@@ -122,3 +122,23 @@ export const serverEnv = {
     },
   },
 };
+
+/**
+ * Production misconfigurations that weaken abuse protection. Checked once when
+ * this module loads (server start / first request) and logged loudly.
+ */
+export function productionEnvProblems(env: Record<string, string | undefined> = process.env): string[] {
+  if (env.VERCEL_ENV !== "production") return [];
+  const problems: string[] = [];
+  if (!env.TURNSTILE_SECRET_KEY) {
+    problems.push("TURNSTILE_SECRET_KEY is not set: asks and notify-me will be rejected with 503 until it is configured.");
+  }
+  if (!env.NEXT_PUBLIC_TURNSTILE_SITE_KEY) {
+    problems.push("NEXT_PUBLIC_TURNSTILE_SITE_KEY is not set: the Turnstile widget can't render, so asks will fail verification.");
+  }
+  return problems;
+}
+
+for (const problem of productionEnvProblems()) {
+  console.error(`[env] PRODUCTION MISCONFIGURATION: ${problem}`);
+}
