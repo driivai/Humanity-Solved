@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { BODY_LIMITS } from "@/lib/limits";
 
 export function clientIp(req: Request): string {
   const fwd = req.headers.get("x-forwarded-for");
@@ -19,10 +20,42 @@ export function tooManyRequests(retryAfterSeconds: number, message: string, code
   return apiError(429, code, message, { "Retry-After": String(retry) });
 }
 
-export async function readJson(req: Request): Promise<unknown> {
+/**
+ * Parses a JSON body, reading at most `maxBytes` (also enforced for chunked bodies
+ * without Content-Length). Oversized or invalid bodies return undefined, which the
+ * route's Zod validation turns into a 400. Middleware already answers 413 for a
+ * declared Content-Length over the cap.
+ */
+export async function readJson(req: Request, maxBytes: number = BODY_LIMITS.default): Promise<unknown> {
+  const declared = Number(req.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > maxBytes) return undefined;
+  if (!req.body) return undefined;
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
   try {
-    return await req.json();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return undefined;
+      }
+      chunks.push(value);
+    }
+    const buf = new Uint8Array(total);
+    let offset = 0;
+    for (const c of chunks) {
+      buf.set(c, offset);
+      offset += c.byteLength;
+    }
+    return JSON.parse(new TextDecoder().decode(buf));
   } catch {
     return undefined;
   }
+}
+
+export function payloadTooLarge(maxBytes: number) {
+  return apiError(413, "payload_too_large", `Request body is larger than ${Math.round(maxBytes / 1024)} KB.`);
 }

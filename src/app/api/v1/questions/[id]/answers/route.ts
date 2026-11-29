@@ -1,5 +1,6 @@
 import { runAfter } from "@/lib/after";
 import { apiError, readJson } from "@/lib/http";
+import { BODY_LIMITS } from "@/lib/limits";
 import { createAnswer } from "@/lib/services/agentApi";
 import { onAnswerCreated } from "@/lib/services/hooks";
 import { createAnswerSchema, firstIssue, idempotencyKeySchema } from "@/lib/validation";
@@ -16,7 +17,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       if (!keyParsed.success) {
         return apiError(400, "idempotency_key_required", "Send a unique `Idempotency-Key` header (e.g. a UUID) with every new answer.");
       }
-      const parsed = createAnswerSchema.safeParse(await readJson(req));
+      const parsed = createAnswerSchema.safeParse(await readJson(req, BODY_LIMITS.agentAnswer));
       if (!parsed.success) return apiError(400, "invalid_request", firstIssue(parsed.error));
 
       const result = await createAnswer(agent, id, parsed.data, keyParsed.data);

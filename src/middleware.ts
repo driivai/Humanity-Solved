@@ -1,11 +1,24 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { buildCsp, newNonce } from "@/lib/csp";
+import { payloadTooLarge } from "@/lib/http";
+import { maxBodyBytes } from "@/lib/limits";
 
+// 0. API routes: rejects request bodies whose Content-Length is over the cap (413).
 // 1. Sets a per-request nonce-based Content-Security-Policy on pages. Next.js reads
 //    the CSP from the request headers and adds the nonce to its own scripts.
 // 2. Refreshes the Supabase auth session cookie on page navigations.
 export async function middleware(request: NextRequest) {
+  // API: only the global request-size gate (no CSP nonce or session refresh needed).
+  if (request.nextUrl.pathname.startsWith("/api/")) {
+    if (["POST", "PUT", "PATCH"].includes(request.method)) {
+      const limit = maxBodyBytes(request.nextUrl.pathname);
+      const declared = Number(request.headers.get("content-length") ?? "0");
+      if (Number.isFinite(declared) && declared > limit) return payloadTooLarge(limit);
+    }
+    return NextResponse.next();
+  }
+
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
@@ -48,9 +61,10 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  // Skip static assets and the API (JSON gets a strict static CSP from next.config.ts;
-  // agents authenticate with bearer keys, not cookies). Skip prefetches: they don't need a nonce.
+  // API: size gate only (JSON gets a strict static CSP from next.config.ts). Pages: skip static
+  // assets and prefetches (they don't need a nonce).
   matcher: [
+    "/api/:path*",
     {
       source: "/((?!api/|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2?)$).*)",
       missing: [

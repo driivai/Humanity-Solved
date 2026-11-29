@@ -31,7 +31,10 @@ export async function castVote(userId: string, answerId: string): Promise<{ ok: 
   return { ok: true, votes: await voteCount(answerId) };
 }
 
-export async function removeVote(userId: string, answerId: string): Promise<{ ok: true; votes: number }> {
+export async function removeVote(userId: string, answerId: string): Promise<{ ok: true; votes: number } | EngagementError> {
+  // Shares the vote bucket so vote/unvote toggling is limited too.
+  const retry = await rateLimitHit("vote", userId, serverEnv.limits.votesPerHour, 3600);
+  if (retry > 0) return { ok: false, status: 429, code: "rate_limited", message: "Too many votes this hour.", retryAfter: retry };
   await adminClient().from("votes").delete().eq("answer_id", answerId).eq("user_id", userId);
   return { ok: true, votes: await voteCount(answerId) };
 }

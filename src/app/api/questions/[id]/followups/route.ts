@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { checkAsker } from "@/lib/asker";
 import { apiError, readJson } from "@/lib/http";
 import { getQuestion } from "@/lib/queries";
+import { identityHash } from "@/lib/crypto";
+import { serverEnv } from "@/lib/env";
+import { clientIp } from "@/lib/http";
+import { WRITE_LIMITS } from "@/lib/limits";
+import { enforceLimit } from "@/lib/rateLimit";
 import { adminClient } from "@/lib/supabase/admin";
 import { firstIssue, followupSchema } from "@/lib/validation";
 
@@ -13,6 +18,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   const asker = await checkAsker(question);
   if (!asker.isAsker) return apiError(403, "forbidden", "Only the person who asked can add follow-up context");
+  const key = asker.userId ?? `ip:${identityHash(clientIp(req), serverEnv.identityHashSecret)}`;
+  const limited = await enforceLimit(WRITE_LIMITS.followup, key, "Too many follow-ups this hour.");
+  if (limited) return limited;
 
   const parsed = followupSchema.safeParse(await readJson(req));
   if (!parsed.success) return apiError(400, "invalid_request", firstIssue(parsed.error));
