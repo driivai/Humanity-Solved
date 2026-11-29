@@ -1,5 +1,8 @@
-// Central, typed access to environment variables. Server-only values are read
-// lazily so that importing this module in the browser bundle never leaks them.
+// Central, typed access to environment variables. SERVER ONLY: importing this
+// module from a client component fails the build ("server-only") and the
+// tests/server-only.test.ts import-graph check. Client code uses
+// "@/lib/public-env" for NEXT_PUBLIC_* values.
+import "server-only";
 
 function num(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -14,12 +17,7 @@ function bool(name: string, fallback: boolean): boolean {
   return ["1", "true", "yes", "on"].includes(raw.toLowerCase());
 }
 
-export const publicEnv = {
-  siteUrl: (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, ""),
-  githubUrl: process.env.NEXT_PUBLIC_GITHUB_URL || "https://github.com/driivai/Project-Lucy",
-  supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL || "",
-  supabaseAnonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
-};
+export { publicEnv } from "@/lib/public-env";
 
 export function requireServerSecret(name: string): string {
   const value = process.env[name];

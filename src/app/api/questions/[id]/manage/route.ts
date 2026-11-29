@@ -1,3 +1,4 @@
+import "server-only";
 import { NextResponse } from "next/server";
 import { ensureAskerTokenHash } from "@/lib/asker";
 import { identityHash } from "@/lib/crypto";

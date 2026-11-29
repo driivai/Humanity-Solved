@@ -1,3 +1,4 @@
+import "server-only";
 import { NextResponse } from "next/server";
 import { identityHash } from "@/lib/crypto";
 import { serverEnv } from "@/lib/env";

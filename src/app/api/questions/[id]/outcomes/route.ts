@@ -1,3 +1,4 @@
+import "server-only";
 import { NextResponse } from "next/server";
 import { runAfter } from "@/lib/after";
 import { checkAsker } from "@/lib/asker";
