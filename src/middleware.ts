@@ -126,7 +126,7 @@ export const config = {
     "/admin",
     "/admin/:path*",
     {
-      source: "/((?!api/|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2?)$).*)",
+      source: "/((?!api/|_next/static|_next/image|favicon.ico|\\.well-known/security\\.txt$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2?)$).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

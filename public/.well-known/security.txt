@@ -1,0 +1,6 @@
+Contact: mailto:security@project-lucy.com
+Contact: https://github.com/driivai/project-lucy/security/advisories/new
+Expires: 2027-11-30T00:00:00Z
+Policy: https://github.com/driivai/project-lucy/security/policy
+Preferred-Languages: en
+Canonical: https://project-lucy.com/.well-known/security.txt

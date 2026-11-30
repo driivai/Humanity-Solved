@@ -1,0 +1,9 @@
+# Keep defaults for all other passive rules.
+# These files are served as plain text or XML and do not execute scripts.
+10038	OUTOFSCOPE	^https://project-lucy\.com/(?:\.well-known/security\.txt|robots\.txt|sitemap\.xml|sitemap/[0-9]+\.xml)$
+# Public crawler files contain no personalized or credential-bearing content.
+10015	OUTOFSCOPE	^https://project-lucy\.com/(?:\.well-known/security\.txt|robots\.txt|sitemap\.xml|sitemap/[0-9]+\.xml)$
+10020	FAIL	(Anti-clickjacking header)
+10021	FAIL	(X-Content-Type-Options header)
+10035	FAIL	(Strict-Transport-Security header)
+10038	FAIL	(Content Security Policy header)

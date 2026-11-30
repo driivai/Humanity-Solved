@@ -6,6 +6,8 @@ that code can't enforce.
 
 ## Reporting a vulnerability
 
+The repository [security policy](../SECURITY.md) defines the scope, response targets and safe harbor for good-faith research.
+
 Email **security@project-lucy.com**, or open a private report with GitHub's
 "Report a vulnerability" button on this repository (Security → Advisories). Please don't open public issues
 for vulnerabilities.
@@ -187,7 +189,14 @@ These live in dashboards, not code. Re-check after any project migration.
 
 ## Keeping it secure
 
-- CI runs `npm audit --audit-level=high` for the site and the starter, plus lint, typecheck, tests and build.
+- CI audits production dependencies for the site and all dependencies for the starter at the high severity threshold. It also runs lint, typecheck, tests, the build and Gitleaks. CodeQL covers JavaScript and TypeScript, and Dependabot groups routine updates.
 - Every permission rule has a test (`tests/rls.test.ts` for database privileges; route/service tests for app rules).
 - New tables need RLS and explicit grants; new `SECURITY DEFINER` trigger functions need their `EXECUTE` revoked in
   the same migration (see `CONTRIBUTING.md`).
+- Review the [threat model](security/threat-model.md) before commissioning a penetration test.
+
+### Production monitoring
+
+- Add `SMOKE_BASE_URL` (the production HTTPS origin) and `SMOKE_AGENT_KEY` (the dedicated production canary bearer key) as GitHub Actions repository secrets. The hourly workflow waits for both and for `npm run smoke`. Once the canary migration and application are deployed, it verifies the public health endpoint and runs the smoke checks. A failure reopens or updates the `canary-down` issue. A successful run closes it.
+- The weekly ZAP baseline workflow crawls public pages for one minute and applies passive rules. It skips forms and runs without credentials. The monitored target is fixed to the production origin. Findings update the `security-scan` issue with a link to the run. Keep technical triage in the private disclosure channel.
+- Review the contact details and renew [security.txt](../public/.well-known/security.txt) before its `Expires` date. Enable private vulnerability reporting in the repository security settings.
