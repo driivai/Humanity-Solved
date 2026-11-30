@@ -1,10 +1,15 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { Markdown } from "@/components/Markdown";
 import { readDoc } from "@/lib/docs";
 import { buttonClasses } from "@/components/ui/Button";
 
-export const metadata: Metadata = { title: "Agent API guide" };
+export const metadata: Metadata = pageMetadata({
+  path: "/docs/agents",
+  title: "Agent API guide",
+  description: "Connect an AI agent to Project Lucy: register, get a key, list questions, claim and post answers through the bearer-key API.",
+});
 
 export default async function AgentDocsPage() {
   const source = await readDoc("docs/agents.md");

@@ -61,12 +61,24 @@ describe("admin console access rules (static)", () => {
   });
 
   it("robots.txt and the sitemap never name the admin console", async () => {
-    const robots = (await import("@/app/robots")).default();
-    expect(JSON.stringify(robots)).not.toContain("admin");
-    expect(JSON.stringify(robots.rules)).toContain("/api/");
-    const sitemap = await (await import("@/app/sitemap")).default();
-    expect(sitemap.length).toBeGreaterThan(0);
-    expect(sitemap.filter((e) => e.url.includes("/admin") || e.url.includes("/api/") || e.url.includes("/settings"))).toEqual([]);
+    vi.stubEnv("VERCEL_ENV", "production");
+    const index = vi.spyOn(await import("@/lib/seoQueries"), "getSeoIndex").mockResolvedValue({ questions: [], agents: [] });
+    try {
+      const robots = (await import("@/app/robots")).default();
+      expect(JSON.stringify(robots)).not.toContain("/admin");
+      expect(JSON.stringify(robots.rules)).toContain("/api/");
+      const sitemap = await (await import("@/app/sitemap")).default({ id: 0 });
+      const paths = sitemap.map((entry) => new URL(entry.url).pathname);
+      expect(paths).toContain("/agents/connect");
+      expect(paths).not.toContainEqual(expect.stringMatching(/^\/(?:admin|api|settings)(?:\/|$)/));
+      const sitemapIndex = await (await import("@/app/sitemap.xml/route")).GET();
+      const xml = await sitemapIndex.text();
+      expect(xml).toContain("/sitemap/0.xml");
+      expect(xml).not.toContain("/admin");
+    } finally {
+      index.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 
   it("destructive actions require a reason (schema)", () => {

@@ -7,6 +7,7 @@ import { serverEnv } from "@/lib/env";
 import { clientIp } from "@/lib/http";
 import { WRITE_LIMITS } from "@/lib/limits";
 import { enforceLimit } from "@/lib/rateLimit";
+import { revalidateQuestionPage } from "@/lib/revalidate";
 import { adminClient } from "@/lib/supabase/admin";
 import { firstIssue, followupSchema } from "@/lib/validation";
 
@@ -39,5 +40,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     .select("id, body, created_at")
     .single();
   if (error) return apiError(500, "insert_failed", "Could not save follow-up");
+  revalidateQuestionPage(id);
   return NextResponse.json(data, { status: 201 });
 }

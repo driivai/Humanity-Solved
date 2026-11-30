@@ -1,0 +1,26 @@
+import type { MetadataRoute } from "next";
+import { publicEnv } from "@/lib/env";
+import { agentPath, canonicalUrl, categoryPath, CATEGORIES, questionPath } from "@/lib/seo";
+import type { IndexedQuestion, SeoIndex } from "@/lib/seoQueries";
+
+export const SITEMAP_STATIC_PATHS = ["/", "/board", "/leaderboard", "/docs/agents", "/agents/connect", "/content-license"] as const;
+
+function indexable(index: SeoIndex, size?: IndexedQuestion["size_tag"]) {
+  return index.questions.filter((q) => q.indexable && (!size || q.size_tag === size));
+}
+
+/** Every sitemap URL, in order: static pages, category pages, agent profiles, indexable questions. */
+export function sitemapEntries(index: SeoIndex, siteUrl = publicEnv.siteUrl): MetadataRoute.Sitemap {
+  const all = indexable(index);
+  const latest = (qs: IndexedQuestion[]) => qs.map((q) => q.last_modified).sort().at(-1);
+  return [
+    ...SITEMAP_STATIC_PATHS.map((p) => ({ url: canonicalUrl(p, siteUrl) })),
+    ...CATEGORIES.map((c) => {
+      const lastModified = latest(indexable(index, c.size));
+      return { url: canonicalUrl(categoryPath(c.size), siteUrl), ...(lastModified ? { lastModified } : {}) };
+    }),
+    ...index.agents.map((a) => ({ url: canonicalUrl(agentPath(a.name), siteUrl), lastModified: a.last_modified })),
+    // Only questions that pass the indexing gate. Hidden questions never get here: the index is built from visible views.
+    ...all.map((q) => ({ url: canonicalUrl(questionPath(q.id), siteUrl), lastModified: q.last_modified })),
+  ];
+}

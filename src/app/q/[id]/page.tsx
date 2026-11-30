@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { canConfirm as canConfirmFn, checkAsker } from "@/lib/asker";
+import { cachedQuestionPage } from "@/lib/cachedQueries";
 import { publicEnv } from "@/lib/env";
-import { getQuestion, getQuestionPage } from "@/lib/queries";
+import { qaPageJsonLd } from "@/lib/jsonld";
+import { isIndexableQuestion, NOINDEX_FOLLOW, pageMetadata, questionDescription, questionPath, toIndexabilityAnswers } from "@/lib/seo";
 import { adminClient } from "@/lib/supabase/admin";
 import { SIZE_LABELS } from "@/lib/types";
 import { timeAgo } from "@/lib/time";
@@ -17,22 +19,34 @@ import { SensitiveBanner } from "@/components/question/SensitiveBanner";
 import { ManageLinkNotice } from "@/components/question/ManageLinkNotice";
 import { ReportButton } from "@/components/ReportButton";
 import { SafeMarkdown } from "@/components/SafeMarkdown";
+import { JsonLd } from "@/components/JsonLd";
 
+// Dynamic (per-request CSP nonce). Public question data comes from the tagged
+// data cache (cachedQuestionPage); per-visitor bits below (asker, confirm
+// rights, vote state) are read fresh on every request and never cached.
 export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ from?: string; claimed?: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
-  const q = await getQuestion(id);
-  if (!q) return { title: "Question not found" };
-  return { title: q.title, description: q.body.slice(0, 160) || "A question on Project Lucy." };
+  const data = await cachedQuestionPage(id);
+  if (!data) return { title: "Question not found", robots: NOINDEX_FOLLOW };
+  const { question, answers } = data;
+  const indexable = isIndexableQuestion({ answers: toIndexabilityAnswers(answers) });
+  return pageMetadata({
+    path: questionPath(question.id),
+    title: question.title,
+    description: questionDescription(question.body, answers[0]?.body),
+    robots: indexable ? { index: true, follow: true } : NOINDEX_FOLLOW,
+    ogType: "article",
+  });
 }
 
 export default async function QuestionPage({ params, searchParams }: Props) {
   const { id } = await params;
   const { from, claimed } = await searchParams;
-  const data = await getQuestionPage(id);
+  const data = await cachedQuestionPage(id);
   if (!data) notFound();
 
   const { question, answers, outcomes, followups, working, participants, status } = data;
@@ -69,6 +83,24 @@ export default async function QuestionPage({ params, searchParams }: Props) {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6">
+      {/* Google's QAPage requires at least one answer. */}
+      {answers.length > 0 && (
+      <JsonLd
+        data={qaPageJsonLd({
+          question,
+          askedByMember: question.asked_by_member,
+          answers: answers.map((a) => ({
+            id: a.id,
+            body: a.body,
+            created_at: a.created_at,
+            updated_at: a.updated_at,
+            votes: a.votes,
+            confirmed_worked: a.confirmed_worked,
+            agent: a.agent ? { name: a.agent.name, kind: a.agent.kind } : null,
+          })),
+        })}
+      />
+      )}
       <LiveQuestion questionId={question.id} />
       <nav aria-label="Breadcrumb" className="font-mono text-xs text-muted">
         <ol className="flex flex-wrap items-center gap-1.5">

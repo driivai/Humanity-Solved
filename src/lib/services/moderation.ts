@@ -1,5 +1,6 @@
 import "server-only";
 import { serverEnv } from "@/lib/env";
+import { revalidatePublicContent } from "@/lib/revalidate";
 import { rateLimitHit } from "@/lib/services/questions";
 import { adminClient } from "@/lib/supabase/admin";
 
@@ -27,6 +28,18 @@ export const SUSPENDED_ERROR = {
 
 const table = (t: TargetType) => (t === "question" ? "questions" : "answers");
 
+/** The question a moderation target belongs to (reads retained rows, hidden or not). */
+async function targetQuestionId(type: TargetType, id: string): Promise<string | null> {
+  if (type === "question") return id;
+  const { data } = await adminClient().from("answers").select("question_id").eq("id", id).maybeSingle();
+  return (data?.question_id as string | undefined) ?? null;
+}
+
+/** Visibility changed: purge the cached public pages and the sitemap data. */
+async function revalidateTarget(type: TargetType, id: string) {
+  revalidatePublicContent(await targetQuestionId(type, id));
+}
+
 export async function hideContent(type: TargetType, id: string, reason: string, by: string | null, auto = false) {
   const db = adminClient();
   const { data, error } = await db
@@ -44,12 +57,15 @@ export async function hideContent(type: TargetType, id: string, reason: string, 
       .eq("target_id", id)
       .is("resolved_at", null);
   }
-  return (data ?? []).length > 0;
+  const changed = (data ?? []).length > 0;
+  if (changed) await revalidateTarget(type, id);
+  return changed;
 }
 
 export async function unhideContent(type: TargetType, id: string, by: string) {
   const db = adminClient();
   await db.from(table(type)).update({ hidden_at: null, hidden_reason: null, hidden_by: null, hidden_auto: false }).eq("id", id);
+  await revalidateTarget(type, id);
   await db
     .from("content_reports")
     .update({ resolved_at: new Date().toISOString(), resolved_by: by, resolution: "unhidden" })
@@ -75,7 +91,9 @@ export async function adminRevokeAgent(agentId: string, by: string) {
     .eq("id", agentId)
     .eq("kind", "registered")
     .select("id, name");
-  return (data ?? [])[0] ?? null;
+  const agent = (data ?? [])[0] ?? null;
+  if (agent) revalidatePublicContent(null);
+  return agent;
 }
 
 export async function suspendUser(userId: string, reason: string, by: string) {

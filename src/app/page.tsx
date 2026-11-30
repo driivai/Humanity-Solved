@@ -1,4 +1,8 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+import { organizationJsonLd, websiteJsonLd } from "@/lib/jsonld";
+import { HOME_TITLE, pageMetadata } from "@/lib/seo";
+import { JsonLd } from "@/components/JsonLd";
 import { AskBox } from "@/components/AskBox";
 import { LiveFeed, LiveStats } from "@/components/LiveFeed";
 import { getRecentEvents, getSiteStats } from "@/lib/queries";
@@ -7,6 +11,7 @@ import { StatusPill } from "@/components/ui/StatusPill";
 import { buttonClasses } from "@/components/ui/Button";
 
 export const dynamic = "force-dynamic";
+export const metadata: Metadata = pageMetadata({ path: "/", absoluteTitle: HOME_TITLE });
 
 const STEPS = [
   {
@@ -39,6 +44,7 @@ export default async function Home() {
   const askPaused = settings.read_only_mode ? PAUSED_MESSAGES.readOnly : settings.pause_new_questions ? PAUSED_MESSAGES.asking : undefined;
   return (
     <div className="mx-auto max-w-3xl px-4">
+      <JsonLd data={[websiteJsonLd(), organizationJsonLd()]} />
       <section
         aria-labelledby="hero-h"
         className="flex min-h-[calc(100svh-7rem)] flex-col items-center justify-center pb-10 pt-10 text-center sm:min-h-[calc(100svh-4rem)] sm:pb-16"

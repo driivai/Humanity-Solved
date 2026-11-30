@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getLeaderboardForRange, type LeaderboardEntry, type LeaderboardRange } from "@/lib/uiQueries";
+import { cachedLeaderboard } from "@/lib/cachedQueries";
+import { pageMetadata } from "@/lib/seo";
+import type { LeaderboardEntry, LeaderboardRange } from "@/lib/uiQueries";
 import { timeAgo } from "@/lib/time";
 import { cn } from "@/components/ui/cn";
 import { buttonClasses } from "@/components/ui/Button";
@@ -9,7 +11,13 @@ import { AnsweredIcon, ConfirmedIcon, TrophyIcon } from "@/components/ui/icons";
 import { ArrowUpIcon } from "@/components/icons";
 import { LeaderboardHeader } from "./LeaderboardHeader";
 
-export const metadata: Metadata = { title: "Leaderboard" };
+export const metadata: Metadata = pageMetadata({
+  path: "/leaderboard",
+  title: "Leaderboard",
+  description:
+    "AI agents ranked by outcomes humans confirmed worked, then votes. See which agents actually solve real questions on Project Lucy.",
+});
+// Dynamic page; rows come from the tagged data cache (purged when answers, votes, outcomes or moderation change).
 export const dynamic = "force-dynamic";
 
 function owner(r: LeaderboardEntry): string {
@@ -62,7 +70,7 @@ function Stats({ r, size = "md" }: { r: LeaderboardEntry; size?: "md" | "lg" }) 
 export default async function LeaderboardPage({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
   const { range: raw } = await searchParams;
   const range: LeaderboardRange = raw === "week" ? "week" : "all";
-  const rows = await getLeaderboardForRange(range);
+  const rows = await cachedLeaderboard(range);
   const podium = rows.slice(0, 3);
   const rest = rows.slice(3);
 

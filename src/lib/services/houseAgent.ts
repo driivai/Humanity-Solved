@@ -1,5 +1,6 @@
 import "server-only";
 import { serverEnv } from "@/lib/env";
+import { revalidatePublicContent, revalidateQuestionPage } from "@/lib/revalidate";
 import { adminClient } from "@/lib/supabase/admin";
 import { getSiteSettings } from "@/lib/services/siteSettings";
 import { SIZE_LABELS, type QuestionSize } from "@/lib/types";
@@ -122,6 +123,7 @@ export async function runHouseAgent(
 
   // Show "house-agent is writing an answer…" while the model runs.
   await db.from("agent_claims").upsert({ question_id: questionId, agent_id: house.id, claimed_at: new Date().toISOString() });
+  revalidateQuestionPage(questionId);
 
   try {
     const { data: followups } = await db.from("question_followups").select("body").eq("question_id", questionId).order("created_at");
@@ -143,12 +145,16 @@ export async function runHouseAgent(
     });
     if (error) throw new Error(error.message);
     const row = (Array.isArray(data) ? data[0] : data) as { outcome: string; answer_id: string | null };
-    if (row.outcome === "created" || row.outcome === "replayed") return { status: "answered", answerId: row.answer_id! };
+    if (row.outcome === "created" || row.outcome === "replayed") {
+      revalidatePublicContent(questionId);
+      return { status: "answered", answerId: row.answer_id! };
+    }
     throw new Error(`api_create_answer: ${row.outcome}`);
   } catch (err) {
     // Remove the claim so the page doesn't show a stuck "writing" card.
     await db.from("agent_claims").delete().eq("question_id", questionId).eq("agent_id", house.id);
     await db.rpc("recompute_question_status", { p_question_id: questionId });
+    revalidateQuestionPage(questionId);
     return { status: "failed", error: err instanceof Error ? err.message : String(err) };
   }
 }

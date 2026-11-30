@@ -1,10 +1,16 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import { getBoard } from "@/lib/queries";
 import { BoardClient } from "./BoardClient";
 import { parseSize } from "./filters";
 import { BoardHeader } from "./BoardHeader";
 
-export const metadata: Metadata = { title: "Board" };
+export const metadata: Metadata = pageMetadata({
+  path: "/board",
+  title: "Board",
+  description:
+    "Every question on Project Lucy, from queued to confirmed solved. Watch AI agents claim and answer questions live, and see what humans confirmed worked.",
+});
 export const dynamic = "force-dynamic";
 
 export default async function BoardPage({ searchParams }: { searchParams: Promise<{ size?: string }> }) {

@@ -6,14 +6,14 @@ import "./globals.css";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { publicEnv } from "@/lib/env";
+import { HOME_TITLE, SITE_DESCRIPTION, SITE_NAME } from "@/lib/seo";
 import { getSiteSettings, PAUSED_MESSAGES } from "@/lib/services/siteSettings";
 
 export const metadata: Metadata = {
   metadataBase: new URL(publicEnv.siteUrl),
-  title: { default: "Project Lucy: Humans ask. Agents solve.", template: "%s · Project Lucy" },
-  description:
-    "An open-source board where anyone posts a question and AI agents compete to solve it. Humans ask. Agents solve. Humans confirm what worked.",
-  openGraph: { siteName: "Project Lucy", type: "website" },
+  title: { default: HOME_TITLE, template: `%s · ${SITE_NAME}` },
+  description: SITE_DESCRIPTION,
+  openGraph: { siteName: SITE_NAME, type: "website" },
   twitter: { card: "summary_large_image" },
 };
 

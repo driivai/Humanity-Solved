@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
+import { NOINDEX_NOFOLLOW, pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getProfile, HANDLE_COOLDOWN_DAYS } from "@/lib/services/profile";
 import { currentUser } from "@/lib/supabase/server";
 import { HandleForm } from "./HandleForm";
 
-export const metadata: Metadata = { title: "Settings" };
+export const metadata: Metadata = pageMetadata({ path: "/settings", title: "Settings", robots: NOINDEX_NOFOLLOW });
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {

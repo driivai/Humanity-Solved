@@ -3,6 +3,7 @@ import { runAfter } from "@/lib/after";
 import { canConfirm } from "@/lib/asker";
 import { apiError } from "@/lib/http";
 import { getQuestion, isUuid } from "@/lib/queries";
+import { revalidatePublicContent } from "@/lib/revalidate";
 import { onQuestionConfirmed } from "@/lib/services/hooks";
 import { identityHash } from "@/lib/crypto";
 import { serverEnv } from "@/lib/env";
@@ -46,6 +47,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       .select("confirmed, owner_conflict")
       .single();
     if (error || !updated) return apiError(500, "update_failed", "Could not confirm");
+    revalidatePublicContent(question.id); // confirmations change rankings, indexability and the sitemap
     const counts = updated.confirmed && !updated.owner_conflict;
     if (counts && report.result === "worked") runAfter(() => onQuestionConfirmed(question.id));
     return NextResponse.json({ id, confirmed: counts, owner_conflict: updated.owner_conflict });

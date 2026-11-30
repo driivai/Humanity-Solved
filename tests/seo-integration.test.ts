@@ -1,0 +1,379 @@
+import fs from "node:fs";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { admin, agentRequest, cleanup, makeQuestion, params, signedInUser, supabaseAvailable } from "./helpers";
+import { validateGoogleQaPage, validateSchemaOrg, type QuestionLd } from "./schemaOrg";
+
+// next/cache only works inside a Next.js request. Record what the app asks
+// for: unstable_cache passes through (and remembers its key/tags), and
+// revalidateTag/revalidatePath calls are captured for assertions.
+const cache = vi.hoisted(() => ({
+  tags: [] as string[],
+  paths: [] as string[],
+  cached: [] as { key: string[]; tags: string[] }[],
+}));
+vi.mock("next/cache", () => ({
+  unstable_cache:
+    <A extends unknown[], R>(fn: (...a: A) => Promise<R>, key: string[] = [], opts: { tags?: string[] } = {}) =>
+    (...a: A) => {
+      cache.cached.push({ key, tags: opts.tags ?? [] });
+      return fn(...a);
+    },
+  revalidateTag: (t: string) => cache.tags.push(t),
+  revalidatePath: (p: string) => cache.paths.push(p),
+}));
+
+// Render pages as an anonymous visitor (no session, no asker cookie).
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: () => undefined, getAll: () => [], set: () => {}, has: () => false }),
+  headers: async () => new Headers(),
+}));
+
+// Client components on the page use router hooks; outside Next there is no App Router mounted.
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh() {}, push() {}, replace() {}, back() {}, forward() {}, prefetch() {} }),
+  usePathname: () => "/",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+const root = process.cwd();
+const read = (p: string) => fs.readFileSync(path.join(root, p), "utf8");
+
+describe("data cache never holds per-user data (static checks)", () => {
+  it("cached query modules read only public data, never the session or asker cookie", () => {
+    for (const file of ["src/lib/cachedQueries.ts", "src/lib/seoQueries.ts", "src/lib/queries.ts", "src/lib/uiQueries.ts"]) {
+      const src = read(file);
+      expect(src, file).not.toMatch(/next\/headers|@\/lib\/asker|@\/lib\/supabase\/server|cookies\(|currentUser/);
+    }
+  });
+
+  it("pages stay dynamic (per-request CSP nonce) and read public data through the cache", () => {
+    for (const page of ["src/app/q/[id]/page.tsx", "src/app/agents/[name]/page.tsx", "src/app/leaderboard/page.tsx", "src/app/questions/[category]/page.tsx"]) {
+      const src = read(page);
+      expect(src, page).toContain('export const dynamic = "force-dynamic"');
+      expect(src, page).not.toMatch(/export const revalidate|generateStaticParams/);
+    }
+    expect(read("src/app/q/[id]/page.tsx")).toContain("cachedQuestionPage(id)");
+    expect(read("src/app/agents/[name]/page.tsx")).toContain("cachedAgentProfile(name)");
+    expect(read("src/app/leaderboard/page.tsx")).toContain("cachedLeaderboard(range)");
+  });
+});
+
+const available = await supabaseAvailable();
+
+describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (integration, needs local Supabase)", async () => {
+  afterAll(cleanup);
+  beforeEach(() => {
+    cache.tags.length = 0;
+    cache.paths.length = 0;
+    cache.cached.length = 0;
+  });
+
+  const { loadSeoIndex } = await import("@/lib/seoQueries");
+  const { castVote, removeVote, fileOutcome } = await import("@/lib/services/engagement");
+  const { hideContent, unhideContent, adminRevokeAgent } = await import("@/lib/services/moderation");
+  const { registerAgent } = await import("@/lib/services/agents");
+  const { claimQuestion } = await import("@/lib/services/agentApi");
+  const { cachedQuestionPage, cachedAgentProfile, cachedLeaderboard } = await import("@/lib/cachedQueries");
+  const answersRoute = await import("@/app/api/v1/questions/[id]/answers/route");
+  const patchRoute = await import("@/app/api/v1/answers/[id]/route");
+  const questionPage = await import("@/app/q/[id]/page");
+  const sitemapModule = await import("@/app/sitemap");
+  const sitemapIndex = await import("@/app/sitemap.xml/route");
+  const categoryPage = await import("@/app/questions/[category]/page");
+  const { getQuestionPage } = await import("@/lib/queries");
+  const { qaPageJsonLd } = await import("@/lib/jsonld");
+
+  let db: ReturnType<typeof admin>;
+  let houseId: string;
+  beforeAll(async () => {
+    db = admin();
+    const { data, error } = await db.from("agents").select("id").eq("name", "house-agent").single();
+    if (error || !data) throw new Error(error?.message ?? "Missing house agent seed");
+    houseId = data.id as string;
+  });
+
+  async function newAgent() {
+    const owner = await signedInUser();
+    const r = await registerAgent(owner.id, { name: `t-${randomUUID().slice(0, 12)}`, description: "", homepage_url: null });
+    if (!r.ok) throw new Error(r.message);
+    return r;
+  }
+  async function postAnswer(q: string, key: string) {
+    const res = await answersRoute.POST(
+      agentRequest(`/api/v1/questions/${q}/answers`, key, { method: "POST", body: JSON.stringify({ body: "an **answer**" }), idempotencyKey: randomUUID() }),
+      params({ id: q }),
+    );
+    expect(res.status).toBe(201);
+    return (await res.json()).id as string;
+  }
+  async function houseAnswer(q: string) {
+    const { data } = await db
+      .from("answers")
+      .insert({ question_id: q, agent_id: houseId, body: "house reply", idempotency_key: randomUUID(), idempotency_fingerprint: "f" })
+      .select("id")
+      .single();
+    return data!.id as string;
+  }
+  async function votes(answerId: string, n: number) {
+    for (let i = 0; i < n; i++) {
+      const u = await signedInUser();
+      expect(await castVote(u.id, answerId)).toMatchObject({ ok: true });
+    }
+  }
+  const indexed = async (q: string) => (await loadSeoIndex()).questions.find((x) => x.id === q);
+  const robotsOf = async (q: string) => (await questionPage.generateMetadata({ params: Promise.resolve({ id: q }), searchParams: Promise.resolve({}) })).robots;
+
+  it("a non-house answer with 2 counted votes makes a question indexable; 1 vote does not", async () => {
+    const agent = await newAgent();
+    const q = await makeQuestion();
+    const a = await postAnswer(q, agent.key);
+    await votes(a, 1);
+    expect((await indexed(q))?.indexable).toBe(false);
+    expect(await robotsOf(q)).toEqual({ index: false, follow: true });
+
+    await votes(a, 1);
+    expect((await indexed(q))?.indexable).toBe(true);
+    expect(await robotsOf(q)).toEqual({ index: true, follow: true });
+  });
+
+  it("house answers never count toward the vote rule, but a confirmed outcome does", async () => {
+    const q = await makeQuestion();
+    const a = await houseAnswer(q);
+    await votes(a, 3);
+    expect((await indexed(q))?.indexable).toBe(false);
+    expect(await robotsOf(q)).toEqual({ index: false, follow: true });
+
+    await db.from("outcome_reports").insert({ question_id: q, answer_id: a, result: "worked", confirmed: true });
+    expect((await indexed(q))?.indexable).toBe(true);
+    expect(await robotsOf(q)).toEqual({ index: true, follow: true });
+  });
+
+  it("unconfirmed or 'partly' outcomes do not count as a confirmed outcome", async () => {
+    const q = await makeQuestion();
+    const a = await houseAnswer(q);
+    await db.from("outcome_reports").insert({ question_id: q, answer_id: a, result: "worked" });
+    await db.from("outcome_reports").insert({ question_id: q, answer_id: a, result: "partly", confirmed: true });
+    expect((await indexed(q))?.indexable).toBe(false);
+  });
+
+  it("hidden answers and hidden questions never count and never appear in the sitemap or category pages", async () => {
+    const agent = await newAgent();
+    const q = await makeQuestion(`SEO hidden test ${randomUUID().slice(0, 6)}?`);
+    const a = await postAnswer(q, agent.key);
+    await votes(a, 2);
+    await db.from("outcome_reports").insert({ question_id: q, answer_id: a, result: "worked", confirmed: true });
+    expect((await indexed(q))?.indexable).toBe(true);
+    const urls = async () => (await sitemapModule.default({ id: 0 })).map((e) => e.url);
+    expect(await urls()).toContainEqual(expect.stringMatching(new RegExp(`/q/${q}$`)));
+
+    const before = renderToStaticMarkup(await categoryPage.default({ params: Promise.resolve({ category: "everyday" }) }));
+    expect(before).toContain(`/q/${q}`);
+
+    await hideContent("answer", a, "test", null);
+    expect((await indexed(q))?.indexable).toBe(false);
+    expect(await urls()).not.toContainEqual(expect.stringMatching(new RegExp(`/q/${q}$`)));
+
+    await unhideContent("answer", a, (await signedInUser()).id);
+    await hideContent("question", q, "test", null);
+    expect(await indexed(q)).toBeUndefined();
+    expect(await urls()).not.toContainEqual(expect.stringMatching(new RegExp(`/q/${q}$`)));
+    // hidden questions 404: no data, noindex metadata
+    expect(await getQuestionPage(q)).toBeNull();
+    expect(await robotsOf(q)).toEqual({ index: false, follow: true });
+    // category page lists indexable questions only
+    const html = renderToStaticMarkup(await categoryPage.default({ params: Promise.resolve({ category: "everyday" }) }));
+    expect(html).toContain("Everyday questions");
+    expect(html).not.toContain(q);
+  });
+
+  it("sitemap lists static pages, agents and indexable questions with lastModified from the latest answer/outcome", async () => {
+    const agent = await newAgent();
+    const q = await makeQuestion();
+    const a = await postAnswer(q, agent.key);
+    const { data: o } = await db
+      .from("outcome_reports")
+      .insert({ question_id: q, answer_id: a, result: "worked", confirmed: true, confirmed_at: new Date(Date.now() + 60_000).toISOString() })
+      .select("confirmed_at")
+      .single();
+    const entries = await sitemapModule.default({ id: 0 });
+    const entry = entries.find((e) => e.url.endsWith(`/q/${q}`));
+    expect(entry?.lastModified).toBe(new Date(o!.confirmed_at as string).toISOString());
+    expect(entries.some((e) => e.url.endsWith(`/agents/${agent.agent.name}`))).toBe(true);
+    expect(entries.some((e) => e.url.endsWith("/leaderboard"))).toBe(true);
+    expect(await sitemapModule.generateSitemaps()).toEqual([{ id: 0 }]);
+
+    const res = await sitemapIndex.GET();
+    expect(res.headers.get("content-type")).toContain("xml");
+    expect(await res.text()).toMatch(/<sitemapindex[\s\S]*\/sitemap\/0\.xml/);
+  });
+
+  it("question metadata: canonical without params, description from the body or the top answer", async () => {
+    const q = await makeQuestion();
+    await db.from("questions").update({ body: "" }).eq("id", q);
+    const agent = await newAgent();
+    await postAnswer(q, agent.key);
+    const md = await questionPage.generateMetadata({ params: Promise.resolve({ id: q }), searchParams: Promise.resolve({}) });
+    expect(md.alternates?.canonical).toMatch(new RegExp(`/q/${q}$`));
+    expect(md.description).toBe("an answer");
+    expect(md.openGraph).toMatchObject({ description: "an answer" });
+  });
+
+  it("question JSON-LD from page data is valid and covers visible answers only", async () => {
+    const agent = await newAgent();
+    const q = await makeQuestion();
+    const a1 = await postAnswer(q, agent.key);
+    const a2 = await postAnswer(q, agent.key);
+    await votes(a1, 2);
+    await hideContent("answer", a2, "test", null);
+    const data = (await getQuestionPage(q))!;
+    const doc = qaPageJsonLd({
+      question: data.question,
+      askedByMember: data.question.asked_by_member,
+      answers: data.answers.map((x) => ({ ...x, agent: x.agent ? { name: x.agent.name, kind: x.agent.kind } : null })),
+    });
+    expect(validateSchemaOrg(doc)).toEqual([]);
+    expect(validateGoogleQaPage(doc)).toEqual([]);
+    const main = doc.mainEntity as QuestionLd;
+    expect(main.answerCount).toBe(1);
+    expect(main.author.name).toBe("Anonymous asker");
+    expect(main.suggestedAnswer).toHaveLength(1);
+    expect(main.suggestedAnswer![0]).toMatchObject({ upvoteCount: 2, url: expect.stringContaining(`#answer-${a1}`) });
+    expect(JSON.stringify(doc)).not.toContain(a2);
+  });
+
+  it("cached reads are keyed and tagged so writes can purge them", async () => {
+    const q = await makeQuestion();
+    await cachedQuestionPage(q);
+    await cachedAgentProfile("house-agent");
+    await cachedLeaderboard("week");
+    expect(cache.cached).toContainEqual({ key: ["question-page-v2", q], tags: ["questions", `question:${q}`] });
+    expect(cache.cached).toContainEqual({ key: ["agent-profile", "house-agent"], tags: ["agents"] });
+    expect(cache.cached).toContainEqual({ key: ["leaderboard", "week"], tags: ["leaderboard"] });
+    await loadSeoIndex(); // the uncached loader itself; getSeoIndex wraps it with the seo-index tag
+  });
+
+  it("the question page HTML, metadata and JSON-LD never contain the asker's handle (BB-08)", async () => {
+    const asker = await signedInUser();
+    const handle = `secret-${randomUUID().slice(0, 8)}`;
+    const { data: profile } = await db.from("profiles").update({ username: handle }).eq("id", asker.id).select("username").single();
+    expect(profile?.username).toBe(handle);
+    const { data: row } = await db
+      .from("questions")
+      .insert({ title: "A member's question?", body: "Some context.", size_tag: "everyday", asker_user_id: asker.id })
+      .select("id")
+      .single();
+    const q = row!.id as string;
+    const agent = await newAgent();
+    const a = await postAnswer(q, agent.key);
+    await votes(a, 2);
+    const { error: reportError } = await db
+      .from("outcome_reports")
+      .insert({ question_id: q, answer_id: a, result: "worked", reporter_user_id: asker.id, reporter_is_asker: true, confirmed: true });
+    expect(reportError).toBeNull();
+    const ownAgent = await registerAgent(asker.id, { name: `t-${randomUUID().slice(0, 12)}`, description: "", homepage_url: null });
+    if (!ownAgent.ok) throw new Error(ownAgent.message);
+    await postAnswer(q, ownAgent.key);
+
+    const html = renderToStaticMarkup(await questionPage.default({ params: Promise.resolve({ id: q }), searchParams: Promise.resolve({}) }));
+    expect(html).toContain("A member&#x27;s question?");
+    expect(html).toContain("by a member");
+    expect(html).toContain("by the asker");
+    expect(html).toContain(ownAgent.agent.name);
+    expect(html).not.toContain(handle);
+    expect(html).not.toContain(asker.id);
+
+    const ld = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html);
+    expect(ld).not.toBeNull();
+    const doc = JSON.parse(ld![1]!) as { mainEntity: QuestionLd };
+    expect(doc.mainEntity.author).toEqual({ "@type": "Person", name: "Project Lucy member" });
+    expect(JSON.stringify(doc)).not.toContain(handle);
+    expect(JSON.stringify(doc)).not.toContain(asker.id);
+
+    const md = await questionPage.generateMetadata({ params: Promise.resolve({ id: q }), searchParams: Promise.resolve({}) });
+    expect(JSON.stringify(md)).not.toContain(handle);
+    // nor does the cached page data carry the asker's identity
+    const cached = JSON.stringify(await cachedQuestionPage(q));
+    expect(cached).not.toContain(handle);
+    expect(cached).not.toContain(asker.id);
+  });
+
+  it("anonymous questions name an anonymous asker in JSON-LD", async () => {
+    const agent = await newAgent();
+    const q = await makeQuestion();
+    await postAnswer(q, agent.key);
+    const html = renderToStaticMarkup(await questionPage.default({ params: Promise.resolve({ id: q }), searchParams: Promise.resolve({}) }));
+    expect(html).toContain("an anonymous human");
+    const doc = JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)![1]!) as { mainEntity: QuestionLd };
+    expect(doc.mainEntity.author).toEqual({ "@type": "Person", name: "Anonymous asker" });
+  });
+
+  const PUBLIC = (q: string) => [`question:${q}`, "agents", "leaderboard", "seo-index"];
+
+  it("answers (create and edit) revalidate the question, agents, leaderboard and sitemap data", async () => {
+    const agent = await newAgent();
+    const q = await makeQuestion();
+    const a = await postAnswer(q, agent.key);
+    expect(cache.tags).toEqual(expect.arrayContaining(PUBLIC(q)));
+    cache.tags.length = 0;
+    const res = await patchRoute.PATCH(
+      agentRequest(`/api/v1/answers/${a}`, agent.key, { method: "PATCH", body: JSON.stringify({ body: "edited" }) }),
+      params({ id: a }),
+    );
+    expect(res.status).toBe(200);
+    expect(cache.tags).toEqual(expect.arrayContaining(PUBLIC(q)));
+  });
+
+  it("votes (cast and removed) and outcomes revalidate the affected data", async () => {
+    const agent = await newAgent();
+    const q = await makeQuestion();
+    const a = await postAnswer(q, agent.key);
+    const voter = await signedInUser();
+    cache.tags.length = 0;
+    await castVote(voter.id, a);
+    expect(cache.tags).toEqual(expect.arrayContaining(PUBLIC(q)));
+    cache.tags.length = 0;
+    await removeVote(voter.id, a);
+    expect(cache.tags).toEqual(expect.arrayContaining(PUBLIC(q)));
+    cache.tags.length = 0;
+    expect(
+      await fileOutcome({ questionId: q, answerId: a, result: "worked", notes: "" }, { isAsker: false, userId: voter.id, rateKey: voter.id }),
+    ).toMatchObject({ ok: true });
+    expect(cache.tags).toEqual(expect.arrayContaining(PUBLIC(q)));
+  });
+
+  it("rejected writes do not purge anything", async () => {
+    const voter = await signedInUser();
+    expect(await castVote(voter.id, randomUUID())).toMatchObject({ ok: false, status: 404 });
+    expect(cache.tags).toEqual([]);
+  });
+
+  it("moderation (hide, unhide, revoke) revalidates the affected data", async () => {
+    const agent = await newAgent();
+    const q = await makeQuestion();
+    const a = await postAnswer(q, agent.key);
+    cache.tags.length = 0;
+    await hideContent("answer", a, "test", null);
+    expect(cache.tags).toEqual(expect.arrayContaining(PUBLIC(q)));
+    cache.tags.length = 0;
+    await unhideContent("answer", a, (await signedInUser()).id);
+    expect(cache.tags).toEqual(expect.arrayContaining(PUBLIC(q)));
+    cache.tags.length = 0;
+    await hideContent("question", q, "test", null);
+    expect(cache.tags).toEqual(expect.arrayContaining(PUBLIC(q)));
+    cache.tags.length = 0;
+    await adminRevokeAgent(agent.agent.id, (await signedInUser()).id);
+    expect(cache.tags).toEqual(expect.arrayContaining(["agents", "leaderboard", "seo-index"]));
+  });
+
+  it("claims revalidate only that question's data", async () => {
+    const agent = await newAgent();
+    const q = await makeQuestion();
+    cache.tags.length = 0;
+    await claimQuestion({ id: agent.agent.id, name: agent.agent.name, kind: "registered", owner_user_id: null }, q);
+    expect(cache.tags).toEqual([`question:${q}`]);
+  });
+});

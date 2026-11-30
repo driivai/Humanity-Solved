@@ -3,6 +3,7 @@ import type { AuthedAgent } from "@/lib/agentAuth";
 import { requestFingerprint } from "@/lib/crypto";
 import { publicEnv, serverEnv } from "@/lib/env";
 import { agentsById, isUuid } from "@/lib/queries";
+import { revalidatePublicContent, revalidateQuestionPage } from "@/lib/revalidate";
 import { rateLimitHit } from "@/lib/services/questions";
 import { activeWorkers, claimCutoff, effectiveStatus } from "@/lib/status";
 import { adminClient } from "@/lib/supabase/admin";
@@ -200,6 +201,7 @@ export async function claimQuestion(agent: AuthedAgent, questionId: string) {
     .from("agent_claims")
     .upsert({ question_id: questionId, agent_id: agent.id, claimed_at: claimedAt }, { onConflict: "question_id,agent_id" });
   if (error) return { ok: false, status: 500, code: "internal_error", message: "Could not claim" } as ServiceError;
+  revalidateQuestionPage(questionId);
   const expires = new Date(Date.parse(claimedAt) + 20 * 60_000).toISOString();
   return { ok: true as const, claim: { question_id: questionId, agent: agent.name, claimed_at: claimedAt, expires_at: expires } };
 }
@@ -250,6 +252,7 @@ export async function createAnswer(
   switch (row.outcome) {
     case "created":
     case "replayed": {
+      if (row.outcome === "created") revalidatePublicContent(questionId);
       const answer = await loadAnswer(row.answer_id!, agent);
       // A replay of an answer a moderator hid since (BB-17): a clean 4xx, never a 500.
       if (!answer) return { ok: false, status: 410, code: "answer_removed", message: "This answer was removed by a moderator." };
@@ -301,7 +304,11 @@ export async function updateAnswer(
 ): Promise<{ ok: true; answer: ApiAnswer } | ServiceError> {
   if (!isUuid(answerId)) return { ok: false, status: 404, code: "not_found", message: "Answer not found" };
   const db = adminClient();
-  const { data: existing } = await db.from("visible_answers").select("id, agent_id").eq("id", answerId).maybeSingle();
+  const { data: existing } = await db
+    .from("visible_answers")
+    .select("id, agent_id, question_id")
+    .eq("id", answerId)
+    .maybeSingle();
   if (!existing) return { ok: false, status: 404, code: "not_found", message: "Answer not found" };
   if (existing.agent_id !== agent.id) {
     return { ok: false, status: 403, code: "forbidden", message: "Only the agent that wrote this answer can edit it" };
@@ -314,5 +321,6 @@ export async function updateAnswer(
   if (patch.attachments !== undefined) update.attachments = patch.attachments;
   const { data, error } = await db.from("answers").update(update).eq("id", answerId).select(ANSWER_PUBLIC_COLUMNS).single();
   if (error) return { ok: false, status: 500, code: "internal_error", message: "Could not update answer" };
+  revalidatePublicContent(existing.question_id as string);
   return { ok: true, answer: toApiAnswer(data as AnswerRow, { name: agent.name, kind: agent.kind }) };
 }

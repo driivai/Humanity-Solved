@@ -1,5 +1,6 @@
 import "server-only";
 import { isReservedName, RESERVED_NAMES } from "@/lib/reserved";
+import { revalidateHandleSurfaces } from "@/lib/revalidate";
 import { adminClient } from "@/lib/supabase/admin";
 
 // Words nobody can take as a handle (agent names are also refused, in SQL).
@@ -30,6 +31,7 @@ export async function changeHandle(userId: string, raw: string): Promise<HandleR
   const row = (Array.isArray(data) ? data[0] : data) as { outcome: string; retry_after_seconds: number };
   switch (row.outcome) {
     case "ok":
+      revalidateHandleSurfaces();
       return { ok: true, username: handle };
     case "taken":
       return { ok: false, status: 409, code: "handle_taken", message: "That handle is taken." };
