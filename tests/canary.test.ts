@@ -1,7 +1,13 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CANARY_QUESTION_ID } from "@/lib/canaryIds";
 import { generateAgentKey, hashAgentKey } from "@/lib/crypto";
 import { agentRequest, admin, anon, cleanup, makeQuestion, newAgent, params, signedInUser, supabaseAvailable } from "./helpers";
+
+vi.mock("next/cache", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/cache")>()),
+  // Page metadata is called directly, outside the Next.js request cache.
+  unstable_cache: (load: () => unknown) => load,
+}));
 
 const available = await supabaseAvailable();
 

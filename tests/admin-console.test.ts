@@ -338,6 +338,7 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
       { action: "dismiss_reports", targets: [{ target_type: "question", target_id: q }] },
       { action: "set_sensitive_topics", question_id: q, topics: ["medical"] },
       { action: "revoke_agent", agent_id: agent.agent.id, reason: "rogue" },
+      { action: "revoke_user_agents", user_id: owner.id, reason: "rogue" },
       { action: "restore_agent", agent_id: agent.agent.id },
       { action: "suspend", user_id: owner.id, reason: "abuse" },
       { action: "unsuspend", user_id: owner.id },
@@ -345,6 +346,7 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
       { action: "set_admin", user_id: user.id, grant: true, confirm_handle: "x", reason: "make me admin" },
       { action: "reveal_email", user_id: owner.id, reason: "curious" },
       { action: "set_setting", key: "read_only_mode", value: true, reason: "lol" },
+      { action: "set_blocked_email_domain", domain: "non-admin.example", blocked: true, reason: "fixture" },
     ].map((a) => adminActionSchema.parse(a));
     expect(actions.length).toBe(adminActionSchema.options.length); // covers every action
     for (const a of actions) {

@@ -44,7 +44,7 @@ jobs:
           export SMOKE_PUBLIC_QUESTION_ID=00000000-0000-4000-8000-000000000001
           export SMOKE_AGENT_KEY="$(node -e 'process.stdout.write("lucy_" + require("node:crypto").randomBytes(20).toString("hex"))')"
           node --env-file=.env.local scripts/configure-smoke-agent.mjs
-          npm start > /tmp/project-lucy-smoke.log 2>&1 &
+          ./node_modules/.bin/next start > /tmp/project-lucy-smoke.log 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           for _ in {1..30}; do
