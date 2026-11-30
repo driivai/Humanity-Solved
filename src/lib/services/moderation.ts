@@ -1,4 +1,5 @@
 import "server-only";
+import { CANARY_QUESTION_ID } from "@/lib/canaryIds";
 import { serverEnv } from "@/lib/env";
 import { revalidatePublicContent } from "@/lib/revalidate";
 import { rateLimitHit } from "@/lib/services/questions";
@@ -90,6 +91,7 @@ export async function adminRevokeAgent(agentId: string, by: string) {
     .update({ revoked_at: new Date().toISOString(), revoked_by_admin: true, revoked_by: by })
     .eq("id", agentId)
     .eq("kind", "registered")
+    .eq("is_canary", false)
     .select("id, name");
   const agent = (data ?? [])[0] ?? null;
   if (agent) revalidatePublicContent(null);
@@ -105,15 +107,16 @@ export async function unsuspendUser(userId: string) {
 }
 
 /**
- * Auto-hide (BB-05): enough distinct reporters AND at least `autoHideMinSignedIn` of them signed in,
- * or a much larger number of distinct anonymous networks. Anonymous reporters are counted per
+ * Auto-hide when enough distinct accounts report the item, or when the BB-05
+ * mixed-account or distinct-network thresholds are met. Anonymous reporters are counted per
  * /24 (IPv4) or /64 (IPv6) network, so one person cycling addresses counts once.
  */
 export function shouldAutoHide(
   distinctReporters: number,
   signedInReporters: number,
-  cfg: { autoHideThreshold: number; autoHideMinSignedIn: number; autoHideAnonThreshold: number },
+  cfg: { autoHideAccounts: number; autoHideThreshold: number; autoHideMinSignedIn: number; autoHideAnonThreshold: number },
 ): boolean {
+  if (signedInReporters >= cfg.autoHideAccounts) return true;
   if (distinctReporters >= cfg.autoHideThreshold && signedInReporters >= cfg.autoHideMinSignedIn) return true;
   return distinctReporters >= cfg.autoHideAnonThreshold;
 }
@@ -191,6 +194,7 @@ export interface QueueItem {
   preview: string;
   title: string;
   hidden: boolean;
+  hidden_auto: boolean;
   hidden_reason: string | null;
   agent: { id: string; name: string; revoked: boolean } | null;
   asker_user_id: string | null;
@@ -202,7 +206,7 @@ export interface QueueItem {
 export interface QueueFilters {
   status?: "open" | "resolved";
   type?: TargetType;
-  reason?: ReportReason;
+  reason?: ReportReason | "duplicate";
 }
 
 /** Reports grouped by target (open by default), most-reported first. */
@@ -231,6 +235,7 @@ export async function moderationQueue(limit = 100, f: QueueFilters = {}): Promis
         preview: "",
         title: "",
         hidden: false,
+        hidden_auto: false,
         hidden_reason: null,
         agent: null,
         asker_user_id: null,
@@ -254,28 +259,30 @@ async function attachPreviews(items: QueueItem[]) {
   const aids = items.filter((i) => i.target_type === "answer").map((i) => i.target_id);
   const [{ data: qs }, { data: as }] = await Promise.all([
     qids.length
-      ? db.from("questions").select("id, title, body, hidden_at, hidden_reason, asker_user_id").in("id", qids)
+      ? db.from("questions").select("id, title, body, hidden_at, hidden_reason, hidden_auto, asker_user_id").in("id", qids)
       : Promise.resolve({ data: [] as never[] }),
     aids.length
-      ? db.from("answers").select("id, body, hidden_at, hidden_reason, agents!inner(id, name, revoked_at)").in("id", aids)
+      ? db.from("answers").select("id, body, hidden_at, hidden_reason, hidden_auto, agents!inner(id, name, revoked_at)").in("id", aids)
       : Promise.resolve({ data: [] as never[] }),
   ]);
   const qmap = new Map((qs ?? []).map((q) => [q.id as string, q]));
   const amap = new Map((as ?? []).map((a) => [a.id as string, a]));
   for (const it of items) {
-    const q = qmap.get(it.question_id) as { title: string; body: string; hidden_at: string | null; hidden_reason: string | null; asker_user_id: string | null } | undefined;
+    const q = qmap.get(it.question_id);
     it.title = q?.title ?? "(deleted)";
     it.asker_user_id = q?.asker_user_id ?? null;
     if (it.target_type === "question") {
       it.preview = q?.body?.slice(0, 400) ?? "";
       it.hidden = !!q?.hidden_at;
+      it.hidden_auto = !!q?.hidden_auto;
       it.hidden_reason = q?.hidden_reason ?? null;
     } else {
       const a = amap.get(it.target_id) as
-        | { body: string; hidden_at: string | null; hidden_reason: string | null; agents: { id: string; name: string; revoked_at: string | null } }
+        | { body: string; hidden_at: string | null; hidden_reason: string | null; hidden_auto: boolean; agents: { id: string; name: string; revoked_at: string | null } }
         | undefined;
       it.preview = a?.body?.slice(0, 400) ?? "";
       it.hidden = !!a?.hidden_at;
+      it.hidden_auto = !!a?.hidden_auto;
       it.hidden_reason = a?.hidden_reason ?? null;
       it.agent = a ? { id: a.agents.id, name: a.agents.name, revoked: !!a.agents.revoked_at } : null;
     }
@@ -285,10 +292,11 @@ async function attachPreviews(items: QueueItem[]) {
 export async function hiddenContent(limit = 50) {
   const db = adminClient();
   const [{ data: qs }, { data: as }] = await Promise.all([
-    db.from("questions").select("id, title, hidden_at, hidden_reason, hidden_auto").not("hidden_at", "is", null).order("hidden_at", { ascending: false }).limit(limit),
+    db.from("questions").select("id, title, hidden_at, hidden_reason, hidden_auto").eq("is_canary", false).not("hidden_at", "is", null).order("hidden_at", { ascending: false }).limit(limit),
     db
       .from("answers")
       .select("id, question_id, body, hidden_at, hidden_reason, hidden_auto, agents!inner(name)")
+      .neq("question_id", CANARY_QUESTION_ID)
       .not("hidden_at", "is", null)
       .order("hidden_at", { ascending: false })
       .limit(limit),

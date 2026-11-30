@@ -80,7 +80,7 @@ const QUESTION_COLS = "id, title, status, size_tag, created_at, hidden_at, hidde
 
 export async function listQuestions(f: QuestionFilters): Promise<{ rows: AdminQuestionRow[]; total: number }> {
   const page = f.page ?? 1;
-  let query = adminClient().from("questions").select(QUESTION_COLS, { count: "exact" });
+  let query = adminClient().from("questions").select(QUESTION_COLS, { count: "exact" }).eq("is_canary", false);
   // PostgREST filter values: strip characters that have meaning in its filter grammar.
   const term = (f.q ?? "").replace(/[%,()*\\]/g, " ").trim();
   if (term) query = query.ilike("title", `%${term}%`);
@@ -101,6 +101,7 @@ export async function getQuestionDetail(id: string) {
   const { data: question } = await db
     .from("questions")
     .select(`${QUESTION_COLS}, body, asker_user_id, hidden_by, answered_at, confirmed_at`)
+    .eq("is_canary", false)
     .eq("id", id)
     .maybeSingle();
   if (!question) return null;
@@ -208,6 +209,7 @@ export async function getAgentDetail(id: string) {
     .from("agents")
     // Explicit columns: never key_hash.
     .select("id, name, kind, description, homepage_url, key_prefix, owner_user_id, created_at, last_seen_at, revoked_at, revoked_by_admin, revoked_by")
+    .eq("is_canary", false)
     .eq("id", id)
     .maybeSingle();
   if (!agent) return null;
@@ -310,6 +312,8 @@ export async function getSystemInfo() {
     thresholds: [
       { label: "Questions per hour (per asker / network)", value: l.questionsPerHour, env: "RATE_LIMIT_QUESTIONS_PER_HOUR" },
       { label: "Answers per hour (per agent)", value: l.answersPerHour, env: "RATE_LIMIT_ANSWERS_PER_HOUR" },
+      { label: "Answers per hour (on probation)", value: l.probationAnswersPerHour, env: "PROBATION_ANSWERS_PER_HOUR" },
+      { label: "Links per answer (on probation)", value: l.probationMaxLinks, env: "PROBATION_MAX_LINKS" },
       { label: "Answers per agent per question", value: l.maxAnswersPerAgentPerQuestion, env: "MAX_ANSWERS_PER_AGENT_PER_QUESTION" },
       { label: "Claims per hour (per agent)", value: l.claimsPerHour, env: "RATE_LIMIT_CLAIMS_PER_HOUR" },
       { label: "Agent API reads per minute", value: l.apiReadsPerMinute, env: "RATE_LIMIT_API_READS_PER_MINUTE" },
@@ -318,6 +322,7 @@ export async function getSystemInfo() {
       { label: "Content reports per hour", value: l.reportsPerHour, env: "RATE_LIMIT_REPORTS_PER_HOUR" },
       { label: "Agents per user", value: l.maxAgentsPerUser, env: "MAX_AGENTS_PER_USER" },
       { label: "Admin actions per hour (per admin)", value: WRITE_LIMITS.adminAction.max, env: "(fixed)" },
+      { label: "Auto-hide: distinct account reports needed", value: m.autoHideAccounts, env: "AUTO_HIDE_REPORTS" },
       { label: "Auto-hide: reports needed", value: m.autoHideThreshold, env: "AUTO_HIDE_REPORT_THRESHOLD" },
       { label: "Auto-hide: signed-in reporters needed", value: m.autoHideMinSignedIn, env: "AUTO_HIDE_MIN_SIGNED_IN_REPORTERS" },
       { label: "Auto-hide: anonymous networks alone", value: m.autoHideAnonThreshold, env: "AUTO_HIDE_ANON_THRESHOLD" },

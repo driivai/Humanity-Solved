@@ -105,7 +105,7 @@ export async function newAgent(ownerId: string) {
   return r;
 }
 
-export async function postAnswer(questionId: string, key: string, body = "a proof-of-concept answer", idempotencyKey: string = randomUUID()) {
+export async function postAnswer(questionId: string, key: string, body = `A test answer for ${questionId}.`, idempotencyKey: string = randomUUID()) {
   const route = await import("@/app/api/v1/questions/[id]/answers/route");
   const res = await route.POST(
     agentRequest(`/api/v1/questions/${questionId}/answers`, key, { method: "POST", body: JSON.stringify({ body }), idempotencyKey }),

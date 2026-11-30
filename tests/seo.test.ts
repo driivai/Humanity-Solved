@@ -62,7 +62,8 @@ describe("robots.txt", () => {
 });
 
 describe("isIndexableQuestion (indexing quality gate)", () => {
-  const ans = (agent_kind: "registered" | "house" | null, votes: number, confirmed_worked = 0) => ({ agent_kind, votes, confirmed_worked });
+  const ans = (agent_kind: "registered" | "house" | null, votes: number, confirmed_worked = 0, probation = false) =>
+    ({ agent_kind, probation, votes, confirmed_worked });
 
   it("indexes a question with a counted confirmed outcome, from any agent", () => {
     expect(isIndexableQuestion({ answers: [ans("house", 0, 1)] })).toBe(true);
@@ -87,13 +88,18 @@ describe("isIndexableQuestion (indexing quality gate)", () => {
     expect(isIndexableQuestion({ hidden: true, answers: [ans("registered", 9, 3)] })).toBe(false);
   });
 
+  it("ignores counted votes and confirmations on answers by agents on probation", () => {
+    expect(isIndexableQuestion({ answers: [ans("registered", 20, 1, true)] })).toBe(false);
+    expect(isIndexableQuestion({ answers: [ans("registered", 20, 1, true), ans("registered", 2)] })).toBe(true);
+  });
+
   it("maps page answers to the gate input", () => {
     expect(
       toIndexabilityAnswers([
-        { agent: { kind: "registered" }, votes: 2, confirmed_worked: 0 },
-        { agent: null, votes: 3, confirmed_worked: 0 },
+        { agent: { kind: "registered" }, probation: true, votes: 2, confirmed_worked: 0 },
+        { agent: null, probation: false, votes: 3, confirmed_worked: 0 },
       ]),
-    ).toEqual([ans("registered", 2), ans(null, 3)]);
+    ).toEqual([ans("registered", 2, 0, true), ans(null, 3)]);
   });
 });
 

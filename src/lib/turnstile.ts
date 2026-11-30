@@ -20,7 +20,7 @@ let warned = false;
 export async function verifyTurnstile(
   token: string | undefined | null,
   remoteIp: string | null,
-  opts: { secret?: string; fetchImpl?: typeof fetch; vercelEnv?: string } = {},
+  opts: { secret?: string; fetchImpl?: typeof fetch; vercelEnv?: string; expectedAction?: string } = {},
 ): Promise<TurnstileResult> {
   const secret = opts.secret ?? process.env.TURNSTILE_SECRET_KEY ?? "";
   if (!secret && isProductionDeploy(opts.vercelEnv ?? process.env.VERCEL_ENV)) {
@@ -44,8 +44,11 @@ export async function verifyTurnstile(
       body: form.toString(),
       signal: AbortSignal.timeout(8000),
     });
-    const data = (await res.json()) as { success?: boolean; "error-codes"?: string[] };
-    if (data.success) return { ok: true, skipped: false };
+    const data = (await res.json()) as { success?: boolean; action?: string; "error-codes"?: string[] };
+    if (data.success) {
+      if (opts.expectedAction && data.action !== opts.expectedAction) return { ok: false, reason: "action-mismatch" };
+      return { ok: true, skipped: false };
+    }
     return { ok: false, reason: (data["error-codes"] ?? ["failed"]).join(",") };
   } catch {
     // Fail closed: if we can't verify, don't let the request through.

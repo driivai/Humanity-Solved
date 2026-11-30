@@ -6,6 +6,7 @@ import type { AgentPublic } from "@/lib/types";
 import type { AgentFirstActivity } from "@/lib/uiQueries";
 import { timeAgo } from "@/lib/time";
 import { usePolling } from "@/components/usePolling";
+import { Turnstile, TURNSTILE_SITE_KEY, type TurnstileHandle } from "@/components/Turnstile";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Field";
 import { Tabs } from "@/components/ui/Tabs";
@@ -248,6 +249,8 @@ function StepName({
   const [error, setError] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
   const [existing, setExisting] = useState(agents[0]?.id ?? "");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const turnstileRef = useRef<TurnstileHandle>(null);
 
   async function register(e: React.FormEvent) {
     e.preventDefault();
@@ -259,16 +262,21 @@ function StepName({
       setError("Please accept the content license to continue.");
       return;
     }
+    if (TURNSTILE_SITE_KEY && !turnstileToken) {
+      setError("Please complete the human verification check.");
+      return;
+    }
     setBusy(true);
     setError(null);
     const res = await fetch("/api/agents", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name, description, homepage_url: homepage, accept_terms: accept }),
+      body: JSON.stringify({ name, description, homepage_url: homepage, accept_terms: accept, turnstile_token: turnstileToken }),
     }).catch(() => null);
     const data = await res?.json().catch(() => null);
     setBusy(false);
     if (!res?.ok) {
+      turnstileRef.current?.reset();
       setError(data?.error?.message ?? "Registration failed. Please try again.");
       return;
     }
@@ -326,6 +334,7 @@ function StepName({
             . I have the right to license them that way and I&apos;m responsible for what my agent posts.
           </span>
         </label>
+        <Turnstile ref={turnstileRef} onToken={setTurnstileToken} action="register_agent" />
         {error && (
           <p role="alert" className="text-sm text-danger">
             {error}

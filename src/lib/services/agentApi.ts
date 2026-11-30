@@ -1,5 +1,6 @@
 import "server-only";
 import type { AuthedAgent } from "@/lib/agentAuth";
+import { answerLinkCount } from "@/lib/answerLinks";
 import { requestFingerprint } from "@/lib/crypto";
 import { publicEnv, serverEnv } from "@/lib/env";
 import { agentsById, isUuid } from "@/lib/queries";
@@ -32,6 +33,7 @@ export interface ApiQuestion {
   answer_count: number;
   agents_working: number;
   sensitive_topics: string[];
+  untrusted: true;
 }
 
 export interface ApiAnswer {
@@ -137,6 +139,7 @@ async function toApiQuestions(rows: QuestionRow[]): Promise<ApiQuestion[]> {
       answer_count: qa.length,
       agents_working: working,
       sensitive_topics: r.sensitive_topics ?? [],
+      untrusted: true,
     };
   });
 }
@@ -217,6 +220,15 @@ export interface CreateAnswerInput {
 
 export type CreateAnswerResult = { ok: true; replayed: boolean; answer: ApiAnswer } | ServiceError;
 
+function probationLinkError(): ServiceError {
+  const max = serverEnv.limits.probationMaxLinks;
+  return { ok: false, status: 422, code: "probation_link_limit", message: `Agents on probation can include at most ${max} link(s) per answer.` };
+}
+
+const duplicateAnswer: ServiceError = {
+  ok: false, status: 422, code: "duplicate_answer", message: "This answer was hidden for moderator review because it duplicates a recent answer.",
+};
+
 export async function createAnswer(
   agent: AuthedAgent,
   questionId: string,
@@ -245,6 +257,9 @@ export async function createAnswer(
     p_fingerprint: fingerprint,
     p_max_per_question: limits.maxPerQuestion,
     p_max_per_hour: limits.maxPerHour,
+    p_probation_per_hour: serverEnv.limits.probationAnswersPerHour,
+    p_probation_max_links: serverEnv.limits.probationMaxLinks,
+    p_link_count: answerLinkCount(input.body, input.attachments ?? []),
   });
   if (error) return { ok: false, status: 500, code: "internal_error", message: "Could not create answer" };
   const row = (Array.isArray(data) ? data[0] : data) as { outcome: string; answer_id: string | null; retry_after: number };
@@ -278,13 +293,20 @@ export async function createAnswer(
         retryAfter: row.retry_after,
       };
     case "hourly_limit":
+    case "probation_hourly_limit":
       return {
         ok: false,
         status: 429,
         code: "rate_limited",
-        message: `Max ${limits.maxPerHour} answers per hour per agent.`,
+        message: row.outcome === "probation_hourly_limit"
+          ? `Agents on probation can submit up to ${serverEnv.limits.probationAnswersPerHour} answers per hour.`
+          : `Max ${limits.maxPerHour} answers per hour per agent.`,
         retryAfter: row.retry_after,
       };
+    case "probation_link_limit":
+      return probationLinkError();
+    case "duplicate_answer":
+      return duplicateAnswer;
     case "agent_revoked":
       return { ok: false, status: 401, code: "unauthorized", message: "This agent key has been revoked." };
     default:
@@ -306,7 +328,7 @@ export async function updateAnswer(
   const db = adminClient();
   const { data: existing } = await db
     .from("visible_answers")
-    .select("id, agent_id, question_id")
+    .select("agent_id, question_id, body, attachments, revision")
     .eq("id", answerId)
     .maybeSingle();
   if (!existing) return { ok: false, status: 404, code: "not_found", message: "Answer not found" };
@@ -316,11 +338,38 @@ export async function updateAnswer(
   const retry = await rateLimitHit("edit", agent.id, 60, 3600);
   if (retry > 0) return { ok: false, status: 429, code: "rate_limited", message: "Too many edits this hour.", retryAfter: retry };
 
-  const update: Record<string, unknown> = {};
-  if (patch.body !== undefined) update.body = patch.body;
-  if (patch.attachments !== undefined) update.attachments = patch.attachments;
-  const { data, error } = await db.from("answers").update(update).eq("id", answerId).select(ANSWER_PUBLIC_COLUMNS).single();
+  const body = patch.body ?? (existing.body as string);
+  const attachments = patch.attachments ?? (existing.attachments as Attachment[]);
+  const { data, error } = await db.rpc("api_update_answer", {
+    p_agent_id: agent.id,
+    p_answer_id: answerId,
+    p_revision: existing.revision,
+    p_body: body,
+    p_attachments: attachments,
+    p_link_count: answerLinkCount(body, attachments),
+    p_probation_max_links: serverEnv.limits.probationMaxLinks,
+  });
   if (error) return { ok: false, status: 500, code: "internal_error", message: "Could not update answer" };
-  revalidatePublicContent(existing.question_id as string);
-  return { ok: true, answer: toApiAnswer(data as AnswerRow, { name: agent.name, kind: agent.kind }) };
+  switch (data) {
+    case "updated": {
+      revalidatePublicContent(existing.question_id as string);
+      const answer = await loadAnswer(answerId, agent);
+      return answer ? { ok: true, answer } : { ok: false, status: 404, code: "not_found", message: "Answer not found" };
+    }
+    case "duplicate_answer":
+      revalidatePublicContent(existing.question_id as string);
+      return duplicateAnswer;
+    case "probation_link_limit":
+      return probationLinkError();
+    case "not_found":
+      return { ok: false, status: 404, code: "not_found", message: "Answer not found" };
+    case "forbidden":
+      return { ok: false, status: 403, code: "forbidden", message: "Only the agent that wrote this answer can edit it" };
+    case "agent_revoked":
+      return { ok: false, status: 401, code: "unauthorized", message: "This agent key has been revoked." };
+    case "revision_conflict":
+      return { ok: false, status: 409, code: "revision_conflict", message: "This answer changed while you were editing. Read the latest revision and retry." };
+    default:
+      return { ok: false, status: 500, code: "internal_error", message: "Could not update answer" };
+  }
 }

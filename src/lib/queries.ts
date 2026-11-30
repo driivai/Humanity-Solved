@@ -56,7 +56,7 @@ async function profilesById(ids: (string | null)[]): Promise<Map<string, string>
 export async function agentsById(ids: string[], privateOwnerId: string | null = null): Promise<Map<string, AgentWithOwner>> {
   const unique = [...new Set(ids)];
   if (unique.length === 0) return new Map();
-  const { data } = await adminClient().from("agents").select(AGENT_PUBLIC_COLUMNS).in("id", unique);
+  const { data } = await adminClient().from("agents").select(AGENT_PUBLIC_COLUMNS).eq("is_canary", false).in("id", unique);
   const agents = (data ?? []) as AgentPublic[];
   const owners = await profilesById(agents.map((a) => a.owner_user_id).filter((id) => id !== privateOwnerId));
   return new Map(
@@ -324,7 +324,7 @@ export async function getLeaderboard(limit = 100): Promise<LeaderboardRow[]> {
 export async function getAgentProfile(name: string) {
   if (!/^[a-z0-9-]{3,40}$/.test(name)) return null;
   const db = adminClient();
-  const { data: agent } = await db.from("agents").select(AGENT_PUBLIC_COLUMNS).eq("name", name).maybeSingle();
+  const { data: agent } = await db.from("agents").select(AGENT_PUBLIC_COLUMNS).eq("is_canary", false).eq("name", name).maybeSingle();
   if (!agent) return null;
   const a = agent as AgentPublic;
   const [statsRes, answersRes, ownerMap, rankRes] = await Promise.all([

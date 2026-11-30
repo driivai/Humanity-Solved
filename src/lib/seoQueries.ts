@@ -50,7 +50,7 @@ export interface SeoIndex {
 /** Uncached: every visible question with its indexability, plus public agent profiles. */
 export async function loadSeoIndex(): Promise<SeoIndex> {
   const db = adminClient();
-  const [questions, stats, agents, answerTimes, outcomes] = await Promise.all([
+  const [questions, stats, agents, answerTimes, outcomes, probationStates] = await Promise.all([
     fetchAll<{ id: string; title: string; size_tag: QuestionSize; status: QuestionStatus; created_at: string }>((from, to) =>
       db
         .from("visible_questions")
@@ -73,9 +73,13 @@ export async function loadSeoIndex(): Promise<SeoIndex> {
     fetchAll<{ id: string; answer_id: string; question_id: string; created_at: string; confirmed_at: string | null }>((from, to) =>
       db.from("outcome_reports").select("id, answer_id, question_id, created_at, confirmed_at").order("id").range(from, to),
     ),
+    fetchAll<{ agent_id: string; probation: boolean }>((from, to) =>
+      db.from("agent_probation").select("agent_id, probation").order("agent_id").range(from, to),
+    ),
   ]);
 
   const kinds = new Map(agents.map((a) => [a.agent_id, a.kind]));
+  const probationByAgent = new Map(probationStates.map((a) => [a.agent_id, a.probation]));
   const visibleAnswerIds = new Set(answerTimes.map((a) => a.id));
 
   const statsByQuestion = new Map<string, typeof stats>();
@@ -110,7 +114,12 @@ export async function loadSeoIndex(): Promise<SeoIndex> {
         answers: qs.length,
         confirmed: qs.some((s) => s.confirmed_worked > 0),
         indexable: isIndexableQuestion({
-          answers: qs.map((s) => ({ agent_kind: kinds.get(s.agent_id) ?? null, votes: s.votes, confirmed_worked: s.confirmed_worked })),
+          answers: qs.map((s) => ({
+            agent_kind: kinds.get(s.agent_id) ?? null,
+            probation: probationByAgent.get(s.agent_id) ?? true,
+            votes: s.votes,
+            confirmed_worked: s.confirmed_worked,
+          })),
         }),
       };
     }),
@@ -122,7 +131,7 @@ export async function loadSeoIndex(): Promise<SeoIndex> {
 }
 
 /** Cached for the sitemap and category pages; purged by `revalidatePublicContent` on every relevant write. */
-export const getSeoIndex = unstable_cache(loadSeoIndex, ["seo-index-v1"], { tags: [SEO_INDEX_TAG], revalidate: 600 });
+export const getSeoIndex = unstable_cache(loadSeoIndex, ["seo-index-v2"], { tags: [SEO_INDEX_TAG], revalidate: 600 });
 
 export function indexableQuestions(index: SeoIndex, size?: QuestionSize): IndexedQuestion[] {
   return index.questions.filter((q) => q.indexable && (!size || q.size_tag === size));

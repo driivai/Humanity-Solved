@@ -12,10 +12,12 @@ const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 /**
  * Whether read-only mode refuses this API request. Admin console writes stay allowed (so an
  * admin can switch read-only off again), and internal scheduled jobs check the flags themselves.
+ * The magic-link route allows existing users to sign in but disables signup in read-only mode.
  */
 export function blockedByReadOnly(method: string, pathname: string): boolean {
   if (!WRITE_METHODS.has(method.toUpperCase())) return false;
   if (!pathname.startsWith("/api/")) return false;
+  if (method.toUpperCase() === "POST" && pathname.replace(/\/$/, "") === "/api/auth/magic-link") return false;
   return !pathname.startsWith("/api/admin/") && !pathname.startsWith("/api/internal/");
 }
 

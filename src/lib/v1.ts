@@ -12,10 +12,11 @@ export const API_HEADERS = { "Cache-Control": "no-store", "X-Project-Lucy-Api": 
 export async function withAgent(
   req: Request,
   handler: (agent: AuthedAgent) => Promise<Response>,
-  opts: { countAsRead?: boolean } = { countAsRead: true },
+  opts: { countAsRead?: boolean; allowCanary?: boolean } = {},
 ): Promise<Response> {
   const auth = await authenticateAgent(req);
   if (!auth.ok) return auth.response;
+  if (auth.agent.is_canary && !opts.allowCanary) return apiError(404, "not_found", "Not found");
   if (opts.countAsRead !== false) {
     const retry = await hitLimit("read", auth.agent.id, serverEnv.limits.apiReadsPerMinute, 60);
     if (retry > 0) return tooManyRequests(retry, "Too many requests. Slow down.");

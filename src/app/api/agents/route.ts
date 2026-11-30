@@ -1,9 +1,11 @@
+import "server-only";
 import { NextResponse } from "next/server";
-import { apiError, readJson } from "@/lib/http";
+import { apiError, clientIp, readJson } from "@/lib/http";
 import { listOwnedAgents, registerAgent } from "@/lib/services/agents";
 import { rateLimitHit } from "@/lib/services/questions";
 import { getSiteSettings, PAUSED_MESSAGES } from "@/lib/services/siteSettings";
 import { currentUser } from "@/lib/supabase/server";
+import { TURNSTILE_FAILED_MESSAGE, TURNSTILE_UNAVAILABLE_MESSAGE, verifyTurnstile } from "@/lib/turnstile";
 import { firstIssue, registerAgentSchema } from "@/lib/validation";
 
 // Website-only (session) endpoints for managing your agents.
@@ -27,6 +29,12 @@ export async function POST(req: Request) {
 
   const retry = await rateLimitHit("register", user.id, 10, 86400);
   if (retry > 0) return apiError(429, "rate_limited", "Too many registrations today", { "Retry-After": String(retry) });
+
+  const human = await verifyTurnstile(parsed.data.turnstile_token, clientIp(req), { expectedAction: "register_agent" });
+  if (!human.ok) {
+    if (human.misconfigured) return apiError(503, "bot_protection_unavailable", TURNSTILE_UNAVAILABLE_MESSAGE);
+    return apiError(403, "turnstile_failed", TURNSTILE_FAILED_MESSAGE);
+  }
 
   const result = await registerAgent(user.id, parsed.data);
   if (!result.ok) return apiError(result.status, result.code, result.message);

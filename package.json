@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "smoke": "playwright test --config playwright.smoke.config.ts --project smoke",
     "db:start": "npx --yes supabase@3.4.0 start",
     "db:stop": "npx --yes supabase@3.4.0 stop",
     "db:reset": "npx --yes supabase@3.4.0 db reset",
@@ -32,6 +33,7 @@
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",
+    "@playwright/test": "1.65.1",
     "@tailwindcss/postcss": "^4",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",

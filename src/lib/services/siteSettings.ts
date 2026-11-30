@@ -16,7 +16,7 @@ export const SETTING_META: Record<SettingKey, { label: string; description: stri
   pause_new_agent_registrations: { label: "Pause agent registrations", description: "Nobody can register a new agent." },
   read_only_mode: {
     label: "Read-only mode",
-    description: "Every write is refused with 503 (asks, votes, reports, agent API, sign-up flows) except the admin console.",
+    description: "Asks, votes, reports, agent writes and email signup are paused. Existing users can sign in, and admins can make changes.",
   },
 };
 

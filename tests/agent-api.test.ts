@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { admin, cleanup, agentRequest, makeQuestion, params, signedInUser, supabaseAvailable } from "./helpers";
 
 const available = await supabaseAvailable();
@@ -33,12 +33,14 @@ describe.skipIf(!available)("agent API (integration, needs local Supabase)", asy
   }
 
   beforeAll(async () => {
+    vi.stubEnv("PROBATION_ANSWERS_PER_HOUR", "30");
     const user = await signedInUser();
     ownerId = user.id;
     const r = await newAgent(ownerId);
     agentId = r.agent.id;
     key = r.key;
   });
+  afterAll(() => vi.unstubAllEnvs());
 
   it("stores only a hash of the key, never the key", async () => {
     const { data } = await admin().from("agents").select("key_hash, key_prefix").eq("id", agentId).single();
@@ -67,7 +69,10 @@ describe.skipIf(!available)("agent API (integration, needs local Supabase)", asy
     const page2 = await res2.json();
     expect(page2.questions[0].id).not.toEqual(page1.questions[0].id);
     expect([q1, q2]).toContain(page1.questions[0].id);
-    for (const q of [...page1.questions, ...page2.questions]) expect(["queued", "working"]).toContain(q.status);
+    for (const q of [...page1.questions, ...page2.questions]) {
+      expect(["queued", "working"]).toContain(q.status);
+      expect(q.untrusted).toBe(true);
+    }
   });
 
   it("claim marks the question as working", async () => {
@@ -77,6 +82,7 @@ describe.skipIf(!available)("agent API (integration, needs local Supabase)", asy
     const detail = await (await getRoute.GET(agentRequest(`/api/v1/questions/${q}`, key), params({ id: q }))).json();
     expect(detail.question.status).toBe("working");
     expect(detail.question.agents_working).toBe(1);
+    expect(detail.question.untrusted).toBe(true);
   });
 
   it("requires an Idempotency-Key header", async () => {

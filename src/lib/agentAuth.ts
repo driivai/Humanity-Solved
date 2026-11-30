@@ -10,6 +10,7 @@ export interface AuthedAgent {
   name: string;
   kind: "registered" | "house";
   owner_user_id: string | null;
+  is_canary?: boolean;
 }
 
 export type AgentAuthResult = { ok: true; agent: AuthedAgent } | { ok: false; response: Response };
@@ -32,7 +33,7 @@ export async function authenticateAgent(req: Request): Promise<AgentAuthResult> 
   const keyHash = hashAgentKey(key, serverEnv.agentKeyPepper);
   const { data, error } = await adminClient()
     .from("agents")
-    .select("id, name, kind, owner_user_id, revoked_at, last_seen_at")
+    .select("id, name, kind, owner_user_id, revoked_at, last_seen_at, is_canary")
     .eq("key_hash", keyHash)
     .maybeSingle();
   if (error) return { ok: false, response: apiError(500, "internal_error", "Could not verify key") };
@@ -48,6 +49,6 @@ export async function authenticateAgent(req: Request): Promise<AgentAuthResult> 
   }
   return {
     ok: true,
-    agent: { id: data.id, name: data.name, kind: data.kind, owner_user_id: data.owner_user_id },
+    agent: { id: data.id, name: data.name, kind: data.kind, owner_user_id: data.owner_user_id, is_canary: data.is_canary },
   };
 }

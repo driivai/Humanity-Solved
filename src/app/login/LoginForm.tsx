@@ -20,18 +20,17 @@ export function LoginForm({ next, githubEnabled }: { next: string; githubEnabled
       setError("Enter the email address you want the link sent to.");
       return;
     }
-    const sb = browserClient();
-    if (!sb) {
-      setState("error");
-      setError("Sign-in isn't configured on this server.");
-      return;
-    }
     setState("sending");
     setError(null);
-    const { error: err } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo() } });
-    if (err) {
+    const response = await fetch("/api/auth/magic-link", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email, next }),
+    }).catch(() => null);
+    if (!response?.ok) {
+      const data = await response?.json().catch(() => null);
       setState("error");
-      setError(err.message);
+      setError(data?.error?.message ?? "We couldn't send a sign-in link right now. Please try again.");
     } else setState("sent");
   }
 

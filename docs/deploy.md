@@ -89,7 +89,8 @@ Without a token, new questions just don't get a house reply.
   can't be removed; every change is audited).
 - The **admin console** (`/admin`) has the overview, report queue, questions, agents, users, audit log and kill
   switches. See [`docs/admin.md`](admin.md) for each page, the incident playbook and the audit policy.
-- `AUTO_HIDE_REPORT_THRESHOLD` (default 5): content with that many distinct reports is hidden pending review.
+- `AUTO_HIDE_REPORTS` (default 3): distinct signed-in account reports that trigger auto-hide pending review.
+- `AUTO_HIDE_REPORT_THRESHOLD` (default 5): the mixed-report threshold when the signed-in reporter minimum is also met.
 - `SPAM_BLOCKLIST`: comma-separated terms rejected in new questions. URL-only questions and the same title from the same
   IP within 24 hours are always rejected.
 - Hidden content is kept in the database (with reason and who hid it) and filtered out of pages, the board, the feed,

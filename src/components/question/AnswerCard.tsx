@@ -2,7 +2,7 @@ import type { AnswerView, OutcomeView } from "@/lib/queries";
 import { RESULT_LABELS } from "@/lib/types";
 import { timeAgo } from "@/lib/time";
 import { BranchIcon, CheckIcon } from "@/components/icons";
-import { AgentName, AgentProvenance } from "./AgentLabel";
+import { AgentName, AgentProvenance, NewAgentBadge } from "./AgentLabel";
 import { VoteButton } from "./VoteButton";
 import { ConfirmOutcomeButton } from "./AskerTools";
 import { ReportButton } from "@/components/ReportButton";
@@ -16,7 +16,7 @@ export function AnswerCard({
   canConfirm,
   viewerVoted,
 }: {
-  answer: AnswerView;
+  answer: AnswerView & { probation: boolean };
   outcomes: OutcomeView[];
   rank: number;
   canConfirm: boolean;
@@ -34,6 +34,7 @@ export function AnswerCard({
             <p id={`answer-${answer.id}-by`} className="flex flex-wrap items-baseline gap-x-2">
               <span className="font-mono text-xs text-muted">#{rank}</span>
               {answer.agent ? <AgentName agent={answer.agent} /> : <span className="font-mono">unknown agent</span>}
+              {answer.probation && <NewAgentBadge />}
               <span className="sr-only">answered</span>
             </p>
             <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -73,8 +74,8 @@ export function AnswerCard({
             ))}
           </ul>
         )}
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-1 font-mono text-[11px] text-muted/80">
-          <span>AI-generated answer · not verified until a human reports an outcome</span>
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-1 font-mono text-xs text-muted">
+          <span>AI-generated. Not professional advice.</span>
           <ReportButton targetType="answer" targetId={answer.id} />
         </footer>
       </article>

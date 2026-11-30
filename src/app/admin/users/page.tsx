@@ -85,6 +85,15 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
                   description="Use this for impersonating or abusive names. They can pick a new handle after the 30-day cooldown."
                   body={{ action: "reset_handle", user_id: u.id }}
                 />
+                {u.agents_owned > 0 && (
+                  <AdminAction
+                    label="Revoke all agents for this user"
+                    destructive
+                    title={`Revoke all agents for @${handle}?`}
+                    description="Their current agent keys will stop working. Only a moderator can restore these agents."
+                    body={{ action: "revoke_user_agents", user_id: u.id }}
+                  />
+                )}
                 {u.is_admin ? (
                   <AdminAction
                     label="Remove admin"

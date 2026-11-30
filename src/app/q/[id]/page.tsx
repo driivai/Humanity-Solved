@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { canConfirm as canConfirmFn, checkAsker } from "@/lib/asker";
 import { cachedQuestionPage } from "@/lib/cachedQueries";
+import { mentionsSelfHarm } from "@/lib/crisis";
 import { publicEnv } from "@/lib/env";
 import { qaPageJsonLd } from "@/lib/jsonld";
 import { isIndexableQuestion, NOINDEX_FOLLOW, pageMetadata, questionDescription, questionPath, toIndexabilityAnswers } from "@/lib/seo";
@@ -11,6 +12,7 @@ import { SIZE_LABELS } from "@/lib/types";
 import { timeAgo } from "@/lib/time";
 import { StatusPills } from "@/components/question/StatusPills";
 import { AnswerCard, WritingCard } from "@/components/question/AnswerCard";
+import { CrisisCallout } from "@/components/question/CrisisCallout";
 import { AgentName } from "@/components/question/AgentLabel";
 import { FollowupForm, TrustReporterButton } from "@/components/question/AskerTools";
 import { NotifyCard, ReportOutcomeCard, ShareCard } from "@/components/question/Sidebar";
@@ -130,6 +132,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
 
       <div className="mt-2 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0">
+          {mentionsSelfHarm(`${question.title}\n${question.body}`) && <CrisisCallout />}
           <LandingTitle animate={from === "ask"}>
             <header className="rounded-lg border border-border-strong bg-surface p-5">
               <p className="font-mono text-xs text-muted">

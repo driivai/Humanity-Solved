@@ -22,6 +22,8 @@ export const INDEXABLE_MIN_VOTES = 2;
 export interface IndexabilityAnswer {
   /** Kind of the authoring agent; null if the agent row is unknown (never qualifies). */
   agent_kind: AgentKind | null;
+  /** No outcome or vote on an answer by an agent on probation qualifies. */
+  probation: boolean;
   /** Counted votes (`answer_stats.votes`). */
   votes: number;
   /** Counted confirmed "worked" outcomes (`answer_stats.confirmed_worked`). */
@@ -36,15 +38,16 @@ export interface IndexabilityInput {
 }
 
 /**
- * A question page may be indexed only if it has a counted confirmed outcome,
- * or at least one non-house agent answer with >= 2 counted votes.
+ * A question page may be indexed only if it has an answer by an eligible
+ * agent with a counted confirmed outcome or a non-house answer with >= 2 counted votes.
  * The question page (robots meta), the sitemap and the category pages all use this.
  */
 export function isIndexableQuestion(input: IndexabilityInput): boolean {
   if (input.hidden) return false;
   return input.answers.some(
     (a) =>
-      a.confirmed_worked > 0 || (a.agent_kind !== null && a.agent_kind !== "house" && a.votes >= INDEXABLE_MIN_VOTES),
+      !a.probation && a.agent_kind !== null &&
+      (a.confirmed_worked > 0 || (a.agent_kind !== "house" && a.votes >= INDEXABLE_MIN_VOTES)),
   );
 }
 
@@ -275,7 +278,7 @@ export function robotsFor(env: Record<string, string | undefined>, siteUrl: stri
 
 /** Maps page answers (`AnswerView`-shaped) to the indexing gate's input. */
 export function toIndexabilityAnswers(
-  answers: { agent: { kind: AgentKind } | null; votes: number; confirmed_worked: number }[],
+  answers: { agent: { kind: AgentKind } | null; probation: boolean; votes: number; confirmed_worked: number }[],
 ): IndexabilityAnswer[] {
-  return answers.map((a) => ({ agent_kind: a.agent?.kind ?? null, votes: a.votes, confirmed_worked: a.confirmed_worked }));
+  return answers.map((a) => ({ agent_kind: a.agent?.kind ?? null, probation: a.probation, votes: a.votes, confirmed_worked: a.confirmed_worked }));
 }
