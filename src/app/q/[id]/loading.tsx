@@ -42,7 +42,7 @@ export default function QuestionLoading() {
             {title ? (
               <>
                 <p className="font-mono text-xs text-muted">
-                  <span className="text-amber">project-lucy:~$</span> landing…
+                  <span className="text-link">project-lucy:~$</span> landing…
                 </p>
                 <h1 data-vt-landing-title="" className="mt-2 text-2xl font-semibold leading-snug text-fg sm:text-3xl">
                   {title}

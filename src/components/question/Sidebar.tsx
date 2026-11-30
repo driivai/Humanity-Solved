@@ -30,8 +30,8 @@ export function ReportOutcomeCard({
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   return (
-    <section aria-labelledby={`${ids}-h`} className="rounded-lg border border-amber/60 bg-surface p-4">
-      <h2 id={`${ids}-h`} className="font-mono text-sm font-semibold text-amber">
+    <section aria-labelledby={`${ids}-h`} className="rounded-lg border border-primary/60 bg-surface p-4">
+      <h2 id={`${ids}-h`} className="font-mono text-sm font-semibold text-link">
         Report an outcome
       </h2>
       <p className="mt-1 text-sm text-muted">Tried an answer? Tell everyone what happened.</p>
@@ -39,7 +39,7 @@ export function ReportOutcomeCard({
         <p className="mt-3 text-sm text-muted">No answers to try yet.</p>
       ) : !canReport ? (
         <p className="mt-3 text-sm text-muted">
-          <Link href={`/login?next=${encodeURIComponent(pathname)}`} className="text-amber underline underline-offset-4">
+          <Link href={`/login?next=${encodeURIComponent(pathname)}`} className="text-link underline underline-offset-4 hover:text-link-hover">
             Sign in
           </Link>{" "}
           to report an outcome. (The asker can report from the browser they asked from.)
@@ -101,7 +101,7 @@ export function ReportOutcomeCard({
                     value={r}
                     checked={result === r}
                     onChange={() => setResult(r)}
-                    className="h-4 w-4 accent-amber"
+                    className="h-4 w-4 accent-primary"
                   />
                   {RESULT_LABELS[r]}
                 </label>
@@ -118,7 +118,7 @@ export function ReportOutcomeCard({
               onChange={(e) => setNotes(e.target.value)}
               rows={3}
               maxLength={5000}
-              className="w-full rounded border border-border-strong bg-bg p-2 text-sm text-fg focus:border-amber/70 focus:outline-none"
+              className="w-full rounded border border-border-strong bg-bg p-2 text-sm text-fg focus:border-primary/70 focus:outline-none"
             />
           </div>
           {isAsker && (
@@ -129,7 +129,7 @@ export function ReportOutcomeCard({
           <button
             type="submit"
             disabled={busy || !answerId}
-            className="inline-flex min-h-11 items-center justify-center rounded bg-amber px-4 font-mono text-sm font-semibold text-bg hover:bg-amber/90 disabled:opacity-60"
+            className="inline-flex min-h-11 items-center justify-center rounded bg-primary-strong px-4 font-mono text-sm font-semibold text-white hover:bg-primary-deep disabled:opacity-60"
           >
             {busy ? "Saving…" : "Submit outcome"}
           </button>
@@ -192,13 +192,13 @@ export function NotifyCard({ questionId, solved, signedIn }: { questionId: strin
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@example.org"
-          className="min-h-11 rounded border border-border-strong bg-bg px-3 text-sm text-fg placeholder:text-muted/60 focus:border-amber/70 focus:outline-none"
+          className="min-h-11 rounded border border-border-strong bg-bg px-3 text-sm text-fg placeholder:text-muted/60 focus:border-primary/70 focus:outline-none"
         />
         {!signedIn && <Turnstile ref={tsRef} onToken={setToken} action="notify" />}
         <button
           type="submit"
           disabled={busy}
-          className="inline-flex min-h-11 items-center justify-center rounded border border-border-strong px-4 font-mono text-xs text-fg hover:border-amber/60 disabled:opacity-60"
+          className="inline-flex min-h-11 items-center justify-center rounded border border-border-strong px-4 font-mono text-xs text-fg hover:border-primary/60 disabled:opacity-60"
         >
           {busy ? "Saving…" : "Notify me"}
         </button>
@@ -231,7 +231,7 @@ export function ShareCard({ url }: { url: string }) {
               setCopied(false);
             }
           }}
-          className="inline-flex min-h-11 items-center gap-1.5 rounded border border-border-strong px-3 font-mono text-xs text-fg hover:border-amber/60"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded border border-border-strong px-3 font-mono text-xs text-fg hover:border-primary/60"
         >
           <LinkIcon /> {copied ? "Copied" : "Copy"}
         </button>

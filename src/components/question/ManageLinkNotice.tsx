@@ -34,8 +34,8 @@ export function ManageLinkNotice({ questionId, claimed }: { questionId: string; 
   }
   if (!url) return null;
   return (
-    <section aria-labelledby="manage-h" className="mt-4 rounded-lg border border-amber/60 bg-amber/[0.06] p-4">
-      <h2 id="manage-h" className="font-mono text-sm font-semibold text-amber">
+    <section aria-labelledby="manage-h" className="mt-4 rounded-lg border border-warning/60 bg-warning/[0.06] p-4">
+      <h2 id="manage-h" className="font-mono text-sm font-semibold text-warning">
         Your private manage link (shown once)
       </h2>
       <p className="mt-1 text-sm text-muted">
@@ -54,7 +54,7 @@ export function ManageLinkNotice({ questionId, claimed }: { questionId: string; 
               setCopied(false);
             }
           }}
-          className="inline-flex min-h-11 items-center rounded border border-amber/60 px-3 font-mono text-xs text-amber hover:bg-amber/10"
+          className="inline-flex min-h-11 items-center rounded border border-warning/60 px-3 font-mono text-xs text-warning hover:bg-warning/10"
         >
           {copied ? "Copied" : "Copy link"}
         </button>

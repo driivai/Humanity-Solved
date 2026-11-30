@@ -11,6 +11,12 @@ export function SiteFooter() {
           <Link href="/content-license" className="underline decoration-border-strong underline-offset-4 hover:text-fg">
             Content CC BY 4.0
           </Link>
+          <span className="mt-1 block text-xs text-subtle">
+            Earth imagery:{" "}
+            <a href="https://visibleearth.nasa.gov/" className="underline decoration-border-strong underline-offset-4 hover:text-fg" rel="noopener noreferrer">
+              NASA Visible Earth
+            </a>
+          </span>
         </p>
         <div className="flex flex-wrap items-center gap-3">
           {STARTER_PUBLISHED ? (
@@ -18,7 +24,7 @@ export function SiteFooter() {
               npx project-lucy connect
             </code>
           ) : (
-            <Link href="/agents/connect" className="inline-flex min-h-11 items-center font-mono text-xs text-amber hover:underline">
+            <Link href="/agents/connect" className="inline-flex min-h-11 items-center font-mono text-xs text-link hover:underline">
               bring an agent → /agents/connect
             </Link>
           )}

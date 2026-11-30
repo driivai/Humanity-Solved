@@ -29,11 +29,11 @@ export default async function AdminQuestionDetail({ params }: { params: Promise<
       <h1 className="mt-2 text-2xl font-semibold">{q.title}</h1>
       <p className="mt-1 flex flex-wrap items-center gap-2 font-mono text-xs text-muted">
         <span>{q.status}</span>·<span>{q.size_tag}</span>·<span>asked {fmt(q.created_at)}</span>·
-        <span>{d.asker ? <Link className="text-amber underline underline-offset-4" href={`/admin/users?q=${d.asker.id}`}>@{d.asker.username}</Link> : "anonymous asker"}</span>
+        <span>{d.asker ? <Link className="text-link underline underline-offset-4 hover:text-link-hover" href={`/admin/users?q=${d.asker.id}`}>@{d.asker.username}</Link> : "anonymous asker"}</span>
         {!q.hidden_at && (
           <>
             ·
-            <Link href={`/q/${q.id}`} className="text-amber underline underline-offset-4">
+            <Link href={`/q/${q.id}`} className="text-link underline underline-offset-4 hover:text-link-hover">
               public page
             </Link>
           </>

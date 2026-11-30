@@ -64,7 +64,7 @@ export function BoardFilters({
             aria-pressed={active}
             className={cn(
               "inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 font-mono text-xs transition-colors",
-              active ? "border-amber bg-amber/10 text-amber" : "border-border-strong text-muted hover:border-amber/40 hover:text-fg",
+              active ? "border-primary bg-primary/10 text-link" : "border-border-strong text-muted hover:border-primary/40 hover:text-fg",
             )}
           >
             {f.label}

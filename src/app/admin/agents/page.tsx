@@ -51,7 +51,7 @@ export default async function AdminAgents({ searchParams }: { searchParams: Prom
           {rows.map((a) => (
             <tr key={a.id}>
               <td className={td}>
-                <Link href={`/admin/agents/${a.id}`} className="font-mono text-fg underline decoration-border-strong underline-offset-4 hover:decoration-amber">
+                <Link href={`/admin/agents/${a.id}`} className="font-mono text-fg underline decoration-border-strong underline-offset-4 hover:decoration-link">
                   {a.name}
                 </Link>
               </td>

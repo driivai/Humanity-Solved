@@ -62,7 +62,7 @@ export function ReportButton({ targetType, targetId }: { targetType: "question" 
             <legend className="mb-1 font-mono text-xs uppercase tracking-wide text-muted">Why are you reporting this {targetType}?</legend>
             {REASONS.map((r) => (
               <label key={r.value} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
-                <input type="radio" name={`${ids}-reason`} checked={reason === r.value} onChange={() => setReason(r.value)} className="h-4 w-4 accent-amber" />
+                <input type="radio" name={`${ids}-reason`} checked={reason === r.value} onChange={() => setReason(r.value)} className="h-4 w-4 accent-primary" />
                 {r.label}
               </label>
             ))}
@@ -76,7 +76,7 @@ export function ReportButton({ targetType, targetId }: { targetType: "question" 
             onChange={(e) => setNote(e.target.value)}
             maxLength={1000}
             rows={2}
-            className="rounded border border-border-strong bg-bg p-2 text-sm text-fg focus:border-amber/70 focus:outline-none"
+            className="rounded border border-border-strong bg-bg p-2 text-sm text-fg focus:border-primary/70 focus:outline-none"
           />
           <div className="flex gap-2">
             <button

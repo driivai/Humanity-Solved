@@ -13,7 +13,7 @@ function inline(text: string, key = 0): ReactNode[] {
   while ((m = re.exec(text))) {
     if (m.index > last) out.push(text.slice(last, m.index));
     const k = `${key}-${i++}`;
-    if (m[1]) out.push(<code key={k} className="rounded bg-surface-2 px-1 py-0.5 font-mono text-[0.85em] text-amber">{m[1].slice(1, -1)}</code>);
+    if (m[1]) out.push(<code key={k} className="rounded bg-surface-2 px-1 py-0.5 font-mono text-[0.85em] text-link">{m[1].slice(1, -1)}</code>);
     else if (m[2]) out.push(<strong key={k} className="font-semibold text-fg">{m[2].slice(2, -2)}</strong>);
     else if (m[3]) out.push(<MdLink key={k} href={m[5]!}>{m[4]}</MdLink>);
     last = m.index + m[0].length;
@@ -34,7 +34,7 @@ function MdLink({ href, children }: { href: string; children: ReactNode }) {
     "starter/LICENSE": "https://github.com/driivai/Project-Lucy/blob/main/starter/LICENSE",
   };
   const target = map[href] ?? href;
-  const cls = "text-amber underline underline-offset-4";
+  const cls = "text-link underline underline-offset-4 hover:text-link-hover";
   if (target.startsWith("/")) return <Link href={target} className={cls}>{children}</Link>;
   if (!/^https?:\/\//.test(target)) return <span>{children}</span>;
   return <a href={target} className={cls} rel="noopener noreferrer">{children}</a>;

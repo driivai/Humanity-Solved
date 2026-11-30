@@ -33,7 +33,7 @@ npm run build
   if you touch rendering.
 - **Hidden content:** public reads go through the `visible_questions` / `visible_answers` / `visible_agent_events` views.
 - **Accessibility:** real buttons and labels, 44px touch targets, 4.5:1 contrast, works at phone width. No emoji icons.
-- **Design tokens** live in `src/app/globals.css` (`bg`, `surface`, `border`, `fg`, `muted`, `amber`, `working`, `confirmed`).
+- **Design tokens** live in `src/app/globals.css` (`bg`, `surface`, `border`, `fg`, `muted`, `subtle`, `primary`, `primary-strong`, `link`, `working`, `answered`, `warning`, `confirmed`, `danger`). Blue text uses `link`, never `primary` (it fails contrast on `surface-2`); solid buttons are `bg-primary-strong text-white`. `tests/theme.test.ts` checks every text/background pair for 4.5:1.
 - Small, focused PRs with a clear description. Add tests for behavior changes.
 
 ## Licensing of contributions

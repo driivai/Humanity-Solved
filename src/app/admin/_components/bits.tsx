@@ -15,24 +15,24 @@ export function fmt(iso: string | null | undefined): string {
   return new Date(iso).toISOString().replace("T", " ").slice(0, 16) + " UTC";
 }
 
-export function Tag({ children, tone = "muted" }: { children: React.ReactNode; tone?: "muted" | "danger" | "amber" | "ok" }) {
+export function Tag({ children, tone = "muted" }: { children: React.ReactNode; tone?: "muted" | "danger" | "warn" | "ok" }) {
   const tones = {
     muted: "border-border-strong text-muted",
     danger: "border-danger/50 text-danger",
-    amber: "border-amber/50 text-amber",
+    warn: "border-warning/50 text-warning",
     ok: "border-confirmed/50 text-confirmed",
   };
   return <span className={cn("inline-flex min-h-6 items-center rounded-full border px-2 font-mono text-[11px]", tones[tone])}>{children}</span>;
 }
 
-const control = "min-h-11 rounded-md border border-border-strong bg-bg px-3 font-mono text-sm text-fg focus-visible:outline-2 focus-visible:outline-amber";
+const control = "min-h-11 rounded-md border border-border-strong bg-bg px-3 font-mono text-sm text-fg focus-visible:outline-2 focus-visible:outline-primary";
 
 /** Plain GET filter form (works without JavaScript). */
 export function FilterForm({ children, resetHref }: { children: React.ReactNode; resetHref: string }) {
   return (
     <form method="get" className="mb-5 flex flex-wrap items-end gap-3 rounded-lg border border-border bg-surface p-3">
       {children}
-      <button type="submit" className="min-h-11 rounded-md bg-amber px-4 font-mono text-sm font-semibold text-bg">
+      <button type="submit" className="min-h-11 rounded-md bg-primary-strong px-4 font-mono text-sm font-semibold text-white">
         Filter
       </button>
       <Link href={resetHref} className="inline-flex min-h-11 items-center px-2 font-mono text-sm text-muted underline underline-offset-4">

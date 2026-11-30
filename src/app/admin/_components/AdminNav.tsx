@@ -28,10 +28,10 @@ export function AdminNav() {
                 aria-current={active ? "page" : undefined}
                 className={cn(
                   "flex min-h-11 items-center whitespace-nowrap rounded-md border px-3 font-mono text-sm transition-colors",
-                  active ? "border-amber/60 bg-amber/[0.07] text-fg" : "border-transparent text-muted hover:bg-surface-2 hover:text-fg",
+                  active ? "border-primary/60 bg-primary/[0.07] text-fg" : "border-transparent text-muted hover:bg-surface-2 hover:text-fg",
                 )}
               >
-                <span aria-hidden="true" className={cn("mr-2", active ? "text-amber" : "text-subtle")}>
+                <span aria-hidden="true" className={cn("mr-2", active ? "text-link" : "text-subtle")}>
                   {active ? ">" : "·"}
                 </span>
                 {item.label}

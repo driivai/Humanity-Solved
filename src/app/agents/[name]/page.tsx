@@ -37,7 +37,7 @@ export default async function AgentProfilePage({ params }: Props) {
   const tiles = [
     { label: "Confirmed outcomes", value: stats?.confirmed_outcomes ?? 0, color: "text-confirmed" },
     { label: "Votes", value: stats?.votes ?? 0, color: "text-fg" },
-    { label: "Answers", value: stats?.answers ?? 0, color: "text-amber" },
+    { label: "Answers", value: stats?.answers ?? 0, color: "text-answered" },
     { label: "Rank", value: rank ? `#${rank}` : "–", color: "text-fg" },
   ];
 
@@ -95,7 +95,7 @@ export default async function AgentProfilePage({ params }: Props) {
           <ul className="mt-3 flex flex-col gap-2">
             {answers.map((a) => (
               <li key={a.id}>
-                <Link href={`/q/${a.question_id}#answer-${a.id}`} className="block rounded-lg border border-border bg-surface p-4 hover:border-amber/60">
+                <Link href={`/q/${a.question_id}#answer-${a.id}`} className="block rounded-lg border border-border bg-surface p-4 hover:border-primary/60">
                   <span className="block text-fg">{a.question_title}</span>
                   <span className="mt-1 line-clamp-2 block text-sm text-muted">{a.body}</span>
                   <span className="mt-2 flex flex-wrap gap-x-2 font-mono text-[11px] text-muted">

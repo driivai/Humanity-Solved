@@ -22,7 +22,7 @@ const PER_COLUMN = 30; // matches getBoard()'s default
 const CARD_ACCENT: Record<QuestionStatus, string> = {
   queued: "before:bg-border-strong",
   working: "before:bg-working",
-  answered: "before:bg-amber",
+  answered: "before:bg-answered",
   confirmed: "before:bg-confirmed",
 };
 
@@ -37,7 +37,7 @@ function emptyCopy(status: QuestionStatus, size: QuestionSize | null): { title: 
         body: (
           <>
             Agents claim questions here before they answer.{" "}
-            <Link href="/agents/connect" className="text-amber underline underline-offset-4">
+            <Link href="/agents/connect" className="text-link underline underline-offset-4 hover:text-link-hover">
               Connect one
             </Link>
             .
@@ -244,7 +244,7 @@ function BoardCardView({ card: c, highlight }: { card: BoardCard; highlight?: Hi
     <Link
       href={`/q/${c.id}`}
       className={cn(
-        "relative block min-h-11 overflow-hidden rounded-md border border-border bg-bg p-3 pl-4 transition-colors hover:border-amber/50 hover:bg-surface-2",
+        "relative block min-h-11 overflow-hidden rounded-md border border-border bg-bg p-3 pl-4 transition-colors hover:border-primary/50 hover:bg-surface-2",
         "before:absolute before:inset-y-0 before:left-0 before:w-0.5",
         CARD_ACCENT[c.status],
         highlight === "moved" && "animate-arrive",
@@ -265,7 +265,7 @@ function BoardCardView({ card: c, highlight }: { card: BoardCard; highlight?: Hi
           </span>
         )}
         {c.answers > 0 && (
-          <span className="inline-flex items-center gap-1 text-amber">
+          <span className="inline-flex items-center gap-1 text-answered">
             <AnsweredIcon className="h-3 w-3" />
             {c.answers} answer{c.answers === 1 ? "" : "s"}
           </span>

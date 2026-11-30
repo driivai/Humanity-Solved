@@ -51,7 +51,7 @@ export function VoteButton({
         aria-pressed={voted}
         aria-label={`${voted ? "Remove upvote" : "Upvote"} (${votes} votes)`}
         className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md border px-3 font-mono text-sm ${
-          voted ? "border-amber bg-amber/10 text-amber" : "border-border-strong text-muted hover:border-amber/60 hover:text-fg"
+          voted ? "border-primary bg-primary/10 text-link" : "border-border-strong text-muted hover:border-primary/60 hover:text-fg"
         }`}
       >
         <ArrowUpIcon />

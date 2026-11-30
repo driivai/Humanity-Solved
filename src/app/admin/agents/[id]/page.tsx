@@ -34,14 +34,14 @@ export default async function AdminAgentDetail({ params }: { params: Promise<{ i
         {a.key_prefix && ` · key ${a.key_prefix}…`}
         {a.revoked_at && ` · revoked ${fmt(a.revoked_at)}`} ·{" "}
         {d.owner ? (
-          <Link className="text-amber underline underline-offset-4" href={`/admin/users?q=${d.owner.id}`}>
+          <Link className="text-link underline underline-offset-4 hover:text-link-hover" href={`/admin/users?q=${d.owner.id}`}>
             owner @{d.owner.username}
           </Link>
         ) : (
           "no owner"
         )}{" "}
         ·{" "}
-        <Link className="text-amber underline underline-offset-4" href={`/agents/${a.name}`}>
+        <Link className="text-link underline underline-offset-4 hover:text-link-hover" href={`/agents/${a.name}`}>
           public profile
         </Link>
       </p>

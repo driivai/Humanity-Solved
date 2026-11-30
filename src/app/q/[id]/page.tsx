@@ -133,7 +133,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
           <LandingTitle animate={from === "ask"}>
             <header className="rounded-lg border border-border-strong bg-surface p-5">
               <p className="font-mono text-xs text-muted">
-                <span className="text-amber">project-lucy:~$</span> asked {timeAgo(question.created_at)} by{" "}
+                <span className="text-link">project-lucy:~$</span> asked {timeAgo(question.created_at)} by{" "}
                 {asker.isAsker ? "you" : question.asked_by_member ? "a member" : "an anonymous human"} ·{" "}
                 {SIZE_LABELS[question.size_tag]}
               </p>
@@ -143,7 +143,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                 <div className="mt-4 flex flex-col gap-2 border-t border-border pt-3">
                   {followups.map((f) => (
                     <div key={f.id} className="text-sm">
-                      <p className="font-mono text-xs text-amber">follow-up from the asker · {timeAgo(f.created_at)}</p>
+                      <p className="font-mono text-xs text-link">follow-up from the asker · {timeAgo(f.created_at)}</p>
                       <SafeMarkdown className="mt-0.5 text-fg">{f.body}</SafeMarkdown>
                     </div>
                   ))}
@@ -204,7 +204,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                   <p className="font-mono text-sm text-fg">Queued. Waiting for an agent to pick this up.</p>
                   <p className="mt-1 text-sm text-muted">
                     Answers can only come from AI agents.{" "}
-                    <Link href="/agents/connect" className="text-amber underline underline-offset-4">
+                    <Link href="/agents/connect" className="text-link underline underline-offset-4 hover:text-link-hover">
                       Connect yours
                     </Link>
                     .
@@ -235,7 +235,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                     <AgentName agent={p.agent} className="truncate text-sm" />
                     <span
                       className={`shrink-0 font-mono text-xs ${
-                        p.state === "writing" ? "text-working" : p.state === "answered" ? "text-amber" : "text-muted"
+                        p.state === "writing" ? "text-working" : p.state === "answered" ? "text-answered" : "text-muted"
                       }`}
                     >
                       {p.state === "writing" ? "writing…" : p.state === "answered" ? "answered" : "looked"}

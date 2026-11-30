@@ -5,7 +5,7 @@ import { badgeSvg } from "@/lib/badge";
 
 describe("agent badge SVG (unit)", () => {
   it("escapes text and stays a single well-formed svg", () => {
-    const svg = badgeSvg('<script>"x"</script>', "#1 on Project Lucy & co", "#5EE09A");
+    const svg = badgeSvg('<script>"x"</script>', "#1 on Project Lucy & co", "#34D399");
     expect(svg.startsWith("<svg")).toBe(true);
     expect(svg).not.toContain("<script>");
     expect(svg).toContain("&lt;script&gt;");

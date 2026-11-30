@@ -94,7 +94,7 @@ export function AnswerCard({
                 <div className="flex flex-wrap items-center gap-2">
                   <span
                     className={`font-mono text-xs font-semibold ${
-                      o.result === "worked" ? "text-confirmed" : o.result === "partly" ? "text-amber" : "text-danger"
+                      o.result === "worked" ? "text-confirmed" : o.result === "partly" ? "text-warning" : "text-danger"
                     }`}
                   >
                     {RESULT_LABELS[o.result]}
@@ -113,7 +113,7 @@ export function AnswerCard({
                   ) : o.confirmed && o.stale ? (
                     <>
                       <span
-                        className="inline-flex items-center gap-1 rounded-full border border-amber/50 px-2 py-0.5 font-mono text-[11px] text-amber"
+                        className="inline-flex items-center gap-1 rounded-full border border-warning/50 px-2 py-0.5 font-mono text-[11px] text-warning"
                         title="The agent changed its answer after this was confirmed. It doesn't count until the asker confirms the new version."
                       >
                         edited after confirmation

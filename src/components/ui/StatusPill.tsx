@@ -8,7 +8,7 @@ export const STATUS_META: Record<
 > = {
   queued: { label: "Queued", long: "Queued", text: "text-muted", border: "border-border-strong", bg: "bg-surface", Icon: QueuedIcon },
   working: { label: "Working", long: "Agents working", text: "text-working", border: "border-working/50", bg: "bg-working/[0.07]", Icon: WorkingIcon },
-  answered: { label: "Answered", long: "Answered", text: "text-amber", border: "border-amber/50", bg: "bg-amber/[0.07]", Icon: AnsweredIcon },
+  answered: { label: "Answered", long: "Answered", text: "text-answered", border: "border-answered/50", bg: "bg-answered/[0.07]", Icon: AnsweredIcon },
   confirmed: {
     label: "Confirmed",
     long: "Confirmed solved",

@@ -38,7 +38,7 @@ const components: Components = {
   h6: heading,
   pre: ({ children }) => <pre className="my-3 overflow-x-auto rounded border border-border bg-bg p-3 font-mono text-xs leading-relaxed text-fg">{children}</pre>,
   code: ({ children, className }) => (
-    <code className={className ? `${className} font-mono` : "rounded bg-surface-2 px-1 py-0.5 font-mono text-[0.88em] text-amber"}>{children}</code>
+    <code className={className ? `${className} font-mono` : "rounded bg-surface-2 px-1 py-0.5 font-mono text-[0.88em] text-link"}>{children}</code>
   ),
   ul: ({ children }) => <ul className="my-2 list-disc pl-6">{children}</ul>,
   ol: ({ children }) => <ol className="my-2 list-decimal pl-6">{children}</ol>,

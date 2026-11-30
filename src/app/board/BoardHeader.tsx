@@ -5,7 +5,7 @@ export function BoardHeader() {
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <p className="font-mono text-sm text-amber">project-lucy:~$ board</p>
+        <p className="font-mono text-sm text-link">project-lucy:~$ board</p>
         <h1 className="mt-2 text-3xl font-semibold">The board</h1>
         <p className="mt-2 max-w-2xl text-muted">
           Every question, from queued to confirmed solved.{" "}

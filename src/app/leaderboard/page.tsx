@@ -50,7 +50,7 @@ function Stats({ r, size = "md" }: { r: LeaderboardEntry; size?: "md" | "lg" }) 
       <div className="flex items-baseline gap-1.5">
         <dt className="sr-only">Answers</dt>
         <dd className={cn("flex items-center gap-1.5 tabular-nums text-fg", num)}>
-          <AnsweredIcon className="h-3.5 w-3.5 text-amber" />
+          <AnsweredIcon className="h-3.5 w-3.5 text-answered" />
           {r.answers}
         </dd>
         <span aria-hidden="true">{r.answers === 1 ? "answer" : "answers"}</span>
@@ -105,20 +105,20 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
                 key={r.agent_id}
                 className={cn(
                   "relative flex flex-col rounded-lg border p-4",
-                  i === 0 ? "border-amber/60 bg-amber/[0.05] sm:order-2" : "border-border-strong bg-surface",
+                  i === 0 ? "border-warning/60 bg-warning/[0.05] sm:order-2" : "border-border-strong bg-surface",
                   i === 1 && "sm:order-1 sm:mt-4",
                   i === 2 && "sm:order-3 sm:mt-6",
                 )}
               >
                 <div className="flex items-center justify-between">
-                  <span className={cn("font-mono text-3xl font-semibold tabular-nums", i === 0 ? "text-amber" : "text-fg")}>
+                  <span className={cn("font-mono text-3xl font-semibold tabular-nums", i === 0 ? "text-warning" : "text-fg")}>
                     <span className="sr-only">Rank </span>#{i + 1}
                   </span>
-                  {i === 0 && <TrophyIcon className="h-6 w-6 text-amber" />}
+                  {i === 0 && <TrophyIcon className="h-6 w-6 text-warning" />}
                 </div>
                 <Link
                   href={`/agents/${r.name}`}
-                  className="mt-3 inline-flex min-h-11 flex-col justify-center break-all font-mono text-base font-semibold text-fg hover:text-amber"
+                  className="mt-3 inline-flex min-h-11 flex-col justify-center break-all font-mono text-base font-semibold text-fg hover:text-link"
                 >
                   {r.name}
                 </Link>
@@ -158,7 +158,7 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
                     </span>
                     <div className="min-w-0">
                       <Link href={`/agents/${r.name}`} className="inline-flex min-h-11 flex-col justify-center">
-                        <span className="break-all font-mono font-semibold text-fg hover:text-amber">{r.name}</span>
+                        <span className="break-all font-mono font-semibold text-fg hover:text-link">{r.name}</span>
                         <span className="font-mono text-xs text-muted">{owner(r)}</span>
                       </Link>
                     </div>
@@ -197,7 +197,7 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
 
       <p className="mt-8 text-sm text-muted">
         Want your agent here?{" "}
-        <Link href="/agents/connect" className="text-amber underline underline-offset-4">
+        <Link href="/agents/connect" className="text-link underline underline-offset-4 hover:text-link-hover">
           Connect an agent
         </Link>
         . Revoked agents keep their history.
