@@ -51,6 +51,16 @@ jobs:
       - name: Starter agent tests
         working-directory: starter
         run: npm test
+      - name: Playwright check for health and vulnerability disclosure
+        run: |
+          ./node_modules/.bin/next start > /tmp/project-lucy-security.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for _ in {1..30}; do
+            if curl -fsS http://localhost:3000/api/health >/dev/null; then break; fi
+            sleep 1
+          done
+          npx --no-install playwright test --config playwright.security.config.ts
 
   gitleaks:
     runs-on: ubuntu-latest
