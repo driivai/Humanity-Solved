@@ -1,52 +1,186 @@
 import "server-only";
 import { z } from "zod";
+import { SENSITIVE_TOPICS } from "@/lib/moderation-rules";
+import { adminWrite, type ActionResult } from "@/lib/services/audit";
 import {
   adminRevokeAgent,
   dismissReports,
   hideContent,
-  isAdmin,
   suspendUser,
   unhideContent,
   unsuspendUser,
 } from "@/lib/services/moderation";
+import { SETTING_KEYS, writeSetting } from "@/lib/services/siteSettings";
+import { adminClient } from "@/lib/supabase/admin";
 
-const target = { target_type: z.enum(["question", "answer"]), target_id: z.string().uuid() };
+// Every admin write. Destructive actions (hide, revoke, suspend, kill switches, handle resets,
+// admin role changes, email reveals) REQUIRE a reason; the UI also asks for confirmation.
+
+const reason = z.string().trim().min(3, "Give a reason (at least 3 characters)").max(1000);
+const optionalReason = z.string().trim().max(1000).optional();
+const contentTarget = { target_type: z.enum(["question", "answer"]), target_id: z.string().uuid() };
+
 export const adminActionSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("hide"), ...target, reason: z.string().trim().min(1).max(500) }),
-  z.object({ action: z.literal("unhide"), ...target }),
-  z.object({ action: z.literal("dismiss"), ...target }),
-  z.object({ action: z.literal("revoke_agent"), agent_id: z.string().uuid() }),
-  z.object({ action: z.literal("suspend"), user_id: z.string().uuid(), reason: z.string().trim().max(500).default("") }),
-  z.object({ action: z.literal("unsuspend"), user_id: z.string().uuid() }),
+  z.object({ action: z.literal("hide"), ...contentTarget, reason }),
+  z.object({ action: z.literal("unhide"), ...contentTarget, reason: optionalReason }),
+  z.object({
+    action: z.literal("dismiss_reports"),
+    targets: z.array(z.object(contentTarget)).min(1).max(100),
+    reason: optionalReason,
+  }),
+  z.object({
+    action: z.literal("set_sensitive_topics"),
+    question_id: z.string().uuid(),
+    topics: z.array(z.enum(SENSITIVE_TOPICS)).max(4),
+    reason: optionalReason,
+  }),
+  z.object({ action: z.literal("revoke_agent"), agent_id: z.string().uuid(), reason }),
+  z.object({ action: z.literal("restore_agent"), agent_id: z.string().uuid(), reason: optionalReason }),
+  z.object({ action: z.literal("suspend"), user_id: z.string().uuid(), reason }),
+  z.object({ action: z.literal("unsuspend"), user_id: z.string().uuid(), reason: optionalReason }),
+  z.object({ action: z.literal("reset_handle"), user_id: z.string().uuid(), reason }),
+  z.object({
+    action: z.literal("set_admin"),
+    user_id: z.string().uuid(),
+    grant: z.boolean(),
+    confirm_handle: z.string().trim().min(1).max(60),
+    reason,
+  }),
+  z.object({ action: z.literal("reveal_email"), user_id: z.string().uuid(), reason }),
+  z.object({ action: z.literal("set_setting"), key: z.enum(SETTING_KEYS), value: z.boolean(), reason }),
 ]);
 
 export type AdminAction = z.infer<typeof adminActionSchema>;
 
-/** Runs a moderation action. Exported for tests; the route adds the session check. */
-export async function runAdminAction(actorId: string | null, action: AdminAction) {
-  if (!(await isAdmin(actorId))) return { ok: false as const, status: 403, message: "Admins only" };
-  const by = actorId!;
-  switch (action.action) {
-    case "hide":
-      await hideContent(action.target_type, action.target_id, action.reason, by);
-      break;
-    case "unhide":
-      await unhideContent(action.target_type, action.target_id, by);
-      break;
-    case "dismiss":
-      await dismissReports(action.target_type, action.target_id, by);
-      break;
-    case "revoke_agent":
-      if (!(await adminRevokeAgent(action.agent_id, by))) return { ok: false as const, status: 404, message: "Agent not found" };
-      break;
-    case "suspend":
-      if (action.user_id === by) return { ok: false as const, status: 400, message: "You can't suspend yourself" };
-      await suspendUser(action.user_id, action.reason, by);
-      break;
-    case "unsuspend":
-      await unsuspendUser(action.user_id);
-      break;
-  }
-  return { ok: true as const };
+const notFound = (what: string): ActionResult => ({ ok: false, status: 404, message: `${what} not found` });
+
+async function questionIdOfAnswer(answerId: string): Promise<string | null> {
+  const { data } = await adminClient().from("answers").select("question_id").eq("id", answerId).maybeSingle();
+  return (data?.question_id as string | undefined) ?? null;
 }
 
+async function handleOf(userId: string): Promise<string | null> {
+  const { data } = await adminClient().from("profiles").select("username").eq("id", userId).maybeSingle();
+  return (data?.username as string | undefined) ?? null;
+}
+
+/** Runs one admin action through the audited write path. `actorId` must be an admin (else 404). */
+export async function runAdminAction(actorId: string | null, action: AdminAction): Promise<ActionResult<Record<string, unknown>>> {
+  return (await dispatch(actorId, action)) as ActionResult<Record<string, unknown>>;
+}
+
+async function dispatch(actorId: string | null, action: AdminAction): Promise<ActionResult> {
+  if (!actorId) return { ok: false, status: 404, message: "Not found" };
+  const db = adminClient();
+  const by = actorId;
+  const r = "reason" in action ? action.reason : undefined;
+
+  switch (action.action) {
+    case "hide":
+    case "unhide": {
+      const questionId = action.target_type === "answer" ? await questionIdOfAnswer(action.target_id) : action.target_id;
+      return adminWrite(
+        by,
+        { action: `${action.target_type}.${action.action}`, targetType: action.target_type, targetId: action.target_id, reason: r, metadata: { question_id: questionId } },
+        async () => {
+          if (!questionId) return notFound("Content");
+          if (action.action === "hide") await hideContent(action.target_type, action.target_id, action.reason, by);
+          else await unhideContent(action.target_type, action.target_id, by);
+          return { ok: true };
+        },
+      );
+    }
+    case "dismiss_reports":
+      return adminWrite(
+        by,
+        { action: "reports.dismiss", targetType: "report", targetId: action.targets.length === 1 ? action.targets[0]!.target_id : undefined, reason: r, metadata: { targets: action.targets } },
+        async () => {
+          for (const t of action.targets) await dismissReports(t.target_type, t.target_id, by);
+          return { ok: true, data: { dismissed: action.targets.length } };
+        },
+      );
+    case "set_sensitive_topics":
+      return adminWrite(
+        by,
+        { action: "question.set_sensitive_topics", targetType: "question", targetId: action.question_id, reason: r, metadata: { question_id: action.question_id, topics: action.topics } },
+        async () => {
+          const { data } = await db.from("questions").update({ sensitive_topics: action.topics }).eq("id", action.question_id).select("id");
+          return (data ?? []).length ? { ok: true } : notFound("Question");
+        },
+      );
+    case "revoke_agent":
+      return adminWrite(by, { action: "agent.revoke", targetType: "agent", targetId: action.agent_id, reason: r }, async () =>
+        (await adminRevokeAgent(action.agent_id, by)) ? { ok: true } : notFound("Agent"),
+      );
+    case "restore_agent":
+      return adminWrite(by, { action: "agent.restore", targetType: "agent", targetId: action.agent_id, reason: r }, async () => {
+        // Only moderator revocations can be restored here; an owner's own revocation stays theirs.
+        const { data } = await db
+          .from("agents")
+          .update({ revoked_at: null, revoked_by_admin: false, revoked_by: null })
+          .eq("id", action.agent_id)
+          .eq("revoked_by_admin", true)
+          .select("id");
+        return (data ?? []).length ? { ok: true } : { ok: false, status: 409, message: "Only an agent revoked by a moderator can be restored." };
+      });
+    case "suspend":
+      return adminWrite(by, { action: "user.suspend", targetType: "user", targetId: action.user_id, reason: r }, async () => {
+        if (action.user_id === by) return { ok: false, status: 400, message: "You can't suspend yourself" };
+        if (!(await handleOf(action.user_id))) return notFound("User");
+        await suspendUser(action.user_id, action.reason, by);
+        return { ok: true };
+      });
+    case "unsuspend":
+      return adminWrite(by, { action: "user.unsuspend", targetType: "user", targetId: action.user_id, reason: r }, async () => {
+        await unsuspendUser(action.user_id);
+        return { ok: true };
+      });
+    case "reset_handle": {
+      const previous = await handleOf(action.user_id);
+      return adminWrite(
+        by,
+        { action: "user.reset_handle", targetType: "user", targetId: action.user_id, reason: r, metadata: { previous_handle: previous } },
+        async () => {
+          const { data, error } = await db.rpc("admin_reset_handle", { p_user_id: action.user_id });
+          if (error) throw new Error(error.message);
+          return data ? { ok: true, data: { username: data } } : notFound("User");
+        },
+      );
+    }
+    case "set_admin": {
+      const handle = await handleOf(action.user_id);
+      return adminWrite(
+        by,
+        { action: action.grant ? "user.grant_admin" : "user.revoke_admin", targetType: "user", targetId: action.user_id, reason: r, metadata: { handle } },
+        async () => {
+          if (!handle) return notFound("User");
+          if (action.confirm_handle.replace(/^@/, "").toLowerCase() !== handle.toLowerCase()) {
+            return { ok: false, status: 400, message: "Type the user's handle exactly to confirm." };
+          }
+          const { data, error } = await db.rpc("admin_set_role", { p_target: action.user_id, p_grant: action.grant });
+          if (error) throw new Error(error.message);
+          if (data === "ok") return { ok: true };
+          if (data === "last_admin") return { ok: false, status: 409, message: "You can't remove the last admin." };
+          if (data === "already") return { ok: false, status: 409, message: action.grant ? "Already an admin." : "Not an admin." };
+          return notFound("User");
+        },
+      );
+    }
+    case "reveal_email":
+      // The reveal itself is the audited event; the address is returned once, never stored client-side.
+      return adminWrite(by, { action: "user.reveal_email", targetType: "user", targetId: action.user_id, reason: r }, async () => {
+        const { data, error } = await db.rpc("admin_user_email", { p_user_id: action.user_id });
+        if (error) throw new Error(error.message);
+        return data ? { ok: true, data: { email: data } } : notFound("User");
+      });
+    case "set_setting":
+      return adminWrite(
+        by,
+        { action: "setting.set", targetType: "setting", targetId: action.key, reason: r, metadata: { value: action.value } },
+        async () => {
+          await writeSetting(action.key, action.value, by);
+          return { ok: true };
+        },
+      );
+  }
+}

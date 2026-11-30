@@ -4,12 +4,21 @@ import { buildCsp, newNonce } from "@/lib/csp";
 import { apiError, payloadTooLarge } from "@/lib/http";
 import { maxBodyBytes } from "@/lib/limits";
 import { isCrossSiteRequest } from "@/lib/sameOrigin";
+import { PAUSED_MESSAGES, blockedByReadOnly, fetchSiteFlags } from "@/lib/siteFlags";
 
-// 0. API routes: rejects request bodies whose Content-Length is over the cap (413), and
-//    cross-site cookie-authenticated writes (403, CSRF).
+// 0. API routes: rejects request bodies whose Content-Length is over the cap (413),
+//    cross-site cookie-authenticated writes (403, CSRF), and writes in read-only mode (503).
 // 1. Sets a per-request nonce-based Content-Security-Policy on pages. Next.js reads
 //    the CSP from the request headers and adds the nonce to its own scripts.
 // 2. Refreshes the Supabase auth session cookie on page navigations.
+// 3. Admin console (/admin/*): anyone who isn't an admin gets the site's normal 404 (same status,
+//    headers and page as an unknown URL) before any admin page or metadata renders. Admin pages
+//    also check on the server (requireAdminPage).
+const isAdminPath = (p: string) => p === "/admin" || p.startsWith("/admin/");
+// Marks the gate's internal request for the not-found page. Honoured on EVERY page path, so
+// sending it yourself reveals nothing about /admin.
+const NOT_FOUND_MARKER = "x-lucy-404";
+
 export async function middleware(request: NextRequest) {
   // API: only the global request-size gate (no CSP nonce or session refresh needed).
   if (request.nextUrl.pathname.startsWith("/api/")) {
@@ -28,6 +37,10 @@ export async function middleware(request: NextRequest) {
       isCrossSiteRequest(request)
     ) {
       return apiError(403, "cross_site_request", "Cross-site requests are not allowed.");
+    }
+    // Read-only mode (admin kill switch): refuse every write except the admin console's.
+    if (blockedByReadOnly(request.method, path) && (await fetchSiteFlags())["read_only_mode"] === true) {
+      return apiError(503, "read_only", PAUSED_MESSAGES.readOnly, { "Retry-After": "300" });
     }
     return NextResponse.next();
   }
@@ -52,8 +65,36 @@ export async function middleware(request: NextRequest) {
     return res;
   };
 
+  if (request.headers.get(NOT_FOUND_MARKER) === "1") {
+    const res = NextResponse.rewrite(new URL("/_lucy-not-found", request.url), { request: { headers: requestHeaders } });
+    res.headers.set("Content-Security-Policy", csp);
+    return res;
+  }
+
+  // The site's own 404 for this same URL, fetched through the marker above. A plain rewrite would
+  // add an x-middleware-rewrite header that unknown URLs don't have, so we strip it here.
+  const notFound = async (): Promise<Response> => {
+    try {
+      const headers: Record<string, string> = { [NOT_FOUND_MARKER]: "1" };
+      for (const h of ["accept", "accept-language", "user-agent", "rsc", "next-router-prefetch", "next-router-state-tree", "next-url"]) {
+        const v = request.headers.get(h);
+        if (v) headers[h] = v;
+      }
+      const res = await fetch(request.nextUrl.href, { headers, cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(5000) });
+      if (res.status === 404) {
+        const out = new Headers(res.headers);
+        for (const h of ["x-middleware-rewrite", "content-encoding", "content-length", "transfer-encoding"]) out.delete(h);
+        return new Response(res.body, { status: 404, headers: out });
+      }
+    } catch {
+      // fall through to a minimal 404
+    }
+    return new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+  };
+  const adminPath = isAdminPath(request.nextUrl.pathname);
+
   let response = next();
-  if (!url || !key) return response;
+  if (!url || !key) return adminPath ? notFound() : response;
 
   const supabase = createServerClient(url, key, {
     cookies: {
@@ -69,7 +110,10 @@ export async function middleware(request: NextRequest) {
       },
     },
   });
-  await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (adminPath && !(user && (await supabase.rpc("is_admin")).data === true)) return notFound();
   return response;
 }
 
@@ -78,6 +122,9 @@ export const config = {
   // assets and prefetches (they don't need a nonce).
   matcher: [
     "/api/:path*",
+    // The admin gate runs for every admin request, prefetches included.
+    "/admin",
+    "/admin/:path*",
     {
       source: "/((?!api/|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2?)$).*)",
       missing: [

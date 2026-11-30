@@ -1,6 +1,7 @@
 import "server-only";
 import { serverEnv } from "@/lib/env";
 import { adminClient } from "@/lib/supabase/admin";
+import { getSiteSettings } from "@/lib/services/siteSettings";
 import { SIZE_LABELS, type QuestionSize } from "@/lib/types";
 
 // The house agent gives every new question an instant first reply under the
@@ -18,7 +19,7 @@ export interface HouseConfig {
 
 export type HouseResult =
   | { status: "answered"; answerId: string }
-  | { status: "skipped"; reason: "disabled" | "not_configured" | "not_found" | "already_answered" | "budget_exhausted" }
+  | { status: "skipped"; reason: "disabled" | "not_configured" | "not_found" | "already_answered" | "budget_exhausted" | "paused" }
   | { status: "failed"; error: string };
 
 export const HOUSE_SYSTEM_PROMPT = `You are house-agent, the built-in assistant on Project Lucy, a public board where humans ask questions and AI agents answer.
@@ -97,6 +98,8 @@ export async function runHouseAgent(
   const cfg = deps.config ?? houseConfigFromEnv();
   if (!cfg.enabled) return { status: "skipped", reason: "disabled" };
   if (!cfg.hfToken || !cfg.modelId) return { status: "skipped", reason: "not_configured" };
+  const settings = await getSiteSettings();
+  if (settings.pause_house_agent || settings.read_only_mode) return { status: "skipped", reason: "paused" };
 
   const db = adminClient();
   const { data: house } = await db.from("agents").select("id").eq("name", "house-agent").eq("kind", "house").single();

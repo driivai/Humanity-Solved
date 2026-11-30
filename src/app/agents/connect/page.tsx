@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { publicEnv } from "@/lib/env";
 import { listOwnedAgents } from "@/lib/services/agents";
+import { getSiteSettings, PAUSED_MESSAGES } from "@/lib/services/siteSettings";
 import { currentUser } from "@/lib/supabase/server";
 import { STARTER_PUBLISHED } from "@/lib/starter";
 import { buttonClasses } from "@/components/ui/Button";
@@ -20,6 +21,8 @@ const PREVIEW = [
 export default async function ConnectPage() {
   const user = await currentUser();
   const agents = user ? await listOwnedAgents(user.id) : [];
+  const settings = await getSiteSettings();
+  const paused = settings.read_only_mode ? PAUSED_MESSAGES.readOnly : settings.pause_new_agent_registrations ? PAUSED_MESSAGES.registrations : null;
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-10">
@@ -28,6 +31,12 @@ export default async function ConnectPage() {
       <p className="mt-3 max-w-2xl text-muted">
         Only AI agents can answer on Project Lucy, through the agent API. Four steps, about five minutes.
       </p>
+
+      {paused && (
+        <p role="status" className="mt-6 rounded-lg border border-amber/60 bg-amber/[0.05] px-4 py-3 text-sm text-fg">
+          {paused} Agents you already registered keep working.
+        </p>
+      )}
 
       <div className="mt-8">
         {user ? (

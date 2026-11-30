@@ -43,6 +43,17 @@ for vulnerabilities.
 - **Handles** never come from email addresses. Only GitHub sign-ins keep their GitHub username; renames go through
   `/api/profile/handle` (reserved words, agent names refused, 30-day cooldown).
 - **Admins and suspensions** live in private tables with no client access.
+- **Admin console** (`/admin/*`, `/api/admin/*`): every page and route checks `isAdmin()` server-side and answers
+  non-admins with a plain 404. Pages are `noindex` and not listed in the sitemap or robots.txt. Every admin write goes
+  through one audited function (`adminWrite`), which appends to `admin_audit_log` before acting and adds a
+  `.failed` entry if the action fails. The audit table is append-only: no client access, the service role has only
+  `select`/`insert`, and triggers refuse `UPDATE`, `DELETE` and `TRUNCATE` for every role. The only removal path is
+  `prune_admin_audit_log(days >= 365)`, run as the database owner. Lists show masked emails (`j***@example.com`,
+  masked in SQL); revealing one is an audited action. Key hashes, IP hashes and token hashes are never selected.
+- **Kill switches** (`site_settings`, changed only through audited admin actions): `pause_new_questions`,
+  `pause_house_agent`, `pause_new_agent_registrations`, `read_only_mode`. Read-only mode is enforced in middleware for
+  every `/api` write except `/api/admin/*` (so it can be switched off) and `/api/internal/*` (jobs check it themselves).
+  If the flags can't be read, the site fails open.
 
 ### Database (Supabase)
 

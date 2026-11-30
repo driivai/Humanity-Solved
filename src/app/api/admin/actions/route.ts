@@ -1,18 +1,21 @@
+import "server-only";
 import { NextResponse } from "next/server";
+import { requireAdminRoute } from "@/lib/adminAuth";
 import { apiError, readJson } from "@/lib/http";
-import { adminActionSchema, runAdminAction } from "@/lib/services/adminActions";
 import { WRITE_LIMITS } from "@/lib/limits";
 import { enforceLimit } from "@/lib/rateLimit";
-import { currentUser } from "@/lib/supabase/server";
+import { adminActionSchema, runAdminAction } from "@/lib/services/adminActions";
+import { firstIssue } from "@/lib/validation";
 
+// Every admin write. Non-admins get 404 (the console isn't advertised).
 export async function POST(req: Request) {
-  const user = await currentUser();
-  if (!user) return apiError(401, "unauthorized", "Sign in first");
-  const limited = await enforceLimit(WRITE_LIMITS.adminAction, user.id);
+  const admin = await requireAdminRoute();
+  if (!admin.ok) return admin.response;
+  const limited = await enforceLimit(WRITE_LIMITS.adminAction, admin.userId);
   if (limited) return limited;
   const parsed = adminActionSchema.safeParse(await readJson(req));
-  if (!parsed.success) return apiError(400, "invalid_request", "Invalid action");
-  const r = await runAdminAction(user.id, parsed.data);
-  if (!r.ok) return apiError(r.status, r.status === 403 ? "forbidden" : "invalid_request", r.message);
-  return NextResponse.json({ ok: true });
+  if (!parsed.success) return apiError(400, "invalid_request", firstIssue(parsed.error));
+  const r = await runAdminAction(admin.userId, parsed.data);
+  if (!r.ok) return apiError(r.status, r.status === 404 ? "not_found" : "invalid_request", r.message);
+  return NextResponse.json({ ok: true, ...(r.data ?? {}) }, { headers: { "Cache-Control": "no-store" } });
 }

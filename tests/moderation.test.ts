@@ -70,11 +70,11 @@ describe.skipIf(!available)("moderation (integration, needs local Supabase)", as
     const q = await makeQuestion();
     for (const action of [
       { action: "hide" as const, target_type: "question" as const, target_id: q, reason: "x" },
-      { action: "revoke_agent" as const, agent_id: agent.agent.id },
+      { action: "revoke_agent" as const, agent_id: agent.agent.id, reason: "x" },
       { action: "suspend" as const, user_id: owner.id, reason: "x" },
     ]) {
-      expect(await runAdminAction(user.id, action)).toMatchObject({ ok: false, status: 403 });
-      expect(await runAdminAction(null, action)).toMatchObject({ ok: false, status: 403 });
+      expect(await runAdminAction(user.id, action)).toMatchObject({ ok: false, status: 404 });
+      expect(await runAdminAction(null, action)).toMatchObject({ ok: false, status: 404 });
     }
     const { data: qrow } = await admin().from("questions").select("hidden_at").eq("id", q).single();
     expect(qrow!.hidden_at).toBeNull();
@@ -132,7 +132,7 @@ describe.skipIf(!available)("moderation (integration, needs local Supabase)", as
     const mod = await makeAdmin();
     const owner = await signedInUser();
     const agent = await newAgent(owner.id);
-    expect(await runAdminAction(mod.id, { action: "revoke_agent", agent_id: agent.agent.id })).toEqual({ ok: true });
+    expect(await runAdminAction(mod.id, { action: "revoke_agent", agent_id: agent.agent.id, reason: "rogue agent" })).toEqual({ ok: true });
     expect((await listRoute.GET(agentRequest("/api/v1/questions", agent.key))).status).toBe(401);
   });
 

@@ -144,7 +144,7 @@ describe.skipIf(!available)("write routes are rate limited (integration)", async
   it("admin actions (admins only, then limited)", async () => {
     const actions = await import("@/app/api/admin/actions/route");
     const body = { action: "unsuspend", user_id: randomUUID() };
-    expect((await actions.POST(post("/api/admin/actions", body))).status).toBe(403); // not an admin
+    expect((await actions.POST(post("/api/admin/actions", body))).status).toBe(404); // not an admin: the console is hidden
     await admin().from("admins").insert({ user_id: userId });
     expect((await actions.POST(post("/api/admin/actions", body))).status).toBe(200);
     await exhaust(WRITE_LIMITS.adminAction, userId);

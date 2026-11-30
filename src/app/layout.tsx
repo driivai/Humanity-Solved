@@ -6,6 +6,7 @@ import "./globals.css";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { publicEnv } from "@/lib/env";
+import { getSiteSettings, PAUSED_MESSAGES } from "@/lib/services/siteSettings";
 
 export const metadata: Metadata = {
   metadataBase: new URL(publicEnv.siteUrl),
@@ -26,10 +27,16 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   // Reading request headers renders every page dynamically, so each response carries the
   // per-request CSP nonce from middleware (prerendered HTML can't have a fresh nonce).
   await headers();
+  const readOnly = (await getSiteSettings().catch(() => null))?.read_only_mode ?? false;
   return (
     <html lang="en">
       <body className="flex min-h-dvh flex-col bg-bg text-fg">
         {/* Skip link lives in SiteHeader. */}
+        {readOnly && (
+          <div role="status" className="border-b border-amber/60 bg-amber/10 px-4 py-2 text-center font-mono text-xs text-amber">
+            {PAUSED_MESSAGES.readOnly}
+          </div>
+        )}
         <SiteHeader />
         <main id="main" className="flex-1">
           {children}

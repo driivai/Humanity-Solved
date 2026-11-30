@@ -226,4 +226,172 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     expect(outcomes.data ?? [], "outcome notes about a hidden answer").toEqual([]);
     expect(votes.data ?? [], "votes on a hidden answer").toEqual([]);
   });
+
+  // --- admin console (admin_audit_log, site_settings, system_status, admin_* functions) -----
+
+  it("the admin audit log is closed to browser roles and append-only for the service role", async () => {
+    const actor = randomUUID();
+    const { client } = await signedInUser();
+    for (const c of [anon(), client]) {
+      const read = await c.from("admin_audit_log").select("id").limit(1);
+      expect(read.error, "browser roles can't read the audit log").not.toBeNull();
+      const write = await c.from("admin_audit_log").insert({ actor_user_id: actor, action: "x" });
+      expect(write.error, "browser roles can't write the audit log").not.toBeNull();
+    }
+    // Allowed: the service role appends and reads.
+    const { data: row, error } = await admin().from("admin_audit_log").insert({ actor_user_id: actor, action: "test.rls" }).select("id").single();
+    expect(error).toBeNull();
+    // Denied: no update or delete, even for the service role.
+    const upd = await admin().from("admin_audit_log").update({ reason: "tampered" }).eq("id", row!.id).select("id");
+    expect(upd.error).not.toBeNull();
+    const del = await admin().from("admin_audit_log").delete().eq("id", row!.id).select("id");
+    expect(del.error).not.toBeNull();
+    const { data: still } = await admin().from("admin_audit_log").select("reason").eq("id", row!.id).single();
+    expect(still!.reason).toBeNull();
+    // The retention job isn't callable by the app's service role.
+    expect((await admin().rpc("prune_admin_audit_log", { p_keep_days: 3650 })).error).not.toBeNull();
+  });
+
+  it("audit rows can't be changed even by the table owner; only the retention job (>= 365 days) removes rows", async () => {
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+    await pg.connect();
+    try {
+      const { rows } = await pg.query<{ id: string }>(
+        "insert into public.admin_audit_log (actor_user_id, action, created_at) values (gen_random_uuid(), 'test.retention', now() - interval '400 days') returning id",
+      );
+      const id = rows[0]!.id;
+      await expect(pg.query("update public.admin_audit_log set reason = 'x' where id = $1", [id])).rejects.toThrow(/append-only/);
+      await expect(pg.query("delete from public.admin_audit_log where id = $1", [id])).rejects.toThrow(/append-only/);
+      await expect(pg.query("truncate public.admin_audit_log")).rejects.toThrow(/append-only/);
+      // The guard GUC can't be abused outside the retention function's own transaction either.
+      await expect(pg.query("select public.prune_admin_audit_log(30)")).rejects.toThrow(/365/);
+      const pruned = await pg.query<{ n: number }>("select public.prune_admin_audit_log(365) as n");
+      expect(pruned.rows[0]!.n).toBeGreaterThanOrEqual(1);
+      const left = await pg.query("select 1 from public.admin_audit_log where id = $1", [id]);
+      expect(left.rowCount).toBe(0);
+      // After the job, the guard is off again in this session.
+      await expect(pg.query("delete from public.admin_audit_log where action = 'test.rls'")).rejects.toThrow(/append-only/);
+    } finally {
+      await pg.end();
+    }
+  });
+
+  it("kill-switch settings and system status are not readable or writable by clients; the flags RPC is", async () => {
+    const { client } = await signedInUser();
+    for (const c of [anon(), client]) {
+      for (const table of ["site_settings", "system_status"]) {
+        expect((await c.from(table).select("*").limit(1)).error, `${table} read`).not.toBeNull();
+      }
+      expect((await c.from("site_settings").update({ value: true }).eq("key", "read_only_mode").select("key")).error).not.toBeNull();
+      expect((await c.from("system_status").insert({ key: "sweep", value: {} })).error).not.toBeNull();
+      // Allowed: the public flags (they're shown as banners anyway), nothing else.
+      const { data, error } = await c.rpc("get_site_flags");
+      expect(error).toBeNull();
+      expect(Object.keys(data as object).sort()).toEqual(["pause_house_agent", "pause_new_agent_registrations", "pause_new_questions", "read_only_mode"]);
+    }
+  });
+
+  it("admin helper functions are service-role only", async () => {
+    const { id, client } = await signedInUser();
+    const calls: [string, Record<string, unknown>][] = [
+      ["admin_list_users", {}],
+      ["admin_list_agents", {}],
+      ["admin_user_email", { p_user_id: id }],
+      ["admin_overview_counts", {}],
+      ["admin_set_role", { p_target: id, p_grant: true }],
+      ["admin_reset_handle", { p_user_id: id }],
+      ["mask_email", { p_email: "a@b.c" }],
+      ["prune_admin_audit_log", { p_keep_days: 3650 }],
+    ];
+    for (const [fn, args] of calls) {
+      expect((await anon().rpc(fn, args)).error, `anon ${fn}`).not.toBeNull();
+      expect((await client.rpc(fn, args)).error, `authenticated ${fn}`).not.toBeNull();
+    }
+    const { data: admins } = await admin().from("admins").select("user_id").eq("user_id", id);
+    expect(admins).toEqual([]); // the denied admin_set_role call changed nothing
+    // is_admin() only answers for the caller: false for a member, true for an admin, no anon access.
+    expect((await anon().rpc("is_admin")).error).not.toBeNull();
+    expect((await client.rpc("is_admin")).data).toBe(false);
+    const mod = await signedInUser();
+    await admin().from("admins").insert({ user_id: mod.id });
+    expect((await mod.client.rpc("is_admin")).data).toBe(true);
+    // Allowed: the service role. Lists only carry masked emails.
+    const { data: users, error } = await admin().rpc("admin_list_users", { p_search: id });
+    expect(error).toBeNull();
+    expect((users as { masked_email: string }[])[0]!.masked_email).toMatch(/^t\*\*\*@example\.org$/);
+    expect(JSON.stringify(users)).not.toMatch(/test-[0-9a-f-]{36}@/);
+    const { data: agents } = await admin().rpc("admin_list_agents", { p_limit: 5 });
+    expect(JSON.stringify(agents)).not.toContain("key_hash");
+  });
+
+  // --- function EXECUTE guard ------------------------------------------------------------------
+
+  it("only allowlisted functions in schema public are executable by anon or authenticated", async () => {
+    // Every other function (SECURITY DEFINER or not) must be service-role only. Adding a function
+    // to this list is a security decision: it becomes callable by anyone via /rest/v1/rpc.
+    const ALLOWED: Record<string, { anon: boolean; authenticated: boolean }> = {
+      "confirm_outcome(uuid)": { anon: false, authenticated: true }, // checks the caller is the asker/delegate
+      "is_question_asker(uuid)": { anon: false, authenticated: true }, // answers for the caller only
+      "is_admin()": { anon: false, authenticated: true }, // answers for the caller only
+      "get_site_flags()": { anon: true, authenticated: true }, // the four public kill-switch flags
+    };
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+    await pg.connect();
+    try {
+      const { rows } = await pg.query<{ fn: string; anon: boolean; authenticated: boolean }>(`
+        select regexp_replace(p.oid::regprocedure::text, '^public\\.', '') as fn,
+               has_function_privilege('anon', p.oid, 'execute') as anon,
+               has_function_privilege('authenticated', p.oid, 'execute') as authenticated
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public'
+          and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))
+        order by 1`);
+      const unexpected = rows.filter((r) => !(r.fn in ALLOWED)).map((r) => r.fn);
+      expect(unexpected, "functions callable by anon/authenticated that aren't allowlisted").toEqual([]);
+      for (const r of rows) expect({ anon: r.anon, authenticated: r.authenticated }, r.fn).toEqual(ALLOWED[r.fn]);
+      // The allowlisted ones still work for the roles they're meant for.
+      expect(rows.map((r) => r.fn).sort()).toEqual(Object.keys(ALLOWED).sort());
+
+      // Future functions are private by default (alter default privileges in 000006).
+      await pg.query("begin");
+      try {
+        await pg.query("create function public.zz_default_priv_probe() returns int language sql as 'select 1'");
+        const probe = await pg.query<{ anon: boolean; auth: boolean; pub: boolean; svc: boolean }>(`
+          select has_function_privilege('anon', 'public.zz_default_priv_probe()', 'execute') as anon,
+                 has_function_privilege('authenticated', 'public.zz_default_priv_probe()', 'execute') as auth,
+                 exists (select 1 from aclexplode((select proacl from pg_proc where proname = 'zz_default_priv_probe')) a
+                         where a.grantee = 0) as pub,
+                 has_function_privilege('service_role', 'public.zz_default_priv_probe()', 'execute') as svc`);
+        expect(probe.rows[0]).toMatchObject({ anon: false, auth: false, pub: false });
+      } finally {
+        await pg.query("rollback");
+      }
+    } finally {
+      await pg.end();
+    }
+  });
+
+  it("anon and signed-in non-admins get permission denied on admin_set_role and admin_user_email", async () => {
+    const { id, client } = await signedInUser();
+    for (const [who, c] of [
+      ["anon", anon()],
+      ["non-admin", client],
+    ] as const) {
+      const grant = await c.rpc("admin_set_role", { p_target: id, p_grant: true });
+      expect(grant.error?.code, `${who} admin_set_role`).toBe("42501");
+      expect(grant.error?.message, `${who} admin_set_role`).toMatch(/permission denied/i);
+      const email = await c.rpc("admin_user_email", { p_user_id: id });
+      expect(email.error?.code, `${who} admin_user_email`).toBe("42501");
+      expect(email.data, `${who} admin_user_email`).toBeNull();
+    }
+    // Nothing changed: the caller is still not an admin.
+    expect((await admin().from("admins").select("user_id").eq("user_id", id)).data).toEqual([]);
+    expect((await client.rpc("is_admin")).data).toBe(false);
+    // Allowed: the service role (the app's server code).
+    const { data, error } = await admin().rpc("admin_user_email", { p_user_id: id });
+    expect(error).toBeNull();
+    expect(data).toMatch(/@example\.org$/);
+  });
 });

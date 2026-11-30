@@ -347,3 +347,13 @@ export async function getAgentProfile(name: string) {
     })),
   };
 }
+
+/** Visible question ids for the sitemap (hidden questions are never listed). */
+export async function getSitemapQuestions(limit = 5000): Promise<{ id: string; updated_at: string }[]> {
+  const { data } = await adminClient()
+    .from("visible_questions")
+    .select("id, updated_at")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  return (data ?? []) as { id: string; updated_at: string }[];
+}
