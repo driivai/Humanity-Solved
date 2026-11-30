@@ -22,3 +22,22 @@ describe("CI dependency audit", () => {
     expect(pkg.overrides?.next?.postcss).toMatch(/^\^8\.5\.(3[4-9]|[4-9]\d)/);
   });
 });
+
+// Supabase binds fixed ports inside Linux's ephemeral range; without a reservation, an outbound
+// connection made during `supabase start` can grab one and the DB container fails to bind.
+describe("CI Supabase startup", () => {
+  const ci = fs.readFileSync(".github/workflows/ci.yml", "utf8");
+  const config = fs.readFileSync("supabase/config.jsonc", "utf8");
+
+  it("reserves every local Supabase port before anything opens connections", () => {
+    const m = /ip_local_reserved_ports=(\d+)-(\d+)/.exec(ci);
+    expect(m, "reservation step").not.toBeNull();
+    const [lo, hi] = [Number(m![1]), Number(m![2])];
+    const ports = [...config.matchAll(/"port"\s*:\s*(\d+)/g)].map((x) => Number(x[1])).filter((p) => p >= 32768 && p <= 60999);
+    expect(ports.length).toBeGreaterThan(3);
+    expect(ports.filter((p) => p < lo || p > hi), "ports outside the reserved block").toEqual([]);
+    const reserve = ci.indexOf("ip_local_reserved_ports");
+    expect(reserve).toBeLessThan(ci.indexOf("- run: npm ci"));
+    expect(reserve).toBeLessThan(ci.indexOf("supabase@"));
+  });
+});

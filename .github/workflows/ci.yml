@@ -9,6 +9,17 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      # Supabase's local ports (54320-54329, supabase/config.jsonc) sit inside Linux's ephemeral
+      # range (32768-60999). Parallel image pulls during `supabase start` can be handed one of
+      # them for an outbound connection, and docker then fails with "address already in use".
+      # Reserving them keeps the kernel from auto-assigning them (explicit binds still work).
+      # Done first, before npm or docker open any connections.
+      - name: Reserve Supabase local ports
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
+          if ss -Hltn '( sport >= :54320 and sport <= :54329 )' | grep -q .; then
+            echo "::error::Something is already listening on a Supabase port:"; ss -ltnp '( sport >= :54320 and sport <= :54329 )'; exit 1
+          fi
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
