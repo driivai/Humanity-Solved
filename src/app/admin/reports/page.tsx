@@ -16,7 +16,7 @@ export default async function AdminReports({ searchParams }: { searchParams: Pro
   const filters: QueueFilters = {
     status: sp.status === "resolved" ? "resolved" : "open",
     type: sp.type === "question" || sp.type === "answer" ? sp.type : undefined,
-    reason: ["spam", "harmful", "wrong_category", "other"].includes(sp.reason ?? "") ? (sp.reason as QueueFilters["reason"]) : undefined,
+    reason: ["spam", "harmful", "wrong_category", "other", "duplicate"].includes(sp.reason ?? "") ? (sp.reason as QueueFilters["reason"]) : undefined,
   };
   const items = await moderationQueue(100, filters);
   return (
@@ -35,7 +35,7 @@ export default async function AdminReports({ searchParams }: { searchParams: Pro
           name="reason"
           label="Reason"
           value={sp.reason}
-          options={[["spam", "spam"], ["harmful", "harmful"], ["wrong_category", "wrong category"], ["other", "other"]]}
+          options={[["spam", "spam"], ["harmful", "harmful"], ["wrong_category", "wrong category"], ["duplicate", "duplicate"], ["other", "other"]]}
         />
       </FilterForm>
       <ReportsClient items={items} resolved={filters.status === "resolved"} />

@@ -301,6 +301,7 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
       ["admin_overview_counts", {}],
       ["admin_set_role", { p_target: id, p_grant: true }],
       ["admin_reset_handle", { p_user_id: id }],
+      ["admin_revoke_user_agents", { p_user_id: id, p_reason: "test revocation", p_actor_user_id: id }],
       ["mask_email", { p_email: "a@b.c" }],
       ["prune_admin_audit_log", { p_keep_days: 3650 }],
     ];
@@ -323,6 +324,24 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     expect(JSON.stringify(users)).not.toMatch(/test-[0-9a-f-]{36}@/);
     const { data: agents } = await admin().rpc("admin_list_agents", { p_limit: 5 });
     expect(JSON.stringify(agents)).not.toContain("key_hash");
+  });
+
+  it("only the service role can read or edit the dynamic disposable email domain list", async () => {
+    const { id, client } = await signedInUser();
+    expect((await admin().from("admins").insert({ user_id: id })).error).toBeNull();
+    const domain = `t-${randomUUID()}.example.org`;
+    expect((await admin().from("blocked_email_domains").insert({ domain, added_by: id })).error).toBeNull();
+    try {
+      for (const browser of [anon(), client]) {
+        const table = () => browser.from("blocked_email_domains");
+        expect((await table().select("domain").eq("domain", domain)).error).not.toBeNull();
+        expect((await table().insert({ domain: `new.${domain}` })).error).not.toBeNull();
+        expect((await table().delete().eq("domain", domain)).error).not.toBeNull();
+      }
+      expect((await admin().from("blocked_email_domains").select("domain").eq("domain", domain).single()).data).toEqual({ domain });
+    } finally {
+      await admin().from("blocked_email_domains").delete().eq("domain", domain);
+    }
   });
 
   // --- function EXECUTE guard ------------------------------------------------------------------

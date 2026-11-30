@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic";
 type SP = { actor?: string; action?: string; target_type?: string; target?: string; from?: string; to?: string; page?: string };
 const PAGE = 50;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TARGET_TYPES = ["question", "answer", "agent", "user", "setting", "report", "email_domain"];
 
 export default async function AdminAudit({ searchParams }: { searchParams: Promise<SP> }) {
   await requireAdminPage();
@@ -20,7 +21,7 @@ export default async function AdminAudit({ searchParams }: { searchParams: Promi
   const { rows, total } = await listAudit({
     actor: sp.actor?.trim().slice(0, 60) || undefined,
     action: sp.action?.trim().slice(0, 80) || undefined,
-    targetType: ["question", "answer", "agent", "user", "setting", "report"].includes(sp.target_type ?? "") ? sp.target_type : undefined,
+    targetType: TARGET_TYPES.includes(sp.target_type ?? "") ? sp.target_type : undefined,
     targetId: sp.target?.trim().slice(0, 200) || undefined,
     from: sp.from && DATE.test(sp.from) ? sp.from : undefined,
     to: sp.to && DATE.test(sp.to) ? sp.to : undefined,
@@ -33,7 +34,7 @@ export default async function AdminAudit({ searchParams }: { searchParams: Promi
       <FilterForm resetHref="/admin/audit">
         <TextFilter name="actor" label="Actor" value={sp.actor} placeholder="@handle or id" />
         <TextFilter name="action" label="Action" value={sp.action} placeholder="e.g. user. or agent.revoke" />
-        <SelectFilter name="target_type" label="Target type" value={sp.target_type} options={["question", "answer", "agent", "user", "setting", "report"].map((t) => [t, t])} />
+        <SelectFilter name="target_type" label="Target type" value={sp.target_type} options={TARGET_TYPES.map((t) => [t, t])} />
         <TextFilter name="target" label="Target id" value={sp.target} />
         <label className="flex flex-col gap-1">
           <span className="font-mono text-xs uppercase tracking-wide text-muted">From</span>
@@ -65,6 +66,7 @@ export default async function AdminAudit({ searchParams }: { searchParams: Promi
           {rows.map((r) => {
             const href = auditTargetHref(r);
             const failed = r.action.endsWith(".failed");
+            const domain = r.target_type === "email_domain" && typeof r.metadata.domain === "string" ? r.metadata.domain : undefined;
             return (
               <tr key={r.id}>
                 <td className={`${td} whitespace-nowrap font-mono text-xs text-muted`}>{fmt(r.created_at)}</td>
@@ -74,8 +76,8 @@ export default async function AdminAudit({ searchParams }: { searchParams: Promi
                   {r.target_type ? (
                     href ? (
                       <Link href={href} className="underline underline-offset-4">
-                        {r.target_type}
-                        {r.target_id ? ` ${r.target_id.length > 12 ? r.target_id.slice(0, 8) + "…" : r.target_id}` : ""}
+                        {domain ?? r.target_type}
+                        {!domain && r.target_id ? ` ${r.target_id.length > 12 ? r.target_id.slice(0, 8) + "…" : r.target_id}` : ""}
                       </Link>
                     ) : (
                       r.target_type

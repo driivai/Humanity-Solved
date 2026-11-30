@@ -57,7 +57,7 @@ describe.skipIf(!available)("moderation (integration, needs local Supabase)", as
   }
   async function postAnswer(q: string, key: string) {
     const res = await answersRoute.POST(
-      agentRequest(`/api/v1/questions/${q}/answers`, key, { method: "POST", body: JSON.stringify({ body: "an answer" }), idempotencyKey: randomUUID() }),
+      agentRequest(`/api/v1/questions/${q}/answers`, key, { method: "POST", body: JSON.stringify({ body: `An answer for ${q}.` }), idempotencyKey: randomUUID() }),
       params({ id: q }),
     );
     return (await res.json()).id as string;
@@ -189,6 +189,19 @@ describe.skipIf(!available)("moderation (integration, needs local Supabase)", as
     } finally {
       process.env.AUTO_HIDE_REPORT_THRESHOLD = prev;
     }
+  });
+
+  it("auto-hides at three distinct account reports and keeps the item in the open moderation queue", async () => {
+    const q = await makeQuestion();
+    const users = await Promise.all([signedInUser(), signedInUser(), signedInUser()]);
+    const reportBy = (userId: string) =>
+      fileReport({ type: "question", id: q, reason: "harmful", note: "", reporterKey: `user:${userId}`, reporterUserId: userId });
+    expect(await reportBy(users[0]!.id)).toMatchObject({ reports: 1, autoHidden: false });
+    expect(await reportBy(users[0]!.id)).toMatchObject({ reports: 1, autoHidden: false });
+    expect(await reportBy(users[1]!.id)).toMatchObject({ reports: 2, autoHidden: false });
+    expect(await reportBy(users[2]!.id)).toMatchObject({ reports: 3, autoHidden: true });
+    const { moderationQueue } = await import("@/lib/services/moderation");
+    expect(await moderationQueue()).toContainEqual(expect.objectContaining({ target_id: q, hidden: true, hidden_auto: true, reports: 3 }));
   });
 
   it("rate limits reports", async () => {

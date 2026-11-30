@@ -113,6 +113,8 @@ export function auditTargetHref(row: { target_type: string | null; target_id: st
       return id ? `/admin/users?q=${id}` : null;
     case "setting":
       return "/admin/system";
+    case "email_domain":
+      return "/admin/email-domains";
     case "report":
       return "/admin/reports?status=resolved";
     default:

@@ -86,6 +86,8 @@ describe("admin console access rules (static)", () => {
     const destructive = [
       { action: "hide", target_type: "question", target_id: id },
       { action: "revoke_agent", agent_id: id },
+      { action: "revoke_user_agents", user_id: id },
+      { action: "set_blocked_email_domain", domain: "example.org", blocked: true },
       { action: "suspend", user_id: id },
       { action: "reset_handle", user_id: id },
       { action: "set_admin", user_id: id, grant: false, confirm_handle: "x" },
@@ -198,6 +200,7 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
       ["agents", async () => (await import("@/app/admin/agents/page")).default({ searchParams: Promise.resolve({}) })],
       ["agent", async () => (await import("@/app/admin/agents/[id]/page")).default({ params: Promise.resolve({ id }) })],
       ["users", async () => (await import("@/app/admin/users/page")).default({ searchParams: Promise.resolve({}) })],
+      ["email domains", async () => (await import("@/app/admin/email-domains/page")).default({ searchParams: Promise.resolve({}) })],
       ["audit", async () => (await import("@/app/admin/audit/page")).default({ searchParams: Promise.resolve({}) })],
       ["system", async () => (await import("@/app/admin/system/page")).default()],
     ];
@@ -248,6 +251,62 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
     expect(susp).toEqual([]);
   });
 
+  it("revokes all of a user's current agents, including owner-revoked agents, after recording an audit row", async () => {
+    const moderator = await makeAdmin();
+    const target = await signedInUser();
+    const unrelated = await signedInUser();
+    const active = await newAgent(target.id);
+    const inactive = await newAgent(target.id);
+    const other = await newAgent(unrelated.id);
+    const { revokeAgentKey, rotateAgentKey } = await import("@/lib/services/agents");
+    const previouslyRevoked = await revokeAgentKey(target.id, inactive.agent.id);
+    expect(previouslyRevoked?.revoked_at).toBeTruthy();
+
+    const denied = await admin().rpc("admin_revoke_user_agents", {
+      p_user_id: target.id, p_reason: "test revocation", p_actor_user_id: unrelated.id,
+    });
+    expect(denied.error?.code).toBe("42501");
+    caller.userId = moderator.id;
+    const request = { action: "revoke_user_agents", user_id: target.id, reason: "Automated abuse" };
+    const response = await actionsRoute.POST(post(request));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, revoked: 2 });
+    expect(await auditFor(moderator.id)).toMatchObject([
+      { action: "user.revoke_agents", target_type: "user", target_id: target.id, reason: "Automated abuse" },
+    ]);
+
+    const { data: owned } = await admin().from("agents").select("id, revoked_by, revoked_at, revoked_by_admin").eq("owner_user_id", target.id);
+    expect(owned).toHaveLength(2);
+    expect(owned).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: active.agent.id, revoked_by: moderator.id, revoked_at: expect.any(String), revoked_by_admin: true }),
+      expect.objectContaining({ id: inactive.agent.id, revoked_by: moderator.id, revoked_at: previouslyRevoked?.revoked_at, revoked_by_admin: true }),
+    ]));
+    expect((await admin().from("agents").select("revoked_at").eq("id", other.agent.id).single()).data?.revoked_at).toBeNull();
+    expect(await rotateAgentKey(target.id, inactive.agent.id)).toMatchObject({ ok: false, code: "revoked_by_moderator" });
+    expect(await (await actionsRoute.POST(post(request))).json()).toEqual({ ok: true, revoked: 0 });
+  });
+
+  it("normalizes, adds and removes custom email domains through audited admin actions", async () => {
+    const moderator = await makeAdmin();
+    caller.userId = moderator.id;
+    const domain = `throwaway-${randomUUID()}.example.org`;
+    const change = (blocked: boolean) => actionsRoute.POST(post({
+      action: "set_blocked_email_domain", domain: domain.toUpperCase(), blocked, reason: "Fixture validation",
+    }));
+    try {
+      expect((await change(true)).status).toBe(200);
+      expect((await admin().from("blocked_email_domains").select("added_by").eq("domain", domain).single()).data?.added_by).toBe(moderator.id);
+      expect((await change(false)).status).toBe(200);
+      expect((await admin().from("blocked_email_domains").select("domain").eq("domain", domain)).data).toEqual([]);
+      expect(await auditFor(moderator.id)).toMatchObject([
+        { action: "email_domain.block", target_type: "email_domain", target_id: domain, reason: "Fixture validation" },
+        { action: "email_domain.unblock", target_type: "email_domain", target_id: domain, reason: "Fixture validation" },
+      ]);
+    } finally {
+      await admin().from("blocked_email_domains").delete().eq("domain", domain);
+    }
+  });
+
   it("the header shows the Admin link only to admins", async () => {
     const { SiteHeader } = await import("@/components/SiteHeader");
     // Collect every nav href from the rendered element tree.
@@ -279,6 +338,7 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
       { action: "dismiss_reports", targets: [{ target_type: "question", target_id: q }] },
       { action: "set_sensitive_topics", question_id: q, topics: ["medical"] },
       { action: "revoke_agent", agent_id: agent.agent.id, reason: "rogue" },
+      { action: "revoke_user_agents", user_id: owner.id, reason: "rogue" },
       { action: "restore_agent", agent_id: agent.agent.id },
       { action: "suspend", user_id: owner.id, reason: "abuse" },
       { action: "unsuspend", user_id: owner.id },
@@ -286,6 +346,7 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
       { action: "set_admin", user_id: user.id, grant: true, confirm_handle: "x", reason: "make me admin" },
       { action: "reveal_email", user_id: owner.id, reason: "curious" },
       { action: "set_setting", key: "read_only_mode", value: true, reason: "lol" },
+      { action: "set_blocked_email_domain", domain: "non-admin.example", blocked: true, reason: "fixture" },
     ].map((a) => adminActionSchema.parse(a));
     expect(actions.length).toBe(adminActionSchema.options.length); // covers every action
     for (const a of actions) {

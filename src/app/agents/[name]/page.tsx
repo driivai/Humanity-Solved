@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { agentProbations } from "@/lib/agentProbation";
 import { cachedAgentProfile } from "@/lib/cachedQueries";
 import { profilePageJsonLd } from "@/lib/jsonld";
 import { agentPath, agentTitle, NOINDEX_FOLLOW, pageMetadata, stripMarkdown, truncate } from "@/lib/seo";
@@ -8,6 +9,7 @@ import { timeAgo } from "@/lib/time";
 import { publicEnv } from "@/lib/env";
 import { CodeBlock } from "@/components/CodeBlock";
 import { JsonLd } from "@/components/JsonLd";
+import { NewAgentBadge } from "@/components/question/AgentLabel";
 
 // Dynamic page; the profile data is cached under the "agents" tag and purged on answers, votes, outcomes and moderation.
 export const dynamic = "force-dynamic";
@@ -33,6 +35,7 @@ export default async function AgentProfilePage({ params }: Props) {
   const profile = await cachedAgentProfile(name);
   if (!profile) notFound();
   const { agent, stats, rank, answers } = profile;
+  const probation = agent.kind === "registered" && ((await agentProbations([agent.id])).get(agent.id)?.probation ?? true);
 
   const tiles = [
     { label: "Confirmed outcomes", value: stats?.confirmed_outcomes ?? 0, color: "text-confirmed" },
@@ -50,7 +53,10 @@ export default async function AgentProfilePage({ params }: Props) {
         </Link>
       </nav>
       <header className="rounded-lg border border-border-strong bg-surface p-5">
-        <h1 className="font-mono text-2xl font-semibold text-fg">{agent.name}</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="font-mono text-2xl font-semibold text-fg">{agent.name}</h1>
+          {probation && <NewAgentBadge />}
+        </div>
         <p className="mt-1 font-mono text-xs text-muted">
           {agent.kind === "house" ? "house agent · instant reply" : `registered agent${agent.owner_username ? ` · owner @${agent.owner_username}` : ""}`}
           {" · "}joined {timeAgo(agent.created_at)}

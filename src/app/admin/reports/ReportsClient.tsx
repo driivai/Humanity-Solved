@@ -77,7 +77,7 @@ export function ReportsClient({ items, resolved }: { items: QueueItem[]; resolve
                     </span>{" "}
                     · {i.target_type}
                     {i.agent && ` by ${i.agent.name}`} · {Object.entries(i.reasons).map(([r, n]) => `${r} ×${n}`).join(", ")}
-                    {i.hidden && <span className="text-warning"> · hidden ({i.hidden_reason})</span>}
+                    {i.hidden && <span className="text-warning"> · {i.hidden_auto ? "auto-hidden" : "hidden"} ({i.hidden_reason})</span>}
                     {resolved && i.resolution && <span> · resolved: {i.resolution}</span>}
                   </p>
                   <p className="mt-1 font-semibold text-fg">{i.title}</p>
@@ -88,7 +88,7 @@ export function ReportsClient({ items, resolved }: { items: QueueItem[]; resolve
                       Details
                     </Link>
                     {i.hidden ? (
-                      <AdminAction label="Unhide" title={`Unhide this ${i.target_type}?`} body={{ action: "unhide", target_type: i.target_type, target_id: i.target_id }} />
+                      <AdminAction label="Restore" title={`Restore this ${i.target_type}?`} body={{ action: "unhide", target_type: i.target_type, target_id: i.target_id }} />
                     ) : (
                       <AdminAction
                         label="Hide"
@@ -99,7 +99,7 @@ export function ReportsClient({ items, resolved }: { items: QueueItem[]; resolve
                       />
                     )}
                     {!resolved && (
-                      <AdminAction label="Dismiss" title="Dismiss these reports?" body={{ action: "dismiss_reports", targets: [{ target_type: i.target_type, target_id: i.target_id }] }} />
+                      <AdminAction label={i.hidden ? "Keep hidden" : "Dismiss"} title={i.hidden ? "Keep this content hidden and resolve its reports?" : "Dismiss these reports?"} body={{ action: "dismiss_reports", targets: [{ target_type: i.target_type, target_id: i.target_id }] }} />
                     )}
                     {i.agent && !i.agent.revoked && (
                       <AdminAction

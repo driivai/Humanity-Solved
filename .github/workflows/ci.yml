@@ -36,6 +36,23 @@ jobs:
         run: npm run env:local
       - run: npm test
       - run: npm run build
+      - name: Install Chromium for local smoke tests
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Exercise production smoke checks against the local fixture
+        run: |
+          export SMOKE_BASE_URL=http://localhost:3000
+          export SMOKE_PUBLIC_QUESTION_ID=00000000-0000-4000-8000-000000000001
+          export SMOKE_AGENT_KEY="$(node -e 'process.stdout.write("lucy_" + require("node:crypto").randomBytes(20).toString("hex"))')"
+          node --env-file=.env.local scripts/configure-smoke-agent.mjs
+          ./node_modules/.bin/next start > /tmp/project-lucy-smoke.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for _ in {1..30}; do
+            if curl -fsS "$SMOKE_BASE_URL" >/dev/null; then break; fi
+            sleep 1
+          done
+          npm run smoke
+          npm run smoke -- -g 'the private canary'
       - name: Starter agent install
         working-directory: starter
         run: npm ci

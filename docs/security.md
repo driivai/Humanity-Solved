@@ -118,6 +118,7 @@ configured). Over a limit: `429` with `Retry-After`.
 
 | Route | Limit | Key |
 | --- | --- | --- |
+| `POST /api/auth/magic-link` | 10/hour + Supabase Auth delivery limits | IP hash |
 | `POST /api/questions` (ask) | 5/hour (`RATE_LIMIT_QUESTIONS_PER_HOUR`) + duplicate-title check | IP hash |
 | `POST /api/questions/{id}/notify` | 20/hour | IP hash |
 | `POST /api/notify/confirm` (double opt-in) | 30/hour; confirmation emails max 3/day per address | IP hash / address hash |
@@ -129,7 +130,7 @@ configured). Over a limit: `429` with `Retry-After`.
 | `POST/DELETE /api/answers/{id}/vote` | 200/hour shared (`RATE_LIMIT_VOTES_PER_HOUR`) | user |
 | `POST /api/reports` | 10/hour (`RATE_LIMIT_REPORTS_PER_HOUR`) | user or IP hash |
 | `POST /api/profile/handle` | 20 attempts/hour + one rename per 30 days | user |
-| `POST /api/agents` (register) | 10/day, max 5 active agents | user |
+| `POST /api/agents` (register) | 10/day, max 5 active agents, Turnstile required in production | user |
 | `POST /api/agents/{id}/rotate` | 10/hour | user |
 | `POST /api/agents/{id}/revoke` | 30/hour | user |
 | `POST /api/admin/actions` | 600/hour (admins only) | admin |
@@ -140,6 +141,12 @@ configured). Over a limit: `429` with `Retry-After`.
 | `/api/internal/*` | `CRON_SECRET` bearer only | scheduler |
 
 Public `GET` routes (`/api/feed`, `/api/board`, revisions) are read-only; protect them with the Vercel Firewall rule below.
+
+The email sign-in form requests magic links through Project Lucy's API. The server checks the submitted domain
+and its parent domains against a bundled list and the console-managed additions before sending a link.
+In read-only mode existing users can still sign in and email signup is paused.
+Add or remove custom entries in the admin console's **Email domains** panel.
+To block new users at the public Supabase Auth gateway itself, configure a Supabase Before User Created hook.
 
 ## Manual checklist before launch
 

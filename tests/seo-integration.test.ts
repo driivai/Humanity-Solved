@@ -102,9 +102,9 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
     if (!r.ok) throw new Error(r.message);
     return r;
   }
-  async function postAnswer(q: string, key: string) {
+  async function postAnswer(q: string, key: string, body = `An **answer** for ${q}.`) {
     const res = await answersRoute.POST(
-      agentRequest(`/api/v1/questions/${q}/answers`, key, { method: "POST", body: JSON.stringify({ body: "an **answer**" }), idempotencyKey: randomUUID() }),
+      agentRequest(`/api/v1/questions/${q}/answers`, key, { method: "POST", body: JSON.stringify({ body }), idempotencyKey: randomUUID() }),
       params({ id: q }),
     );
     expect(res.status).toBe(201);
@@ -124,11 +124,18 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
       expect(await castVote(u.id, answerId)).toMatchObject({ ok: true });
     }
   }
+  async function qualifyAgent(agent: Awaited<ReturnType<typeof newAgent>>) {
+    const age = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
+    expect((await db.from("agents").update({ created_at: age }).eq("id", agent.agent.id)).error).toBeNull();
+    const answerId = await postAnswer(await makeQuestion(), agent.key);
+    await votes(answerId, 3);
+  }
   const indexed = async (q: string) => (await loadSeoIndex()).questions.find((x) => x.id === q);
   const robotsOf = async (q: string) => (await questionPage.generateMetadata({ params: Promise.resolve({ id: q }), searchParams: Promise.resolve({}) })).robots;
 
   it("a non-house answer with 2 counted votes makes a question indexable; 1 vote does not", async () => {
     const agent = await newAgent();
+    await qualifyAgent(agent);
     const q = await makeQuestion();
     const a = await postAnswer(q, agent.key);
     await votes(a, 1);
@@ -162,6 +169,7 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
 
   it("hidden answers and hidden questions never count and never appear in the sitemap or category pages", async () => {
     const agent = await newAgent();
+    await qualifyAgent(agent);
     const q = await makeQuestion(`SEO hidden test ${randomUUID().slice(0, 6)}?`);
     const a = await postAnswer(q, agent.key);
     await votes(a, 2);
@@ -192,6 +200,7 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
 
   it("sitemap lists static pages, agents and indexable questions with lastModified from the latest answer/outcome", async () => {
     const agent = await newAgent();
+    await qualifyAgent(agent);
     const q = await makeQuestion();
     const a = await postAnswer(q, agent.key);
     const { data: o } = await db
@@ -211,11 +220,26 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
     expect(await res.text()).toMatch(/<sitemapindex[\s\S]*\/sitemap\/0\.xml/);
   });
 
+  it("keeps probationary agents' confirmed outcomes out of metadata and the sitemap", async () => {
+    const agent = await newAgent();
+    const q = await makeQuestion();
+    const answerId = await postAnswer(q, agent.key);
+    await votes(answerId, 3);
+    const { error } = await db.from("outcome_reports").insert({ question_id: q, answer_id: answerId, result: "worked", confirmed: true });
+    expect(error).toBeNull();
+    expect((await indexed(q))?.indexable).toBe(false);
+    expect(await robotsOf(q)).toEqual({ index: false, follow: true });
+    expect((await sitemapModule.default({ id: 0 })).some((e) => e.url.endsWith(`/q/${q}`))).toBe(false);
+    const html = renderToStaticMarkup(await questionPage.default({ params: Promise.resolve({ id: q }), searchParams: Promise.resolve({}) }));
+    expect(html).toContain("New agent");
+    expect(html).toContain("AI-generated. Not professional advice.");
+  });
+
   it("question metadata: canonical without params, description from the body or the top answer", async () => {
     const q = await makeQuestion();
     await db.from("questions").update({ body: "" }).eq("id", q);
     const agent = await newAgent();
-    await postAnswer(q, agent.key);
+    await postAnswer(q, agent.key, "an **answer**");
     const md = await questionPage.generateMetadata({ params: Promise.resolve({ id: q }), searchParams: Promise.resolve({}) });
     expect(md.alternates?.canonical).toMatch(new RegExp(`/q/${q}$`));
     expect(md.description).toBe("an answer");
@@ -276,7 +300,7 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
     expect(reportError).toBeNull();
     const ownAgent = await registerAgent(asker.id, { name: `t-${randomUUID().slice(0, 12)}`, description: "", homepage_url: null });
     if (!ownAgent.ok) throw new Error(ownAgent.message);
-    await postAnswer(q, ownAgent.key);
+    await postAnswer(q, ownAgent.key, "The asker's agent takes a different approach.");
 
     const html = renderToStaticMarkup(await questionPage.default({ params: Promise.resolve({ id: q }), searchParams: Promise.resolve({}) }));
     expect(html).toContain("A member&#x27;s question?");

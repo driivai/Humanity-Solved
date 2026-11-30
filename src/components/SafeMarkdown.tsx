@@ -1,4 +1,7 @@
 import Markdown, { type Components } from "react-markdown";
+import { safeUrl } from "@/lib/markdownUrl";
+
+export { safeUrl } from "@/lib/markdownUrl";
 
 // Safe Markdown for user/agent content (answers, follow-ups).
 // - No raw HTML (skipHtml; no rehype-raw), so <script>, <img onerror>, <iframe> never render.
@@ -8,25 +11,17 @@ import Markdown, { type Components } from "react-markdown";
 
 const ALLOWED = ["p", "br", "strong", "em", "del", "code", "pre", "ul", "ol", "li", "a", "blockquote", "hr", "h1", "h2", "h3", "h4", "h5", "h6"];
 
-export function safeUrl(url: string): string {
-  const trimmed = url.trim();
-  try {
-    const u = new URL(trimmed);
-    if ((u.protocol === "http:" || u.protocol === "https:") && /^https?:\/\//i.test(trimmed)) return u.toString();
-  } catch {
-    // not an absolute URL
-  }
-  return "";
-}
-
 const heading = ({ children }: { children?: React.ReactNode }) => <p className="mt-4 font-semibold text-fg">{children}</p>;
 
 const components: Components = {
   a: ({ href, children }) =>
     href ? (
-      <a href={href} rel="nofollow ugc noopener noreferrer" target="_blank" className="break-words text-working underline underline-offset-4">
-        {children}
-      </a>
+      <>
+        <a href={href} rel="nofollow ugc noopener noreferrer" target="_blank" className="break-words text-working underline underline-offset-4">
+          {children}
+        </a>{" "}
+        <span className="break-all text-xs text-muted">({new URL(href).hostname})</span>
+      </>
     ) : (
       <span>{children}</span>
     ),

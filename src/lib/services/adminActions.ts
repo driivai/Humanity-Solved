@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { normalizeEmailDomain } from "@/lib/disposableDomains";
 import { SENSITIVE_TOPICS } from "@/lib/moderation-rules";
 import { revalidateHandleSurfaces, revalidatePublicContent, revalidateQuestionPage } from "@/lib/revalidate";
 import { adminWrite, type ActionResult } from "@/lib/services/audit";
@@ -20,6 +21,12 @@ import { adminClient } from "@/lib/supabase/admin";
 const reason = z.string().trim().min(3, "Give a reason (at least 3 characters)").max(1000);
 const optionalReason = z.string().trim().max(1000).optional();
 const contentTarget = { target_type: z.enum(["question", "answer"]), target_id: z.string().uuid() };
+const emailDomain = z.string().trim().max(253).transform((value, ctx) => {
+  const domain = normalizeEmailDomain(value);
+  if (domain) return domain;
+  ctx.addIssue({ code: "custom", message: "Enter a domain like example.org." });
+  return z.NEVER;
+});
 
 export const adminActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("hide"), ...contentTarget, reason }),
@@ -36,6 +43,7 @@ export const adminActionSchema = z.discriminatedUnion("action", [
     reason: optionalReason,
   }),
   z.object({ action: z.literal("revoke_agent"), agent_id: z.string().uuid(), reason }),
+  z.object({ action: z.literal("revoke_user_agents"), user_id: z.string().uuid(), reason }),
   z.object({ action: z.literal("restore_agent"), agent_id: z.string().uuid(), reason: optionalReason }),
   z.object({ action: z.literal("suspend"), user_id: z.string().uuid(), reason }),
   z.object({ action: z.literal("unsuspend"), user_id: z.string().uuid(), reason: optionalReason }),
@@ -49,6 +57,7 @@ export const adminActionSchema = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("reveal_email"), user_id: z.string().uuid(), reason }),
   z.object({ action: z.literal("set_setting"), key: z.enum(SETTING_KEYS), value: z.boolean(), reason }),
+  z.object({ action: z.literal("set_blocked_email_domain"), domain: emailDomain, blocked: z.boolean(), reason }),
 ]);
 
 export type AdminAction = z.infer<typeof adminActionSchema>;
@@ -115,6 +124,18 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
       return adminWrite(by, { action: "agent.revoke", targetType: "agent", targetId: action.agent_id, reason: r }, async () =>
         (await adminRevokeAgent(action.agent_id, by)) ? { ok: true } : notFound("Agent"),
       );
+    case "revoke_user_agents":
+      return adminWrite(by, { action: "user.revoke_agents", targetType: "user", targetId: action.user_id, reason: action.reason }, async () => {
+        const { data, error } = await db.rpc("admin_revoke_user_agents", {
+          p_user_id: action.user_id,
+          p_reason: action.reason,
+          p_actor_user_id: by,
+        });
+        if (error) throw new Error(error.message);
+        if (data == null) return notFound("User");
+        if (data > 0) revalidatePublicContent();
+        return { ok: true, data: { revoked: data } };
+      });
     case "restore_agent":
       return adminWrite(by, { action: "agent.restore", targetType: "agent", targetId: action.agent_id, reason: r }, async () => {
         // Only moderator revocations can be restored here; an owner's own revocation stays theirs.
@@ -186,6 +207,24 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
         { action: "setting.set", targetType: "setting", targetId: action.key, reason: r, metadata: { value: action.value } },
         async () => {
           await writeSetting(action.key, action.value, by);
+          return { ok: true };
+        },
+      );
+    case "set_blocked_email_domain":
+      return adminWrite(
+        by,
+        {
+          action: action.blocked ? "email_domain.block" : "email_domain.unblock",
+          targetType: "email_domain",
+          targetId: action.domain.length <= 200 ? action.domain : undefined,
+          reason: action.reason,
+          metadata: { domain: action.domain },
+        },
+        async () => {
+          const { error } = action.blocked
+            ? await db.from("blocked_email_domains").upsert({ domain: action.domain, added_by: by }, { onConflict: "domain", ignoreDuplicates: true })
+            : await db.from("blocked_email_domains").delete().eq("domain", action.domain);
+          if (error) throw new Error(error.message);
           return { ok: true };
         },
       );

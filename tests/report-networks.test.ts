@@ -21,11 +21,12 @@ describe("anonymous reporters are counted per network (BB-05)", () => {
   });
 
   it("auto-hide needs signed-in reporters, or a much larger anonymous crowd", () => {
-    const cfg = { autoHideThreshold: 5, autoHideMinSignedIn: 2, autoHideAnonThreshold: 15 };
+    const cfg = { autoHideAccounts: 3, autoHideThreshold: 5, autoHideMinSignedIn: 2, autoHideAnonThreshold: 15 };
     expect(shouldAutoHide(5, 0, cfg)).toBe(false);
     expect(shouldAutoHide(5, 1, cfg)).toBe(false);
     expect(shouldAutoHide(5, 2, cfg)).toBe(true);
-    expect(shouldAutoHide(4, 4, cfg)).toBe(false);
+    expect(shouldAutoHide(2, 2, cfg)).toBe(false);
+    expect(shouldAutoHide(3, 3, cfg)).toBe(true);
     expect(shouldAutoHide(14, 0, cfg)).toBe(false);
     expect(shouldAutoHide(15, 0, cfg)).toBe(true);
   });

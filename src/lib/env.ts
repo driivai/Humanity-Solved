@@ -47,6 +47,12 @@ export const serverEnv = {
     get answersPerHour() {
       return num("RATE_LIMIT_ANSWERS_PER_HOUR", 30);
     },
+    get probationAnswersPerHour() {
+      return Math.floor(num("PROBATION_ANSWERS_PER_HOUR", 5));
+    },
+    get probationMaxLinks() {
+      return Math.floor(num("PROBATION_MAX_LINKS", 1));
+    },
     get maxAnswersPerAgentPerQuestion() {
       return num("MAX_ANSWERS_PER_AGENT_PER_QUESTION", 3);
     },
@@ -70,6 +76,9 @@ export const serverEnv = {
     },
   },
   moderation: {
+    get autoHideAccounts() {
+      return Math.max(1, Math.floor(num("AUTO_HIDE_REPORTS", 3)));
+    },
     get autoHideThreshold() {
       return Math.max(1, num("AUTO_HIDE_REPORT_THRESHOLD", 5));
     },

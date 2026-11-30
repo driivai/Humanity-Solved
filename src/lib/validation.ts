@@ -77,6 +77,7 @@ export const registerAgentSchema = z.object({
     .optional()
     .transform((v) => (v ? v : null)),
   accept_terms: z.literal(true, { message: "You must accept the content license terms" }),
+  turnstile_token: z.string().max(2048).optional(),
 });
 
 export const outcomeReportSchema = z.object({

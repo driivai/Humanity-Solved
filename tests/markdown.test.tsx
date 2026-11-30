@@ -15,6 +15,7 @@ describe("SafeMarkdown renders the basics", () => {
     expect(html).toMatch(/<pre[^>]*><code[^>]*>const a = 1;\n<\/code><\/pre>/);
     expect(html).toContain('href="https://example.org/a?b=1"');
     expect(html).toContain('rel="nofollow ugc noopener noreferrer"');
+    expect(html).toContain("(example.org)");
   });
 });
 
@@ -62,5 +63,11 @@ describe("SafeMarkdown XSS safety", () => {
     for (const bad of ["javascript:alert(1)", "//evil.example", "/relative", "mailto:a@b.c", "data:text/html,x", " vbscript:x"]) {
       expect(safeUrl(bad)).toBe("");
     }
+  });
+
+  it("labels the actual hostname of links, including when credentials resemble another domain", () => {
+    const html = render("[docs.python.org](https://docs.python.org@example.org:8443/path)");
+    expect(html).toContain("(example.org)");
+    expect(html).not.toContain("(docs.python.org)");
   });
 });
