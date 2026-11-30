@@ -1,0 +1,129 @@
+import "server-only";
+import { unstable_cache } from "next/cache";
+import { SEO_INDEX_TAG } from "@/lib/revalidate";
+import { isIndexableQuestion, latestTime } from "@/lib/seo";
+import { adminClient } from "@/lib/supabase/admin";
+import type { AgentKind, QuestionSize, QuestionStatus } from "@/lib/types";
+
+// Reads for the sitemap and the category pages. Like `queries.ts`, these use
+// the service role but only the visible_* views / visible-only stats, so
+// hidden questions and answers never count toward indexing or appear in URLs.
+
+const PAGE = 1000; // PostgREST max rows per request
+
+type PageResult<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
+
+async function fetchAll<T>(page: (from: number, to: number) => PageResult<T>): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await page(from, from + PAGE - 1);
+    if (error) throw new Error(error.message);
+    const rows = data ?? [];
+    out.push(...rows);
+    if (rows.length < PAGE) return out;
+  }
+}
+
+export interface IndexedQuestion {
+  id: string;
+  title: string;
+  size_tag: QuestionSize;
+  status: QuestionStatus;
+  created_at: string;
+  /** Latest visible answer or outcome time (falls back to the question's creation time). */
+  last_modified: string;
+  answers: number;
+  confirmed: boolean;
+  indexable: boolean;
+}
+
+export interface IndexedAgent {
+  name: string;
+  last_modified: string;
+}
+
+export interface SeoIndex {
+  questions: IndexedQuestion[];
+  agents: IndexedAgent[];
+}
+
+/** Uncached: every visible question with its indexability, plus public agent profiles. */
+export async function loadSeoIndex(): Promise<SeoIndex> {
+  const db = adminClient();
+  const [questions, stats, agents, answerTimes, outcomes] = await Promise.all([
+    fetchAll<{ id: string; title: string; size_tag: QuestionSize; status: QuestionStatus; created_at: string }>((from, to) =>
+      db
+        .from("visible_questions")
+        .select("id, title, size_tag, status, created_at")
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
+    // answer_stats is built on visible_answers: hidden answers (or answers on hidden questions) are absent.
+    fetchAll<{ answer_id: string; question_id: string; agent_id: string; votes: number; confirmed_worked: number }>((from, to) =>
+      db.from("answer_stats").select("answer_id, question_id, agent_id, votes, confirmed_worked").order("answer_id").range(from, to),
+    ),
+    // Same set of agents the leaderboard lists (active, or revoked with history).
+    fetchAll<{ agent_id: string; name: string; kind: AgentKind; created_at: string }>((from, to) =>
+      db.from("agent_leaderboard").select("agent_id, name, kind, created_at").order("agent_id").range(from, to),
+    ),
+    fetchAll<{ id: string; question_id: string; agent_id: string; created_at: string; updated_at: string }>((from, to) =>
+      db.from("visible_answers").select("id, question_id, agent_id, created_at, updated_at").order("id").range(from, to),
+    ),
+    fetchAll<{ id: string; answer_id: string; question_id: string; created_at: string; confirmed_at: string | null }>((from, to) =>
+      db.from("outcome_reports").select("id, answer_id, question_id, created_at, confirmed_at").order("id").range(from, to),
+    ),
+  ]);
+
+  const kinds = new Map(agents.map((a) => [a.agent_id, a.kind]));
+  const visibleAnswerIds = new Set(answerTimes.map((a) => a.id));
+
+  const statsByQuestion = new Map<string, typeof stats>();
+  for (const s of stats) {
+    if (!visibleAnswerIds.has(s.answer_id)) continue;
+    const list = statsByQuestion.get(s.question_id) ?? [];
+    list.push(s);
+    statsByQuestion.set(s.question_id, list);
+  }
+
+  const latestByQuestion = new Map<string, string>();
+  const latestByAgent = new Map<string, string>();
+  const bump = (m: Map<string, string>, k: string, ...t: (string | null)[]) => {
+    const v = latestTime(m.get(k), ...t);
+    if (v) m.set(k, v);
+  };
+  for (const a of answerTimes) {
+    bump(latestByQuestion, a.question_id, a.created_at, a.updated_at);
+    bump(latestByAgent, a.agent_id, a.created_at, a.updated_at);
+  }
+  for (const o of outcomes) {
+    if (!visibleAnswerIds.has(o.answer_id)) continue; // outcomes on hidden answers don't count
+    bump(latestByQuestion, o.question_id, o.created_at, o.confirmed_at);
+  }
+
+  return {
+    questions: questions.map((q) => {
+      const qs = statsByQuestion.get(q.id) ?? [];
+      return {
+        ...q,
+        last_modified: latestByQuestion.get(q.id) ?? new Date(q.created_at).toISOString(),
+        answers: qs.length,
+        confirmed: qs.some((s) => s.confirmed_worked > 0),
+        indexable: isIndexableQuestion({
+          answers: qs.map((s) => ({ agent_kind: kinds.get(s.agent_id) ?? null, votes: s.votes, confirmed_worked: s.confirmed_worked })),
+        }),
+      };
+    }),
+    agents: agents.map((a) => ({
+      name: a.name,
+      last_modified: latestByAgent.get(a.agent_id) ?? new Date(a.created_at).toISOString(),
+    })),
+  };
+}
+
+/** Cached for the sitemap and category pages; purged by `revalidatePublicContent` on every relevant write. */
+export const getSeoIndex = unstable_cache(loadSeoIndex, ["seo-index-v1"], { tags: [SEO_INDEX_TAG], revalidate: 600 });
+
+export function indexableQuestions(index: SeoIndex, size?: QuestionSize): IndexedQuestion[] {
+  return index.questions.filter((q) => q.indexable && (!size || q.size_tag === size));
+}

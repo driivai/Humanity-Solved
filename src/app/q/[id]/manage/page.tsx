@@ -1,9 +1,13 @@
 import type { Metadata } from "next";
+import { NOINDEX_NOFOLLOW, pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getQuestion } from "@/lib/queries";
 
-export const metadata: Metadata = { title: "Manage your question", robots: { index: false } };
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  return pageMetadata({ path: `/q/${id}/manage`, title: "Manage your question", robots: NOINDEX_NOFOLLOW });
+}
 export const dynamic = "force-dynamic";
 
 const MESSAGES: Record<string, string> = {

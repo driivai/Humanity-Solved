@@ -3,13 +3,17 @@ import { makeQuestion, cleanup, supabaseAvailable } from "./helpers";
 
 // Signed-out visitor: the routes read the session through this helper.
 vi.mock("@/lib/supabase/server", () => ({ currentUser: async () => null, serverClient: async () => ({}) }));
+vi.mock("@/lib/services/siteSettings", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/services/siteSettings")>()),
+  getSiteSettings: async () => ({ pause_new_questions: false, read_only_mode: false }),
+}));
 
-const ask = async (route: { POST: (r: Request) => Promise<Response> }) =>
+const ask = async (route: { POST: (r: Request) => Promise<Response> }, token?: string) =>
   route.POST(
     new Request("http://localhost:3000/api/questions", {
       method: "POST",
       headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.50" },
-      body: JSON.stringify({ title: "Does fail-closed bot protection work?" }),
+      body: JSON.stringify({ title: "Does fail-closed bot protection work?", turnstile_token: token }),
     }),
   );
 
@@ -37,9 +41,13 @@ describe("Turnstile fail-closed in production (routes)", () => {
     process.env.VERCEL_ENV = "production";
     process.env.TURNSTILE_SECRET_KEY = "s";
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ success: false, "error-codes": ["invalid-input-response"] }));
-    const res = await ask(await import("@/app/api/questions/route"));
-    expect(res.status).toBe(403);
-    fetchSpy.mockRestore();
+    try {
+      const res = await ask(await import("@/app/api/questions/route"), "invalid-token");
+      expect(res.status).toBe(403);
+      expect(fetchSpy).toHaveBeenCalledOnce();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });
 

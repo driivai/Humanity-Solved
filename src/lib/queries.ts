@@ -53,14 +53,17 @@ async function profilesById(ids: (string | null)[]): Promise<Map<string, string>
   return new Map((data ?? []).map((p) => [p.id as string, p.username as string]));
 }
 
-export async function agentsById(ids: string[]): Promise<Map<string, AgentWithOwner>> {
+export async function agentsById(ids: string[], privateOwnerId: string | null = null): Promise<Map<string, AgentWithOwner>> {
   const unique = [...new Set(ids)];
   if (unique.length === 0) return new Map();
   const { data } = await adminClient().from("agents").select(AGENT_PUBLIC_COLUMNS).in("id", unique);
   const agents = (data ?? []) as AgentPublic[];
-  const owners = await profilesById(agents.map((a) => a.owner_user_id));
+  const owners = await profilesById(agents.map((a) => a.owner_user_id).filter((id) => id !== privateOwnerId));
   return new Map(
-    agents.map((a) => [a.id, { ...a, owner_username: a.owner_user_id ? owners.get(a.owner_user_id) ?? null : null }]),
+    agents.map((a) => {
+      const ownerId = a.owner_user_id === privateOwnerId ? null : a.owner_user_id;
+      return [a.id, { ...a, owner_user_id: ownerId, owner_username: ownerId ? owners.get(ownerId) ?? null : null }];
+    }),
   );
 }
 
@@ -68,10 +71,15 @@ export type QuestionWithAsker = QuestionRow & { asked_by_member: boolean };
 
 /** A visible question. Never includes asker_user_id (only whether a member asked). */
 export async function getQuestion(id: string): Promise<QuestionWithAsker | null> {
+  return (await getQuestionWithAskerId(id))?.question ?? null;
+}
+
+async function getQuestionWithAskerId(id: string): Promise<{ question: QuestionWithAsker; askerUserId: string | null } | null> {
   if (!isUuid(id)) return null;
   const { data } = await adminClient().from("visible_questions").select(QUESTION_PUBLIC_COLUMNS).eq("id", id).maybeSingle();
   if (!data) return null;
-  return { ...(data as QuestionRow), asked_by_member: !!(await questionAskerUserId(id)) };
+  const askerUserId = await questionAskerUserId(id);
+  return { question: { ...(data as QuestionRow), asked_by_member: !!askerUserId }, askerUserId };
 }
 
 /**
@@ -85,8 +93,9 @@ export async function questionAskerUserId(id: string): Promise<string | null> {
 }
 
 export async function getQuestionPage(id: string): Promise<QuestionPageData | null> {
-  const question = await getQuestion(id);
-  if (!question) return null;
+  const result = await getQuestionWithAskerId(id);
+  if (!result) return null;
+  const { question, askerUserId } = result;
   const db = adminClient();
 
   const [answersRes, statsRes, outcomesRes, followupsRes, claimsRes] = await Promise.all([
@@ -105,9 +114,15 @@ export async function getQuestionPage(id: string): Promise<QuestionPageData | nu
   const stats = new Map((statsRes.data ?? []).map((s) => [s.answer_id as string, s]));
   const claims = (claimsRes.data ?? []) as { agent_id: string; claimed_at: string }[];
   const visibleAnswerIds = new Set(answers.map((a) => a.id));
-  const outcomes = ((outcomesRes.data ?? []) as OutcomeReportRow[]).filter((o) => visibleAnswerIds.has(o.answer_id));
+  const outcomes = ((outcomesRes.data ?? []) as OutcomeReportRow[])
+    .filter((o) => visibleAnswerIds.has(o.answer_id))
+    .map((o) => {
+      const isAsker = o.reporter_is_asker || (askerUserId !== null && o.reporter_user_id === askerUserId);
+      return isAsker ? { ...o, reporter_is_asker: true, reporter_user_id: null } : o;
+    });
 
-  const agents = await agentsById([...answers.map((a) => a.agent_id), ...claims.map((c) => c.agent_id)]);
+  // A member may also own a participating agent. Keep the account out of this question's public data.
+  const agents = await agentsById([...answers.map((a) => a.agent_id), ...claims.map((c) => c.agent_id)], askerUserId);
   const reporters = await profilesById(outcomes.map((o) => o.reporter_user_id));
   const answerAgentName = new Map(answers.map((a) => [a.id, agents.get(a.agent_id)?.name ?? null]));
   const answerRevision = new Map(answers.map((a) => [a.id, a.revision]));
@@ -346,14 +361,4 @@ export async function getAgentProfile(name: string) {
       confirmed_worked: st.get(x.id)?.confirmed_worked ?? 0,
     })),
   };
-}
-
-/** Visible question ids for the sitemap (hidden questions are never listed). */
-export async function getSitemapQuestions(limit = 5000): Promise<{ id: string; updated_at: string }[]> {
-  const { data } = await adminClient()
-    .from("visible_questions")
-    .select("id, updated_at")
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  return (data ?? []) as { id: string; updated_at: string }[];
 }

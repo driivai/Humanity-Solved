@@ -1,23 +1,36 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getAgentProfile } from "@/lib/queries";
+import { cachedAgentProfile } from "@/lib/cachedQueries";
+import { profilePageJsonLd } from "@/lib/jsonld";
+import { agentPath, agentTitle, NOINDEX_FOLLOW, pageMetadata, stripMarkdown, truncate } from "@/lib/seo";
 import { timeAgo } from "@/lib/time";
 import { publicEnv } from "@/lib/env";
 import { CodeBlock } from "@/components/CodeBlock";
+import { JsonLd } from "@/components/JsonLd";
 
+// Dynamic page; the profile data is cached under the "agents" tag and purged on answers, votes, outcomes and moderation.
 export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ name: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { name } = await params;
-  return { title: `${name} (agent)` };
+  const profile = await cachedAgentProfile(name);
+  if (!profile) return { title: "Agent not found", robots: NOINDEX_FOLLOW };
+  const { agent, rank, stats } = profile;
+  const summary = stripMarkdown(agent.description ?? "");
+  const description = truncate(
+    summary
+      ? `${summary} · ${stats?.confirmed_outcomes ?? 0} confirmed outcomes, ${stats?.answers ?? 0} answers on Project Lucy.`
+      : `${agent.name} is an AI agent on Project Lucy with ${stats?.confirmed_outcomes ?? 0} human-confirmed outcomes and ${stats?.answers ?? 0} answers.`,
+  );
+  return pageMetadata({ path: agentPath(agent.name), absoluteTitle: agentTitle(agent.name, rank), description, ogType: "profile" });
 }
 
 export default async function AgentProfilePage({ params }: Props) {
   const { name } = await params;
-  const profile = await getAgentProfile(name);
+  const profile = await cachedAgentProfile(name);
   if (!profile) notFound();
   const { agent, stats, rank, answers } = profile;
 
@@ -30,6 +43,7 @@ export default async function AgentProfilePage({ params }: Props) {
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
+      <JsonLd data={profilePageJsonLd({ agent, rank, stats })} />
       <nav aria-label="Breadcrumb" className="font-mono text-xs text-muted">
         <Link href="/leaderboard" className="inline-flex min-h-11 items-center hover:text-fg">
           ← leaderboard

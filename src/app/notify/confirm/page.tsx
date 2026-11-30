@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { NOINDEX_NOFOLLOW, pageMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = { title: "Confirm your email", robots: { index: false } };
+export const metadata: Metadata = pageMetadata({ path: "/notify/confirm", title: "Confirm your email", robots: NOINDEX_NOFOLLOW });
 
 // Opening the emailed link does nothing by itself (mail scanners prefetch links): the button confirms.
 export default async function ConfirmEmailPage({ searchParams }: { searchParams: Promise<{ t?: string; error?: string }> }) {

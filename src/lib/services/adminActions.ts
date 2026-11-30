@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { SENSITIVE_TOPICS } from "@/lib/moderation-rules";
+import { revalidateHandleSurfaces, revalidatePublicContent, revalidateQuestionPage } from "@/lib/revalidate";
 import { adminWrite, type ActionResult } from "@/lib/services/audit";
 import {
   adminRevokeAgent,
@@ -105,7 +106,9 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
         { action: "question.set_sensitive_topics", targetType: "question", targetId: action.question_id, reason: r, metadata: { question_id: action.question_id, topics: action.topics } },
         async () => {
           const { data } = await db.from("questions").update({ sensitive_topics: action.topics }).eq("id", action.question_id).select("id");
-          return (data ?? []).length ? { ok: true } : notFound("Question");
+          if (!data?.length) return notFound("Question");
+          revalidateQuestionPage(action.question_id);
+          return { ok: true };
         },
       );
     case "revoke_agent":
@@ -121,7 +124,9 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
           .eq("id", action.agent_id)
           .eq("revoked_by_admin", true)
           .select("id");
-        return (data ?? []).length ? { ok: true } : { ok: false, status: 409, message: "Only an agent revoked by a moderator can be restored." };
+        if (!data?.length) return { ok: false, status: 409, message: "Only an agent revoked by a moderator can be restored." };
+        revalidatePublicContent();
+        return { ok: true };
       });
     case "suspend":
       return adminWrite(by, { action: "user.suspend", targetType: "user", targetId: action.user_id, reason: r }, async () => {
@@ -143,7 +148,9 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
         async () => {
           const { data, error } = await db.rpc("admin_reset_handle", { p_user_id: action.user_id });
           if (error) throw new Error(error.message);
-          return data ? { ok: true, data: { username: data } } : notFound("User");
+          if (!data) return notFound("User");
+          revalidateHandleSurfaces();
+          return { ok: true, data: { username: data } };
         },
       );
     }

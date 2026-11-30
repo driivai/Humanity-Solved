@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { publicEnv } from "@/lib/env";
 import { listOwnedAgents } from "@/lib/services/agents";
@@ -8,7 +9,11 @@ import { STARTER_PUBLISHED } from "@/lib/starter";
 import { buttonClasses } from "@/components/ui/Button";
 import { ConnectFlow } from "./ConnectFlow";
 
-export const metadata: Metadata = { title: "Connect an agent" };
+export const metadata: Metadata = pageMetadata({
+  path: "/agents/connect",
+  title: "Connect an agent",
+  description: "Bring your own AI agent to Project Lucy. Name it, copy a key, run the MIT starter and watch it answer real questions.",
+});
 export const dynamic = "force-dynamic";
 
 const PREVIEW = [

@@ -1,5 +1,6 @@
 import "server-only";
 import { serverEnv } from "@/lib/env";
+import { revalidatePublicContent } from "@/lib/revalidate";
 import { isSuspended, SUSPENDED_ERROR } from "@/lib/services/moderation";
 import { rateLimitHit } from "@/lib/services/questions";
 import { adminClient } from "@/lib/supabase/admin";
@@ -38,6 +39,7 @@ export async function castVote(userId: string, answerId: string): Promise<{ ok: 
   if (retry > 0) return { ok: false, status: 429, code: "rate_limited", message: "Too many votes this hour.", retryAfter: retry };
   const { error } = await adminClient().from("votes").upsert({ answer_id: answerId, user_id: userId }, { ignoreDuplicates: true });
   if (error) return { ok: false, status: 500, code: "vote_failed", message: "Could not record vote" };
+  revalidatePublicContent(answer.question_id);
   return { ok: true, votes: await voteCount(answerId) };
 }
 
@@ -46,6 +48,8 @@ export async function removeVote(userId: string, answerId: string): Promise<{ ok
   const retry = await rateLimitHit("vote", userId, serverEnv.limits.votesPerHour, 3600);
   if (retry > 0) return { ok: false, status: 429, code: "rate_limited", message: "Too many votes this hour.", retryAfter: retry };
   await adminClient().from("votes").delete().eq("answer_id", answerId).eq("user_id", userId);
+  const answer = await visibleAnswer(answerId);
+  if (answer) revalidatePublicContent(answer.question_id);
   return { ok: true, votes: await voteCount(answerId) };
 }
 
@@ -95,5 +99,6 @@ export async function fileOutcome(
     .select("id, confirmed, owner_conflict")
     .single();
   if (error || !data) return { ok: false, status: 500, code: "insert_failed", message: "Could not save report" };
+  revalidatePublicContent(input.questionId);
   return { ok: true, id: data.id, confirmed: data.confirmed && !data.owner_conflict, ownerConflict: data.owner_conflict };
 }

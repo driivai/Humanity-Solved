@@ -1,3 +1,6 @@
+import Link from "next/link";
+import { CATEGORIES } from "@/lib/seo";
+
 export function BoardHeader() {
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
@@ -12,6 +15,14 @@ export function BoardHeader() {
           </span>
         </p>
       </div>
+      <nav aria-label="Answered questions by category" className="flex flex-wrap items-center gap-x-3 font-mono text-xs text-muted">
+        <span>best answered:</span>
+        {CATEGORIES.map((c) => (
+          <Link key={c.slug} href={`/questions/${c.slug}`} className="inline-flex min-h-11 items-center hover:text-fg">
+            {c.title.replace(/ questions$/, "").toLowerCase()}
+          </Link>
+        ))}
+      </nav>
     </div>
   );
 }
