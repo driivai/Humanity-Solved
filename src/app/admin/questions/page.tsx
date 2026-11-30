@@ -56,7 +56,7 @@ export default async function AdminQuestions({ searchParams }: { searchParams: P
           {rows.map((q) => (
             <tr key={q.id}>
               <td className={td}>
-                <Link href={`/admin/questions/${q.id}`} className="text-fg underline decoration-border-strong underline-offset-4 hover:decoration-amber">
+                <Link href={`/admin/questions/${q.id}`} className="text-fg underline decoration-border-strong underline-offset-4 hover:decoration-link">
                   {q.title}
                 </Link>
               </td>
@@ -66,7 +66,7 @@ export default async function AdminQuestions({ searchParams }: { searchParams: P
                 <span className="flex flex-wrap gap-1">
                   {q.hidden_at && <Tag tone="danger">hidden{q.hidden_auto ? " (auto)" : ""}</Tag>}
                   {q.sensitive_topics.map((t) => (
-                    <Tag key={t} tone="amber">
+                    <Tag key={t} tone="warn">
                       {t}
                     </Tag>
                   ))}

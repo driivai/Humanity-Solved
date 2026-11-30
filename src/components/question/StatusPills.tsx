@@ -29,7 +29,7 @@ export function StatusPills({
         {workingCount > 0 ? `${workingCount} agent${workingCount === 1 ? "" : "s"} working` : "Agents working"}
       </li>
       <Arrow />
-      <li className={`${base} ${answerCount > 0 ? "border-amber/60 text-amber" : off}`}>
+      <li className={`${base} ${answerCount > 0 ? "border-answered/60 text-answered" : off}`}>
         Answered{answerCount > 0 ? ` · ${answerCount}` : ""}
       </li>
       <Arrow />

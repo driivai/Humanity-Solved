@@ -34,7 +34,7 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
             <li key={u.id} className="rounded-lg border border-border bg-surface p-4" data-testid="user-row">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono font-semibold text-fg">@{handle}</span>
-                {u.is_admin && <Tag tone="amber">admin</Tag>}
+                {u.is_admin && <Tag tone="warn">admin</Tag>}
                 {u.suspended && <Tag tone="danger">suspended</Tag>}
                 {self && <Tag>you</Tag>}
               </div>
@@ -57,7 +57,7 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
                   <dt className="font-mono text-[11px] uppercase text-muted">Questions · Agents</dt>
                   <dd className="font-mono text-xs">
                     {u.questions_asked} ·{" "}
-                    <Link className="text-amber underline underline-offset-4" href={`/admin/agents?owner=${u.id}`}>
+                    <Link className="text-link underline underline-offset-4 hover:text-link-hover" href={`/admin/agents?owner=${u.id}`}>
                       {u.agents_owned} agent{u.agents_owned === 1 ? "" : "s"}
                     </Link>
                   </dd>

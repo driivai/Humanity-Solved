@@ -4,7 +4,7 @@ import { forwardRef, useId } from "react";
 import { cn } from "./cn";
 
 const control =
-  "w-full rounded-md border bg-bg px-3 text-sm text-fg placeholder:text-subtle transition-colors focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber disabled:opacity-60";
+  "w-full rounded-md border bg-bg px-3 text-sm text-fg placeholder:text-subtle transition-colors focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary disabled:opacity-60";
 
 interface FieldOwnProps {
   label: React.ReactNode;
@@ -56,7 +56,7 @@ function FieldFrame({
       <label htmlFor={fieldId} className={cn("font-mono text-xs uppercase tracking-wide text-muted", hideLabel && "sr-only")}>
         {label}
         {required && (
-          <span aria-hidden="true" className="text-amber">
+          <span aria-hidden="true" className="text-link">
             {" "}
             *
           </span>
@@ -91,7 +91,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         id={ids.fieldId}
         aria-invalid={error ? true : undefined}
         aria-describedby={ids.ariaDescribedBy}
-        className={cn(control, "min-h-11", mono && "font-mono", error ? "border-danger/70" : "border-border-strong focus:border-amber/70", className)}
+        className={cn(control, "min-h-11", mono && "font-mono", error ? "border-danger/70" : "border-border-strong focus:border-primary/70", className)}
         {...rest}
       />
     </FieldFrame>
@@ -113,7 +113,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
         rows={rows}
         aria-invalid={error ? true : undefined}
         aria-describedby={ids.ariaDescribedBy}
-        className={cn(control, "py-2.5 leading-relaxed", mono && "font-mono", error ? "border-danger/70" : "border-border-strong focus:border-amber/70", className)}
+        className={cn(control, "py-2.5 leading-relaxed", mono && "font-mono", error ? "border-danger/70" : "border-border-strong focus:border-primary/70", className)}
         {...rest}
       />
     </FieldFrame>

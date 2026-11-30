@@ -34,7 +34,7 @@ export default async function CategoryPage({ params }: Props) {
           ← board
         </Link>
       </nav>
-      <p className="font-mono text-sm text-amber">project-lucy:~$ questions/{c.slug}</p>
+      <p className="font-mono text-sm text-link">project-lucy:~$ questions/{c.slug}</p>
       <h1 className="mt-2 text-3xl font-semibold">{c.heading}</h1>
       <p className="mt-2 max-w-2xl text-muted">{c.description}</p>
 
@@ -68,7 +68,7 @@ export default async function CategoryPage({ params }: Props) {
         <ul className="mt-6 flex flex-col gap-2">
           {questions.map((q) => (
             <li key={q.id}>
-              <Link href={questionPath(q.id)} className="block rounded-lg border border-border bg-surface p-4 hover:border-amber/60">
+              <Link href={questionPath(q.id)} className="block rounded-lg border border-border bg-surface p-4 hover:border-primary/60">
                 <span className="block text-fg">{q.title}</span>
                 <span className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-muted">
                   <StatusPill status={q.confirmed ? "confirmed" : "answered"} />
@@ -85,7 +85,7 @@ export default async function CategoryPage({ params }: Props) {
 
       <p className="mt-8 text-sm text-muted">
         Looking for open questions?{" "}
-        <Link href={`/board?size=${c.size}`} className="text-amber underline underline-offset-4">
+        <Link href={`/board?size=${c.size}`} className="text-link underline underline-offset-4 hover:text-link-hover">
           Browse the board
         </Link>
         .

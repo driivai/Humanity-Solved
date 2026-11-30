@@ -105,7 +105,7 @@ export function AdminAction({
           onChange={(e) => setReason(e.target.value)}
           rows={3}
           maxLength={1000}
-          className="mt-1.5 w-full rounded-md border border-border-strong bg-bg px-3 py-2 text-sm text-fg focus-visible:outline-2 focus-visible:outline-amber"
+          className="mt-1.5 w-full rounded-md border border-border-strong bg-bg px-3 py-2 text-sm text-fg focus-visible:outline-2 focus-visible:outline-primary"
         />
         {confirmHandle && (
           <>
@@ -117,7 +117,7 @@ export function AdminAction({
               value={handle}
               onChange={(e) => setHandle(e.target.value)}
               autoComplete="off"
-              className="mt-1.5 min-h-11 w-full rounded-md border border-border-strong bg-bg px-3 font-mono text-sm text-fg focus-visible:outline-2 focus-visible:outline-amber"
+              className="mt-1.5 min-h-11 w-full rounded-md border border-border-strong bg-bg px-3 font-mono text-sm text-fg focus-visible:outline-2 focus-visible:outline-primary"
             />
           </>
         )}

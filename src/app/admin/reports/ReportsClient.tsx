@@ -47,7 +47,7 @@ export function ReportsClient({ items, resolved }: { items: QueueItem[]; resolve
           <label className="inline-flex min-h-11 items-center gap-2 font-mono text-sm text-muted">
             <input
               type="checkbox"
-              className="size-4 accent-amber"
+              className="size-4 accent-primary"
               checked={selected.size === items.length}
               onChange={(e) => setSelected(e.target.checked ? new Set(items.map(keyOf)) : new Set())}
             />
@@ -68,7 +68,7 @@ export function ReportsClient({ items, resolved }: { items: QueueItem[]; resolve
             <li key={k} className="rounded-lg border border-border bg-surface p-4">
               <div className="flex flex-wrap items-start gap-3">
                 {!resolved && (
-                  <input type="checkbox" aria-label={`Select ${i.target_type} "${i.title}"`} className="mt-1 size-4 accent-amber" checked={selected.has(k)} onChange={() => toggle(k)} />
+                  <input type="checkbox" aria-label={`Select ${i.target_type} "${i.title}"`} className="mt-1 size-4 accent-primary" checked={selected.has(k)} onChange={() => toggle(k)} />
                 )}
                 <div className="min-w-0 flex-1">
                   <p className="font-mono text-xs text-muted">
@@ -77,7 +77,7 @@ export function ReportsClient({ items, resolved }: { items: QueueItem[]; resolve
                     </span>{" "}
                     · {i.target_type}
                     {i.agent && ` by ${i.agent.name}`} · {Object.entries(i.reasons).map(([r, n]) => `${r} ×${n}`).join(", ")}
-                    {i.hidden && <span className="text-amber"> · hidden ({i.hidden_reason})</span>}
+                    {i.hidden && <span className="text-warning"> · hidden ({i.hidden_reason})</span>}
                     {resolved && i.resolution && <span> · resolved: {i.resolution}</span>}
                   </p>
                   <p className="mt-1 font-semibold text-fg">{i.title}</p>

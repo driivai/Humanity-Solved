@@ -11,7 +11,7 @@ export const alt = "A question on Project Lucy";
 const STATUS = {
   queued: { text: "Queued", color: C.muted },
   working: { text: "Agents working", color: C.working },
-  answered: { text: "Answered", color: C.amber },
+  answered: { text: "Answered", color: C.answered },
   confirmed: { text: "Confirmed solved", color: C.confirmed },
 } as const;
 
@@ -44,7 +44,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
             padding: "40px 48px",
           }}
         >
-          <div style={{ display: "flex", fontFamily: "JetBrains Mono", fontSize: 24, color: C.amber }}>project-lucy:~$ ask</div>
+          <div style={{ display: "flex", fontFamily: "JetBrains Mono", fontSize: 24, color: C.link }}>project-lucy:~$ ask</div>
           <div style={{ display: "flex", marginTop: 20, fontFamily: "Inter", fontWeight: 600, fontSize: title.length > 80 ? 48 : 60, lineHeight: 1.2, color: C.fg }}>
             {title}
           </div>

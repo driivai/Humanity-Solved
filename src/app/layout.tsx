@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0B0D0C",
+  themeColor: "#070D1C",
   width: "device-width",
   initialScale: 1,
 };
@@ -33,7 +33,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       <body className="flex min-h-dvh flex-col bg-bg text-fg">
         {/* Skip link lives in SiteHeader. */}
         {readOnly && (
-          <div role="status" className="border-b border-amber/60 bg-amber/10 px-4 py-2 text-center font-mono text-xs text-amber">
+          <div role="status" className="border-b border-warning/60 bg-warning/10 px-4 py-2 text-center font-mono text-xs text-warning">
             {PAUSED_MESSAGES.readOnly}
           </div>
         )}

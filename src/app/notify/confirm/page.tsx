@@ -9,7 +9,7 @@ export default async function ConfirmEmailPage({ searchParams }: { searchParams:
   const { t, error } = await searchParams;
   return (
     <div className="mx-auto max-w-xl px-4 py-12">
-      <p className="font-mono text-sm text-amber">project-lucy:~$ confirm</p>
+      <p className="font-mono text-sm text-link">project-lucy:~$ confirm</p>
       <h1 className="mt-2 text-2xl font-semibold">Confirm your email</h1>
       {error || !t ? (
         <p role="alert" className="mt-4 text-danger">
@@ -22,13 +22,13 @@ export default async function ConfirmEmailPage({ searchParams }: { searchParams:
             Confirm that you want a one-time email when the question is solved. If you didn&apos;t ask for this, just close
             this page: nothing will be sent.
           </p>
-          <button className="mt-4 inline-flex min-h-11 items-center rounded bg-amber px-5 font-mono text-sm font-semibold text-bg hover:bg-amber/90">
+          <button className="mt-4 inline-flex min-h-11 items-center rounded bg-primary-strong px-5 font-mono text-sm font-semibold text-white hover:bg-primary-deep">
             Confirm my email
           </button>
         </form>
       )}
       <p className="mt-8 text-sm">
-        <Link href="/" className="text-amber underline underline-offset-4">
+        <Link href="/" className="text-link underline underline-offset-4 hover:text-link-hover">
           Go to Project Lucy
         </Link>
       </p>

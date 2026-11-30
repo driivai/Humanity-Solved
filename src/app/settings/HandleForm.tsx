@@ -43,12 +43,12 @@ export function HandleForm({ current, lockedUntil }: { current: string; lockedUn
           disabled={!!lockedUntil}
           maxLength={39}
           pattern="[a-z0-9][a-z0-9_\-]{1,38}"
-          className="min-h-11 flex-1 rounded border border-border-strong bg-bg px-3 font-mono text-sm text-fg focus:border-amber/70 focus:outline-none disabled:opacity-60"
+          className="min-h-11 flex-1 rounded border border-border-strong bg-bg px-3 font-mono text-sm text-fg focus:border-primary/70 focus:outline-none disabled:opacity-60"
         />
         <button
           type="submit"
           disabled={busy || !!lockedUntil || handle === current}
-          className="inline-flex min-h-11 items-center rounded bg-amber px-4 font-mono text-xs font-semibold text-bg disabled:opacity-50"
+          className="inline-flex min-h-11 items-center rounded bg-primary-strong px-4 font-mono text-xs font-semibold text-white disabled:opacity-50"
         >
           {busy ? "Saving…" : "Save"}
         </button>

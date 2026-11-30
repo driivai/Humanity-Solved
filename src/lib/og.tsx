@@ -2,18 +2,20 @@ import "server-only";
 import fs from "node:fs/promises";
 import path from "node:path";
 
-// Shared bits for next/og images (dark terminal theme).
+// Shared bits for next/og images ("social blue" theme; values match src/app/globals.css).
 export const OG_SIZE = { width: 1200, height: 630 };
 
 export const C = {
-  bg: "#0B0D0C",
-  surface: "#111413",
-  border: "#2E3431",
-  fg: "#E8ECE9",
-  muted: "#A9B2AD",
-  amber: "#F5B544",
-  working: "#7AB8FF",
-  confirmed: "#5EE09A",
+  bg: "#070D1C",
+  surface: "#0F182E",
+  border: "#2E3F63",
+  fg: "#EAF0FF",
+  muted: "#A3B1CC",
+  primary: "#3B82F6",
+  link: "#60A5FA",
+  working: "#A78BFA",
+  answered: "#FBBF24",
+  confirmed: "#34D399",
 };
 
 const dir = path.join(process.cwd(), "src/assets/fonts");
@@ -35,7 +37,7 @@ export async function ogFonts() {
 export function Wordmark() {
   return (
     <div style={{ display: "flex", fontFamily: "JetBrains Mono", fontSize: 30, fontWeight: 700, color: C.fg }}>
-      project-lucy<span style={{ color: C.amber }}>_</span>
+      project-lucy<span style={{ color: C.primary }}>_</span>
     </div>
   );
 }

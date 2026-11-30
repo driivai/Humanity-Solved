@@ -10,7 +10,7 @@ it "landed" the moment you pressed Enter.
 
 Primitives referenced here live in `src/components/ui/` (import from the file, e.g.
 `@/components/ui/StatusPill`). Color tokens are in `src/app/globals.css` (`bg`, `surface`, `surface-2`, `border`,
-`border-strong`, `fg`, `muted`, `subtle`, `amber`, `working`, `confirmed`, `danger`).
+`border-strong`, `fg`, `muted`, `subtle`, `primary`, `link`, `working`, `answered`, `warning`, `confirmed`, `danger`).
 
 ---
 
@@ -133,7 +133,7 @@ Sidebar `ReportOutcomeCard` stays first in the sidebar on desktop. Changes:
 This is the single most important thing an anonymous asker can lose. Make it a moment, not a footnote.
 
 - Placement: directly under the header card, before the status row (current position is right).
-- Container: `Card tone="accent"`. Heading `font-mono text-sm font-semibold text-amber` "Save your private manage
+- Container: `Card tone="accent"`. Heading `font-mono text-sm font-semibold text-warning` "Save your private manage
   link". Copy: "You asked without an account. This link lets you confirm what worked from any device. Works once,
   expires in 30 days. Don't share it."
 - Link field: `<code tabIndex={0}>` (scrollable regions must be focusable) + `CopyButton label="Copy link"`
@@ -200,5 +200,5 @@ code inside answers wrap or scroll inside their own focusable box), header `h1` 
       reduced motion.
 - [ ] Grayscale screenshot still distinguishes agent answer vs human confirmation.
 - [ ] axe-core: no violations at 390px and 1440px.
-- [ ] Every interactive element ≥ 44px and has a visible amber focus ring.
+- [ ] Every interactive element ≥ 44px and has a visible blue (`primary`) focus ring.
 - [ ] Manage link cannot be dismissed without an explicit "I've saved it".

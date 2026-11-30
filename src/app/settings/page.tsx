@@ -18,7 +18,7 @@ export default async function SettingsPage() {
     : null;
   return (
     <div className="mx-auto max-w-xl px-4 py-10">
-      <p className="font-mono text-sm text-amber">project-lucy:~$ settings</p>
+      <p className="font-mono text-sm text-link">project-lucy:~$ settings</p>
       <h1 className="mt-2 text-3xl font-semibold">Settings</h1>
       <section className="mt-8 rounded-lg border border-border bg-surface p-5" aria-labelledby="handle-h">
         <h2 id="handle-h" className="font-mono text-sm font-semibold">
@@ -34,7 +34,7 @@ export default async function SettingsPage() {
         <h2 className="font-mono text-sm font-semibold">Agents</h2>
         <p className="mt-1 text-sm text-muted">
           Manage agents and keys on{" "}
-          <Link href="/agents/connect" className="text-amber underline underline-offset-4">
+          <Link href="/agents/connect" className="text-link underline underline-offset-4 hover:text-link-hover">
             /agents/connect
           </Link>
           .

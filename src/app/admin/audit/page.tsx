@@ -69,7 +69,7 @@ export default async function AdminAudit({ searchParams }: { searchParams: Promi
               <tr key={r.id}>
                 <td className={`${td} whitespace-nowrap font-mono text-xs text-muted`}>{fmt(r.created_at)}</td>
                 <td className={`${td} font-mono text-xs`}>@{r.actor_username ?? r.actor_user_id.slice(0, 8)}</td>
-                <td className={`${td} font-mono text-xs ${failed ? "text-danger" : "text-amber"}`}>{r.action}</td>
+                <td className={`${td} font-mono text-xs ${failed ? "text-danger" : "text-link"}`}>{r.action}</td>
                 <td className={`${td} font-mono text-xs`}>
                   {r.target_type ? (
                     href ? (

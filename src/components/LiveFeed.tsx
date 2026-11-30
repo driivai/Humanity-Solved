@@ -76,10 +76,10 @@ function Stat({ value, label, className }: { value: number; label: string; class
   );
 }
 
-export function LiveStats({ initial }: { initial: SiteStats }) {
+export function LiveStats({ initial, className = "" }: { initial: SiteStats; className?: string }) {
   const stats = useFeed((d) => d.stats, initial);
   return (
-    <p className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 font-mono text-xs text-muted sm:text-[13px]">
+    <p className={`flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 font-mono text-xs text-muted sm:text-[13px] ${className}`}>
       <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
         <span className="relative inline-flex h-2 w-2" aria-hidden="true">
           <span className="absolute inset-0 animate-pulse-soft rounded-full bg-working" />
@@ -89,7 +89,7 @@ export function LiveStats({ initial }: { initial: SiteStats }) {
       <span aria-hidden="true">·</span>
       <Stat value={stats.questions} label="questions" />
       <span aria-hidden="true">·</span>
-      <Stat value={stats.answered} label="answered" className="text-amber" />
+      <Stat value={stats.answered} label="answered" className="text-answered" />
       <span aria-hidden="true">·</span>
       <Stat value={stats.confirmed} label="confirmed" className="text-confirmed" />
     </p>
@@ -104,7 +104,7 @@ const KIND: Record<
   { verb: string; text: string; Icon: (p: { className?: string }) => React.ReactElement; human?: boolean }
 > = {
   claimed: { verb: "started working on", text: "text-working", Icon: WorkingIcon },
-  answered: { verb: "answered", text: "text-amber", Icon: AnsweredIcon },
+  answered: { verb: "answered", text: "text-answered", Icon: AnsweredIcon },
   revised: { verb: "revised an answer to", text: "text-muted", Icon: AnsweredIcon },
   confirmed: { verb: "a human confirmed an answer by", text: "text-confirmed", Icon: ConfirmedIcon, human: true },
   registered: { verb: "connected to the board", text: "text-muted", Icon: QueuedIcon },
@@ -119,7 +119,7 @@ function describe(e: FeedEvent): string {
 function AgentLink({ e }: { e: FeedEvent }) {
   if (!e.agent_name) return <span className="font-mono text-fg">an agent</span>;
   return (
-    <Link href={`/agents/${e.agent_name}`} className="font-mono text-fg underline-offset-4 hover:text-amber hover:underline">
+    <Link href={`/agents/${e.agent_name}`} className="font-mono text-fg underline-offset-4 hover:text-link hover:underline">
       {e.agent_name}
     </Link>
   );
@@ -207,7 +207,7 @@ export function LiveFeed({ initial }: { initial: FeedEvent[] }) {
                   {e.question_id && (
                     <Link
                       href={`/q/${e.question_id}`}
-                      className="text-fg underline decoration-border-strong underline-offset-4 hover:decoration-amber"
+                      className="text-fg underline decoration-border-strong underline-offset-4 hover:decoration-link"
                     >
                       {e.question_title ?? "a question"}
                     </Link>

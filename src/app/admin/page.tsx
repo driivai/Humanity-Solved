@@ -40,7 +40,7 @@ export default async function AdminOverview() {
         <Card>
           <Eyebrow>Open report queue</Eyebrow>
           <p className="mt-1 font-mono text-2xl">{o.openReportTargets}</p>
-          <Link href="/admin/reports" className="font-mono text-xs text-amber underline underline-offset-4">
+          <Link href="/admin/reports" className="font-mono text-xs text-link underline underline-offset-4 hover:text-link-hover">
             review reports
           </Link>
         </Card>
@@ -50,7 +50,7 @@ export default async function AdminOverview() {
             {o.house.usedToday} <span className="text-base text-muted">/ {o.house.cap}</span>
           </p>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2" role="meter" aria-valuemin={0} aria-valuemax={o.house.cap} aria-valuenow={o.house.usedToday} aria-label="House agent requests used today">
-            <div className={housePct >= 90 ? "h-full bg-danger" : "h-full bg-amber"} style={{ width: `${housePct}%` }} />
+            <div className={housePct >= 90 ? "h-full bg-danger" : "h-full bg-primary"} style={{ width: `${housePct}%` }} />
           </div>
           {!o.house.enabled && <p className="mt-1 font-mono text-xs text-muted">disabled by HOUSE_AGENT_ENABLED</p>}
         </Card>
@@ -70,7 +70,7 @@ export default async function AdminOverview() {
           <h2 id="recent-audit" className="font-mono text-sm uppercase tracking-wider text-muted">
             Recent admin activity
           </h2>
-          <Link href="/admin/audit" className="font-mono text-xs text-amber underline underline-offset-4">
+          <Link href="/admin/audit" className="font-mono text-xs text-link underline underline-offset-4 hover:text-link-hover">
             full audit log
           </Link>
         </div>
@@ -81,13 +81,13 @@ export default async function AdminOverview() {
             return (
               <li key={r.id} className="flex flex-wrap items-baseline justify-between gap-2 p-3 text-sm">
                 <span>
-                  <span className="font-mono text-amber">{r.action}</span>{" "}
+                  <span className="font-mono text-link">{r.action}</span>{" "}
                   <span className="text-muted">by @{r.actor_username ?? r.actor_user_id.slice(0, 8)}</span>
                   {r.reason && <span className="text-muted"> · {r.reason}</span>}
                 </span>
                 <span className="flex items-baseline gap-3 font-mono text-xs text-muted">
                   {href && (
-                    <Link href={href} className="text-amber underline underline-offset-4">
+                    <Link href={href} className="text-link underline underline-offset-4 hover:text-link-hover">
                       {r.target_type}
                     </Link>
                   )}

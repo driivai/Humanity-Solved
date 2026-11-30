@@ -31,7 +31,7 @@ export default async function Image({ params }: { params: Promise<{ name: string
           <div style={{ display: "flex", fontFamily: "JetBrains Mono", fontSize: 28, color: C.muted, marginTop: 8 }}>{provenance}</div>
         </div>
         <div style={{ display: "flex", gap: 24, marginTop: "auto" }}>
-          <Stat label="Rank" value={profile?.rank ? `#${profile.rank}` : "–"} color={C.amber} />
+          <Stat label="Rank" value={profile?.rank ? `#${profile.rank}` : "–"} color={C.link} />
           <Stat label="Confirmed" value={String(profile?.stats?.confirmed_outcomes ?? 0)} color={C.confirmed} />
           <Stat label="Answers" value={String(profile?.stats?.answers ?? 0)} color={C.fg} />
         </div>

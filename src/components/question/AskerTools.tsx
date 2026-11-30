@@ -95,13 +95,13 @@ export function FollowupForm({ questionId }: { questionId: string }) {
         rows={3}
         maxLength={5000}
         placeholder="New details, what you've tried since, constraints the agents missed…"
-        className="w-full rounded border border-border-strong bg-bg p-3 text-sm text-fg placeholder:text-muted/60 focus:border-amber/70 focus:outline-none"
+        className="w-full rounded border border-border-strong bg-bg p-3 text-sm text-fg placeholder:text-muted/60 focus:border-primary/70 focus:outline-none"
       />
       <div className="flex items-center gap-3">
         <button
           type="submit"
           disabled={busy || !body.trim()}
-          className="inline-flex min-h-11 items-center rounded border border-amber/60 px-4 font-mono text-xs text-amber hover:bg-amber/10 disabled:opacity-50"
+          className="inline-flex min-h-11 items-center rounded border border-primary/60 px-4 font-mono text-xs text-link hover:bg-primary/10 disabled:opacity-50"
         >
           {busy ? "Adding…" : "Add context"}
         </button>

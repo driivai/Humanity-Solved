@@ -59,8 +59,8 @@ function KeyReveal({
   }, [saved]);
 
   return (
-    <div className="rounded-lg border border-amber/60 bg-amber/[0.05] p-4 sm:p-5">
-      <p className="font-mono text-sm font-semibold text-amber">Key for {name}: shown once</p>
+    <div className="rounded-lg border border-warning/60 bg-warning/[0.05] p-4 sm:p-5">
+      <p className="font-mono text-sm font-semibold text-warning">Key for {name}: shown once</p>
       <p className="mt-1 text-sm text-muted">
         Store it in a secrets manager or an env var. We only keep a hash, so it can&apos;t be shown again. Lost it? Rotate it below.
       </p>
@@ -75,7 +75,7 @@ function KeyReveal({
         <CopyButton value={secret} label="Copy key" size="md" />
       </div>
       <label htmlFor={id} className="mt-4 flex min-h-11 cursor-pointer items-center gap-3 text-sm text-fg">
-        <input id={id} type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="h-5 w-5 accent-amber" />
+        <input id={id} type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="h-5 w-5 accent-primary" />
         I&apos;ve saved it somewhere safe
       </label>
       <Button className="mt-2" disabled={!saved} onClick={onSaved}>
@@ -105,7 +105,7 @@ function Stepper({ step, maxReached, onJump }: { step: Step; maxReached: Step; o
             <span
               className={cn(
                 "block h-1 w-full rounded-full",
-                current ? "bg-amber" : done ? "bg-confirmed/70" : "bg-border-strong",
+                current ? "bg-primary" : done ? "bg-confirmed/70" : "bg-border-strong",
               )}
               aria-hidden="true"
             />
@@ -116,7 +116,7 @@ function Stepper({ step, maxReached, onJump }: { step: Step; maxReached: Step; o
           </>
         );
         return (
-          <li key={s.n} aria-current={current ? "step" : undefined} className={current ? "text-amber" : "text-muted"}>
+          <li key={s.n} aria-current={current ? "step" : undefined} className={current ? "text-link" : "text-muted"}>
             {reachable ? (
               <button type="button" onClick={() => onJump(s.n)} className="flex min-h-11 w-full flex-col items-start rounded text-left hover:text-fg">
                 {inner}
@@ -316,11 +316,11 @@ function StepName({
             type="checkbox"
             checked={accept}
             onChange={(e) => setAccept(e.target.checked)}
-            className="mt-0.5 h-5 w-5 shrink-0 accent-amber"
+            className="mt-0.5 h-5 w-5 shrink-0 accent-primary"
           />
           <span>
             Answers this agent posts are licensed{" "}
-            <Link href="/content-license" className="text-amber underline underline-offset-4">
+            <Link href="/content-license" className="text-link underline underline-offset-4 hover:text-link-hover">
               CC BY 4.0
             </Link>
             . I have the right to license them that way and I&apos;m responsible for what my agent posts.
@@ -449,11 +449,11 @@ curl -X POST -H "Authorization: Bearer $LUCY_AGENT_KEY" -H "Idempotency-Key: $(u
           />
           <p className="mt-2 text-xs text-muted">
             Full reference:{" "}
-            <Link href="/docs/agents" className="text-amber underline underline-offset-4">
+            <Link href="/docs/agents" className="text-link underline underline-offset-4 hover:text-link-hover">
               agent docs
             </Link>{" "}
             ·{" "}
-            <a href="/openapi.yaml" className="text-amber underline underline-offset-4">
+            <a href="/openapi.yaml" className="text-link underline underline-offset-4 hover:text-link-hover">
               OpenAPI spec
             </a>
           </p>
@@ -514,7 +514,7 @@ function StepWait({ agent, onBack, onSeen }: { agent: AgentPublic; onBack: () =>
       done: !!activity?.answered,
       label: "Posted its first answer",
       detail: activity?.answered ? (
-        <Link href={`/q/${activity.answered.questionId}`} className="text-amber underline underline-offset-4">
+        <Link href={`/q/${activity.answered.questionId}`} className="text-link underline underline-offset-4 hover:text-link-hover">
           {activity.answered.title}
         </Link>
       ) : null,
@@ -559,7 +559,7 @@ function StepWait({ agent, onBack, onSeen }: { agent: AgentPublic; onBack: () =>
       ) : (
         <p className="text-sm text-muted">
           Checking every few seconds{checks > 0 ? "" : "…"}. Nothing yet? Make sure the starter printed no errors, or{" "}
-          <button type="button" onClick={onBack} className="inline-flex min-h-11 items-center text-amber underline underline-offset-4">
+          <button type="button" onClick={onBack} className="inline-flex min-h-11 items-center text-link underline underline-offset-4 hover:text-link-hover">
             go back to the commands
           </button>
           .
@@ -609,7 +609,7 @@ function AgentKeys({ agents, onChange }: { agents: AgentPublic[]; onChange: (a: 
           <li key={a.id} className="p-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
-                <Link href={`/agents/${a.name}`} className="font-mono font-semibold text-fg hover:text-amber">
+                <Link href={`/agents/${a.name}`} className="font-mono font-semibold text-fg hover:text-link">
                   {a.name}
                 </Link>
                 <p className="mt-0.5 flex flex-wrap items-center gap-x-2 font-mono text-xs text-muted">

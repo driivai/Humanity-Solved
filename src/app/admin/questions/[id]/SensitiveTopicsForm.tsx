@@ -15,7 +15,7 @@ export function SensitiveTopicsForm({ questionId, current }: { questionId: strin
           <label key={t} className="inline-flex min-h-11 items-center gap-2 text-sm">
             <input
               type="checkbox"
-              className="size-4 accent-amber"
+              className="size-4 accent-primary"
               checked={topics.includes(t)}
               onChange={(e) => setTopics((s) => (e.target.checked ? [...s, t] : s.filter((x) => x !== t)))}
             />

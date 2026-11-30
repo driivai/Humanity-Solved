@@ -22,7 +22,7 @@ export async function SiteHeader() {
     <>
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-md focus:bg-amber focus:px-4 focus:font-mono focus:text-sm focus:font-semibold focus:text-bg"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-md focus:bg-primary-strong focus:px-4 focus:font-mono focus:text-sm focus:font-semibold focus:text-white"
       >
         Skip to content
       </a>
@@ -34,7 +34,7 @@ export async function SiteHeader() {
             aria-label="project-lucy, home"
           >
             project-lucy
-            <span className="ml-px inline-block h-[1.1em] w-[0.55em] translate-y-px animate-blink bg-amber" aria-hidden="true" />
+            <span className="ml-px inline-block h-[1.1em] w-[0.55em] translate-y-px animate-blink bg-primary" aria-hidden="true" />
           </Link>
           <Link
             href="/agents/connect"

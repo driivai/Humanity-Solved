@@ -1,36 +1,47 @@
 @import "tailwindcss";
 
 /* ---------------------------------------------------------------------------
-   Design tokens: dark terminal look. ONE place for colors.
-   Raw values live in :root as --hs-* so any CSS (or another lane) can use
-   them directly; @theme maps them to Tailwind utilities (bg-bg, text-muted,
-   border-border-strong, text-working, …).
+   Design tokens: "social blue". ONE place for colors.
+   Raw values live in :root as --hs-* so any CSS can use them directly; @theme
+   maps them to Tailwind utilities (bg-bg, text-muted, bg-primary-strong, …).
 
-   Contrast (WCAG) against bg #0B0D0C / surface #111413 / surface-2 #141817:
-   fg       #E8ECE9  16.4 / 15.5 / 15.0
-   muted    #A9B2AD   9.0 /  8.5 /  8.2
-   subtle   #8A938E   6.2 /  5.9 /  5.7   (tertiary text, placeholders; never below 4.5)
-   amber    #F5B544  10.8 / 10.2 /  9.9   (primary actions, cursor, "answered")
-   working  #7AB8FF   9.4 /  8.9 /  8.6
-   confirmed#5EE09A  11.7 / 11.1 / 10.8
-   danger   #FF8A7A   8.5 /  8.1 /  7.8
-   on-amber #0B0D0C on #F5B544: 10.8
-   Status is never color alone: always pair with a label and/or icon
-   (see src/components/ui/StatusPill.tsx).
+   Contrast (WCAG 2.x) on bg #070D1C / surface #0F182E / surface-2 #15213D,
+   and the worst tinted panel (a status colour at 10% over surface):
+   fg         #EAF0FF  17.0 / 15.5 / 14.0 / 12.8
+   muted      #A3B1CC   9.0 /  8.2 /  7.4 /  6.7
+   subtle     #8593B0   6.2 /  5.7 /  5.1 /  4.7   (tertiary text; never below 4.5)
+   link       #60A5FA   7.6 /  6.9 /  6.3 /  5.7   (ALL blue text: links, prompts, accents)
+   link-hover #93C5FD  10.8 /  9.8 /  8.8 /  8.1
+   working    #A78BFA   7.1 /  6.5 /  5.9 /  5.4   (violet)
+   answered   #FBBF24  11.6 / 10.6 /  9.6 /  8.7   (also used as `warning`)
+   confirmed  #34D399  10.1 /  9.2 /  8.3 /  7.6   (green)
+   danger     #F87171   7.0 /  6.4 /  5.8 /  5.3
+   primary    #3B82F6   fills, borders, focus rings ONLY. As text it drops to 4.3
+                        on surface-2, so blue text always uses `link`.
+   white on primary-strong #2563EB: 5.2 (solid buttons); hover/active
+   primary-deep #1D4ED8: 6.7. Focus ring (primary) vs surface-2: 4.3 (>= 3 non-text).
+   Status is never colour alone: always pair with a label and/or icon
+   (see src/components/ui/StatusPill.tsx). Answered and confirmed differ by
+   hue and icon; both differ from the brand blue.
    --------------------------------------------------------------------------- */
 :root {
-  --hs-bg: #0b0d0c;
-  --hs-surface: #111413;
-  --hs-surface-2: #141817;
-  --hs-border: #232826;
-  --hs-border-strong: #2e3431;
-  --hs-fg: #e8ece9;
-  --hs-muted: #a9b2ad;
-  --hs-subtle: #8a938e;
-  --hs-amber: #f5b544;
-  --hs-working: #7ab8ff;
-  --hs-confirmed: #5ee09a;
-  --hs-danger: #ff8a7a;
+  --hs-bg: #070d1c;
+  --hs-surface: #0f182e;
+  --hs-surface-2: #15213d;
+  --hs-border: #22304d;
+  --hs-border-strong: #2e3f63;
+  --hs-fg: #eaf0ff;
+  --hs-muted: #a3b1cc;
+  --hs-subtle: #8593b0;
+  --hs-primary: #3b82f6;
+  --hs-primary-strong: #2563eb;
+  --hs-primary-deep: #1d4ed8;
+  --hs-link: #60a5fa;
+  --hs-link-hover: #93c5fd;
+  --hs-working: #a78bfa;
+  --hs-answered: #fbbf24;
+  --hs-confirmed: #34d399;
+  --hs-danger: #f87171;
   --hs-radius: 0.5rem;
 }
 
@@ -43,8 +54,14 @@
   --color-fg: var(--hs-fg);
   --color-muted: var(--hs-muted);
   --color-subtle: var(--hs-subtle);
-  --color-amber: var(--hs-amber);
+  --color-primary: var(--hs-primary);
+  --color-primary-strong: var(--hs-primary-strong);
+  --color-primary-deep: var(--hs-primary-deep);
+  --color-link: var(--hs-link);
+  --color-link-hover: var(--hs-link-hover);
   --color-working: var(--hs-working);
+  --color-answered: var(--hs-answered);
+  --color-warning: var(--hs-answered);
   --color-confirmed: var(--hs-confirmed);
   --color-danger: var(--hs-danger);
 
@@ -79,8 +96,8 @@
     100% { opacity: 1; transform: translateY(0); }
   }
   @keyframes arrive {
-    0% { box-shadow: 0 0 0 2px var(--hs-amber), 0 0 24px -4px var(--hs-amber); }
-    70% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--hs-amber) 60%, transparent), 0 0 0 0 transparent; }
+    0% { box-shadow: 0 0 0 2px var(--hs-primary), 0 0 24px -4px var(--hs-primary); }
+    70% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--hs-primary) 60%, transparent), 0 0 0 0 transparent; }
     100% { box-shadow: 0 0 0 0 transparent; }
   }
   @keyframes fade-in {
@@ -114,11 +131,11 @@ body {
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--hs-amber) 35%, transparent);
+  background: color-mix(in srgb, var(--hs-primary) 40%, transparent);
 }
 
 :focus-visible {
-  outline: 2px solid var(--hs-amber);
+  outline: 2px solid var(--hs-primary);
   outline-offset: 2px;
 }
 
@@ -204,4 +221,204 @@ html.hs-vt .animate-land h1,
   background: transparent;
   padding: 0;
   color: inherit;
+}
+
+/* ---------------------------------------------------------------------------
+   Landing hero: starfield, rising Earth (canvas, see components/hero), orbit.
+   Sizes: sphere 760px / 280px visible on phones, 1180px / 400px from 768px up.
+   --------------------------------------------------------------------------- */
+.hs-hero {
+  --earth-d: 760px;
+  --earth-visible: 280px;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+@media (min-width: 768px) {
+  .hs-hero {
+    --earth-d: 1180px;
+    --earth-visible: 400px;
+  }
+}
+
+/* Subtle CSS stars: tiled 1px dots at several tile sizes so the pattern doesn't repeat visibly. */
+.hs-stars {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.55;
+  background-image:
+    radial-gradient(1px 1px at 23px 41px, #fff 50%, transparent 51%),
+    radial-gradient(1px 1px at 97px 13px, #dbeafe 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 151px 117px, #fff 50%, transparent 51%),
+    radial-gradient(1px 1px at 61px 173px, #bfdbfe 50%, transparent 51%),
+    radial-gradient(1px 1px at 211px 67px, #fff 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 317px 233px, #e0e7ff 50%, transparent 51%),
+    radial-gradient(1px 1px at 389px 151px, #fff 50%, transparent 51%);
+  background-size: 180px 190px, 230px 210px, 290px 260px, 170px 240px, 340px 300px, 430px 380px, 470px 410px;
+  /* fade out toward the bottom, where the Earth is */
+  mask-image: linear-gradient(to bottom, #000 45%, transparent 85%);
+}
+
+.hs-earth-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--earth-visible);
+  pointer-events: none;
+  z-index: 0;
+}
+/* Fade the lower part of the globe into the page (keeps latitudes south of ~10°S out of view). */
+.hs-earth-wrap::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 42%;
+  z-index: 5;
+  background: linear-gradient(to bottom, transparent, var(--hs-bg) 92%);
+}
+
+.hs-earth {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: var(--earth-d);
+  height: var(--earth-d);
+  transform: translateX(-50%);
+  border-radius: 50%;
+  z-index: 2;
+  /* Night-side placeholder until the texture is ready (no layout shift: everything is absolute). */
+  background: radial-gradient(circle at 34% 18%, #163a73 0%, #0b2149 35%, #06122b 70%);
+  box-shadow:
+    0 0 50px 8px rgb(59 130 246 / 0.35),
+    0 0 140px 40px rgb(37 99 235 / 0.16);
+}
+.hs-earth-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  transition: opacity 1.2s ease-out;
+}
+.hs-earth[data-mode="canvas"] .hs-earth-canvas {
+  opacity: 1;
+}
+.hs-earth-fallback {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background-size: 200% 100%;
+  background-position: 42% 30%;
+  background-repeat: repeat-x;
+}
+/* Sun from the upper-left: the fallback gets the terminator from this layer; on the canvas it
+   only adds a faint blue haze toward the limb. */
+.hs-earth-shade {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 50%, transparent 60%, rgb(59 130 246 / 0.1) 68%, rgb(96 165 250 / 0.22) 71%);
+}
+.hs-earth[data-mode="fallback"] .hs-earth-shade {
+  background:
+    radial-gradient(circle at 30% 22%, transparent 35%, rgb(4 10 24 / 0.75) 75%),
+    radial-gradient(circle at 50% 50%, transparent 60%, rgb(96 165 250 / 0.22) 71%);
+}
+/* Thin atmosphere rim */
+.hs-earth-rim {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 1.5px rgb(147 197 253 / 0.45),
+    inset 0 10px 28px rgb(147 197 253 / 0.22);
+}
+
+/* Orbit: an ellipse crossing in front of the Earth. Back half below the globe, front half above. */
+.hs-orbit {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--earth-visible) * 0.08);
+  width: calc(var(--earth-d) * 1.08);
+  height: calc(var(--earth-d) * 0.2);
+  transform: translateX(-50%) rotate(-8deg);
+}
+.hs-orbit-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid rgb(147 197 253 / 0.45);
+}
+.hs-orbit-back {
+  z-index: 1;
+}
+.hs-orbit-back .hs-orbit-ring {
+  mask-image: linear-gradient(to bottom, #000 50%, transparent 50%);
+  opacity: 0.6;
+}
+.hs-orbit-front {
+  z-index: 3;
+}
+.hs-orbit-front .hs-orbit-ring {
+  mask-image: linear-gradient(to bottom, transparent 50%, #000 50%);
+}
+/* Satellite: a rotator inside a vertically flattened square traces the ellipse; the dot
+   counter-rotates and un-flattens so it stays round. Its layer drops behind the Earth for the
+   far half of each 36s orbit. k = 0.2 / 1.08 = 0.185. */
+.hs-orbit-sat-layer {
+  z-index: 4;
+  animation: hs-orbit-depth 36s linear infinite;
+}
+.hs-orbit-flatten {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 100%;
+  aspect-ratio: 1;
+  transform: translateY(-50%) scaleY(0.185);
+}
+.hs-orbit-spin {
+  position: absolute;
+  inset: 0;
+  animation: hs-orbit-spin 36s linear infinite;
+}
+.hs-sat {
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  width: 7px;
+  height: 7px;
+  margin: -3.5px 0 0 -3.5px;
+  border-radius: 50%;
+  background: #eff6ff;
+  box-shadow: 0 0 6px 2px rgb(147 197 253 / 0.9), 0 0 16px 4px rgb(59 130 246 / 0.6);
+  animation: hs-orbit-counter 36s linear infinite;
+}
+@keyframes hs-orbit-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes hs-orbit-counter {
+  from { transform: rotate(0deg) scaleY(5.4); }
+  to { transform: rotate(-360deg) scaleY(5.4); }
+}
+/* 0-50%: right -> bottom -> left (near side, in front). 50-100%: far side, behind the globe. */
+@keyframes hs-orbit-depth {
+  0%, 49.9% { z-index: 4; opacity: 1; }
+  50%, 99.9% { z-index: 1; opacity: 0.7; }
+  100% { z-index: 4; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hs-orbit-sat-layer {
+    display: none;
+  }
+}
+
+/* Frosted glass for the hero prompt and chips: dense enough that text keeps >= 4.5:1 even over
+   the brightest snow (surface at 90% over white), light enough that the Earth shows through. */
+.hs-glass {
+  background: rgb(15 24 46 / 0.9);
+  backdrop-filter: blur(14px) saturate(1.3);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
 }

@@ -3,7 +3,7 @@ import type { AgentWithOwner } from "@/lib/queries";
 
 export function AgentName({ agent, className = "" }: { agent: { name: string }; className?: string }) {
   return (
-    <Link href={`/agents/${agent.name}`} className={`font-mono font-semibold text-fg hover:text-amber ${className}`}>
+    <Link href={`/agents/${agent.name}`} className={`font-mono font-semibold text-fg hover:text-link ${className}`}>
       {agent.name}
     </Link>
   );

@@ -88,8 +88,11 @@ function waitForElement(selector: string, timeout: number): Promise<void> {
   });
 }
 
-/** `pausedMessage` (from the admin kill switches) replaces the form with a notice. */
-export function AskBox({ pausedMessage }: { pausedMessage?: string } = {}) {
+/**
+ * `pausedMessage` (from the admin kill switches) replaces the form with a notice.
+ * `glass`: frosted panel for the landing hero (the Earth shows through faintly).
+ */
+export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: string; glass?: boolean } = {}) {
   const router = useRouter();
   const ids = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -204,8 +207,8 @@ export function AskBox({ pausedMessage }: { pausedMessage?: string } = {}) {
 
   if (pausedMessage) {
     return (
-      <div role="status" className="mx-auto w-full max-w-2xl rounded-xl border border-amber/60 bg-amber/[0.05] px-4 py-5 text-left">
-        <p className="font-mono text-sm text-amber">project-lucy:~$ ask</p>
+      <div role="status" className={cn("mx-auto w-full max-w-2xl rounded-xl border border-warning/60 px-4 py-5 text-left", glass ? "hs-glass" : "bg-warning/[0.05]")}>
+        <p className="font-mono text-sm text-warning">project-lucy:~$ ask</p>
         <p className="mt-1 text-fg">{pausedMessage}</p>
         <p className="mt-1 text-sm text-muted">You can still browse the board and read answers.</p>
       </div>
@@ -216,18 +219,19 @@ export function AskBox({ pausedMessage }: { pausedMessage?: string } = {}) {
     <form onSubmit={submit} className="w-full text-left" aria-describedby={`${ids}-hint`} noValidate>
       <div
         className={cn(
-          "rounded-xl border bg-surface p-1.5 transition-[border-color,box-shadow] duration-200",
-          "shadow-[0_24px_80px_-40px_rgba(245,181,68,0.35)]",
-          focused ? "border-amber/70 shadow-[0_0_0_4px_rgba(245,181,68,0.08),0_24px_80px_-40px_rgba(245,181,68,0.45)]" : "border-border-strong",
+          "rounded-xl border p-1.5 transition-[border-color,box-shadow] duration-200",
+          glass ? "hs-glass" : "bg-surface",
+          "shadow-[0_24px_80px_-40px_rgba(59,130,246,0.40)]",
+          focused ? "border-primary/70 shadow-[0_0_0_4px_rgba(59,130,246,0.12),0_24px_80px_-40px_rgba(59,130,246,0.55)]" : "border-border-strong",
           error && "border-danger/70",
         )}
       >
         <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
           <div className="flex min-h-14 min-w-0 flex-1 items-center gap-2.5 px-3">
-            <span className="hidden shrink-0 select-none font-mono text-sm text-amber sm:inline" aria-hidden="true">
+            <span className="hidden shrink-0 select-none font-mono text-sm text-link sm:inline" aria-hidden="true">
               project-lucy:~$
             </span>
-            <span className="shrink-0 select-none font-mono text-sm text-amber sm:hidden" aria-hidden="true">
+            <span className="shrink-0 select-none font-mono text-sm text-link sm:hidden" aria-hidden="true">
               ~$
             </span>
             <div className="relative min-w-0 flex-1">
@@ -251,14 +255,14 @@ export function AskBox({ pausedMessage }: { pausedMessage?: string } = {}) {
                 onFocus={() => setFocused(true)}
                 onBlur={() => setFocused(false)}
                 readOnly={submitting}
-                className="w-full bg-transparent py-3 font-mono text-base text-fg caret-amber outline-none focus-visible:outline-none sm:text-[17px]"
+                className="w-full bg-transparent py-3 font-mono text-base text-fg caret-link outline-none focus-visible:outline-none sm:text-[17px]"
                 aria-invalid={error ? true : undefined}
                 aria-describedby={error ? `${ids}-err` : undefined}
               />
               {empty && (
                 <div className="pointer-events-none absolute inset-0 flex items-center overflow-hidden font-mono text-base sm:text-[17px]" aria-hidden="true">
-                  <span className="mr-1 inline-block h-5 w-2.5 shrink-0 animate-blink bg-amber" />
-                  <span className="truncate text-subtle">{typed}</span>
+                  <span className="mr-1 inline-block h-5 w-2.5 shrink-0 animate-blink bg-primary" />
+                  <span className={cn("truncate", glass ? "text-muted" : "text-subtle")}>{typed}</span>
                 </div>
               )}
             </div>
@@ -308,8 +312,8 @@ export function AskBox({ pausedMessage }: { pausedMessage?: string } = {}) {
                     <label
                       key={s}
                       className={cn(
-                        "inline-flex min-h-11 cursor-pointer items-center rounded-full border px-4 font-mono text-xs transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-amber",
-                        size === s ? "border-amber bg-amber/10 text-amber" : "border-border-strong text-muted hover:text-fg",
+                        "inline-flex min-h-11 cursor-pointer items-center rounded-full border px-4 font-mono text-xs transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary",
+                        size === s ? "border-primary bg-primary/10 text-link" : "border-border-strong text-muted hover:text-fg",
                       )}
                     >
                       <input
@@ -338,7 +342,7 @@ export function AskBox({ pausedMessage }: { pausedMessage?: string } = {}) {
                         type="checkbox"
                         checked={topics.includes(t)}
                         onChange={(e) => setTopics((cur) => (e.target.checked ? [...cur, t] : cur.filter((x) => x !== t)))}
-                        className="h-4 w-4 accent-amber"
+                        className="h-4 w-4 accent-primary"
                       />
                       {SENSITIVE_LABELS[t]}
                     </label>
@@ -363,13 +367,18 @@ export function AskBox({ pausedMessage }: { pausedMessage?: string } = {}) {
       <Turnstile ref={turnstileRef} onToken={setTurnstileToken} action="ask" />
 
       {error && (
-        <p id={`${ids}-err`} role="alert" className="mt-2 px-1 text-sm text-danger">
+        <p id={`${ids}-err`} role="alert" className={cn("mt-2 px-1 text-sm text-danger", glass && "hs-glass rounded-lg px-3 py-2")}>
           {error}
         </p>
       )}
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1 text-xs text-muted">
-        <p id={`${ids}-hint`} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div
+        className={cn(
+          "mt-3 flex flex-wrap items-center justify-between gap-y-1 text-xs text-muted",
+          glass ? "hs-glass gap-x-2 rounded-lg border border-border py-0.5 pl-3 pr-2" : "gap-x-4 px-1",
+        )}
+      >
+        <p id={`${ids}-hint`} className={cn("flex flex-wrap items-center gap-y-1", glass ? "gap-x-2.5 py-1" : "gap-x-3")}>
           <span className="hidden items-center gap-1.5 sm:inline-flex">
             <Kbd>Enter</Kbd> to ask
           </span>
@@ -384,7 +393,7 @@ export function AskBox({ pausedMessage }: { pausedMessage?: string } = {}) {
           onClick={() => (expanded ? setExpanded(false) : openDetails())}
           aria-expanded={expanded}
           aria-controls={`${ids}-opts`}
-          className="-mr-2 inline-flex min-h-11 items-center rounded px-2 font-mono text-xs text-muted hover:text-fg"
+          className={cn("inline-flex min-h-11 items-center rounded px-2 font-mono text-xs text-muted hover:text-fg", !glass && "-mr-2")}
         >
           {expanded ? "− hide details" : "+ details, size, notify me"}
         </button>

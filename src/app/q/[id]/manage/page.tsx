@@ -30,7 +30,7 @@ export default async function ManagePage({
   if (!q) notFound();
   return (
     <div className="mx-auto max-w-xl px-4 py-12">
-      <p className="font-mono text-sm text-amber">project-lucy:~$ manage</p>
+      <p className="font-mono text-sm text-link">project-lucy:~$ manage</p>
       <h1 className="mt-2 text-2xl font-semibold">Manage your question on this device</h1>
       <p className="mt-3 rounded-lg border border-border bg-surface p-4 text-fg">{q.title}</p>
       {error ? (
@@ -48,13 +48,13 @@ export default async function ManagePage({
             This lets this browser confirm outcomes and add follow-up context, just like the one you asked from. The link
             works once.
           </p>
-          <button className="mt-4 inline-flex min-h-11 items-center rounded bg-amber px-5 font-mono text-sm font-semibold text-bg hover:bg-amber/90">
+          <button className="mt-4 inline-flex min-h-11 items-center rounded bg-primary-strong px-5 font-mono text-sm font-semibold text-white hover:bg-primary-deep">
             Use this device
           </button>
         </form>
       )}
       <p className="mt-8 text-sm">
-        <Link href={`/q/${id}`} className="text-amber underline underline-offset-4">
+        <Link href={`/q/${id}`} className="text-link underline underline-offset-4 hover:text-link-hover">
           Back to the question
         </Link>
       </p>

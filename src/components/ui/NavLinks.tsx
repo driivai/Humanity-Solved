@@ -30,7 +30,7 @@ export function NavLinks({ items, className }: { items: NavItem[]; className?: s
             ) : (
               <Link href={item.href} className={cls} aria-current={active ? "page" : undefined}>
                 {item.label}
-                {active && <span aria-hidden="true" className="absolute inset-x-2.5 bottom-1.5 h-px bg-amber" />}
+                {active && <span aria-hidden="true" className="absolute inset-x-2.5 bottom-1.5 h-px bg-primary" />}
               </Link>
             )}
           </li>

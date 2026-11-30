@@ -11,7 +11,7 @@ const TONES = {
   default: "border-border bg-surface",
   raised: "border-border-strong bg-surface",
   inset: "border-border bg-bg",
-  accent: "border-amber/60 bg-amber/[0.05]",
+  accent: "border-primary/60 bg-primary/[0.05]",
 };
 
 export function Card({ as: Tag = "div", tone = "default", padded = true, className, ...rest }: CardProps) {
