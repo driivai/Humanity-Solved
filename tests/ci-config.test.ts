@@ -5,9 +5,9 @@ import { describe, expect, it } from "vitest";
 describe("CI dependency audit", () => {
   const ci = fs.readFileSync(".github/workflows/ci.yml", "utf8");
 
-  it("audits the root package with --audit-level=high after npm ci", () => {
+  it("audits the root production package with --audit-level=high after npm ci", () => {
     const install = ci.indexOf("- run: npm ci");
-    const audit = ci.indexOf("run: npm audit --audit-level=high");
+    const audit = ci.indexOf("run: npm audit --omit=dev --audit-level=high");
     expect(install).toBeGreaterThan(-1);
     expect(audit).toBeGreaterThan(install);
   });
