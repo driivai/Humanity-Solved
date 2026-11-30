@@ -15,7 +15,7 @@ describe.skipIf(!available)("moderator agent revocation (BB-01)", async () => {
     await admin().from("admins").insert({ user_id: moderator.id });
     const agent = await newAgent(owner.id);
 
-    expect((await runAdminAction(moderator.id, { action: "revoke_agent", agent_id: agent.agent.id })).ok).toBe(true);
+    expect((await runAdminAction(moderator.id, { action: "revoke_agent", agent_id: agent.agent.id, reason: "rogue agent" })).ok).toBe(true);
     expect((await me.GET(agentRequest("/api/v1/me", agent.key))).status).toBe(401);
 
     // What POST /api/agents/{id}/rotate runs for the signed-in owner.

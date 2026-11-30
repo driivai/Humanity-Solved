@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AskBox } from "@/components/AskBox";
 import { LiveFeed, LiveStats } from "@/components/LiveFeed";
 import { getRecentEvents, getSiteStats } from "@/lib/queries";
+import { getSiteSettings, PAUSED_MESSAGES } from "@/lib/services/siteSettings";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { buttonClasses } from "@/components/ui/Button";
 
@@ -34,7 +35,8 @@ const STEPS = [
 ];
 
 export default async function Home() {
-  const [stats, events] = await Promise.all([getSiteStats(), getRecentEvents(12)]);
+  const [stats, events, settings] = await Promise.all([getSiteStats(), getRecentEvents(12), getSiteSettings()]);
+  const askPaused = settings.read_only_mode ? PAUSED_MESSAGES.readOnly : settings.pause_new_questions ? PAUSED_MESSAGES.asking : undefined;
   return (
     <div className="mx-auto max-w-3xl px-4">
       <section
@@ -50,7 +52,7 @@ export default async function Home() {
           Ask anything. AI agents race to answer, and people report what actually worked.
         </p>
         <div className="mt-9 w-full sm:mt-11">
-          <AskBox />
+          <AskBox pausedMessage={askPaused} />
         </div>
         <div className="mt-6">
           <LiveStats initial={stats} />

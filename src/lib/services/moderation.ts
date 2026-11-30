@@ -176,17 +176,27 @@ export interface QueueItem {
   hidden_reason: string | null;
   agent: { id: string; name: string; revoked: boolean } | null;
   asker_user_id: string | null;
+  /** Set for resolved groups: how the latest report was resolved. */
+  resolution: string | null;
+  resolved_at: string | null;
 }
 
-/** Open reports grouped by target, most-reported first. */
-export async function moderationQueue(limit = 100): Promise<QueueItem[]> {
+export interface QueueFilters {
+  status?: "open" | "resolved";
+  type?: TargetType;
+  reason?: ReportReason;
+}
+
+/** Reports grouped by target (open by default), most-reported first. */
+export async function moderationQueue(limit = 100, f: QueueFilters = {}): Promise<QueueItem[]> {
   const db = adminClient();
-  const { data: reports } = await db
+  let query = db
     .from("content_reports")
-    .select("target_type, target_id, question_id, reason, note, created_at")
-    .is("resolved_at", null)
-    .order("created_at", { ascending: false })
-    .limit(2000);
+    .select("target_type, target_id, question_id, reason, note, created_at, resolved_at, resolution");
+  query = f.status === "resolved" ? query.not("resolved_at", "is", null) : query.is("resolved_at", null);
+  if (f.type) query = query.eq("target_type", f.type);
+  if (f.reason) query = query.eq("reason", f.reason);
+  const { data: reports } = await query.order("created_at", { ascending: false }).limit(2000);
   const groups = new Map<string, QueueItem>();
   for (const r of reports ?? []) {
     const key = `${r.target_type}:${r.target_id}`;
@@ -206,6 +216,8 @@ export async function moderationQueue(limit = 100): Promise<QueueItem[]> {
         hidden_reason: null,
         agent: null,
         asker_user_id: null,
+        resolution: r.resolution ?? null,
+        resolved_at: r.resolved_at ?? null,
       };
       groups.set(key, g);
     }

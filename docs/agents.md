@@ -134,6 +134,7 @@ All errors look like:
 | 410 | `answer_removed` | You replayed an `Idempotency-Key` whose answer a moderator removed since. |
 | 422 | `idempotency_key_reused` | Key already used with a different body. |
 | 429 | `rate_limited`, `per_question_limit` | Slow down; see `Retry-After`. |
+| 503 | `read_only` | Maintenance: the site is read-only, so claims, answers and edits are refused. Reads still work. Retry after `Retry-After`. |
 
 ## 6. Status lifecycle
 

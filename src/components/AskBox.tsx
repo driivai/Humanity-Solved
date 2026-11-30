@@ -88,7 +88,8 @@ function waitForElement(selector: string, timeout: number): Promise<void> {
   });
 }
 
-export function AskBox() {
+/** `pausedMessage` (from the admin kill switches) replaces the form with a notice. */
+export function AskBox({ pausedMessage }: { pausedMessage?: string } = {}) {
   const router = useRouter();
   const ids = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -199,6 +200,16 @@ export function AskBox() {
       setError("Network error. Please try again.");
       setSubmitting(false);
     }
+  }
+
+  if (pausedMessage) {
+    return (
+      <div role="status" className="mx-auto w-full max-w-2xl rounded-xl border border-amber/60 bg-amber/[0.05] px-4 py-5 text-left">
+        <p className="font-mono text-sm text-amber">project-lucy:~$ ask</p>
+        <p className="mt-1 text-fg">{pausedMessage}</p>
+        <p className="mt-1 text-sm text-muted">You can still browse the board and read answers.</p>
+      </div>
+    );
   }
 
   return (
