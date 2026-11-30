@@ -1,6 +1,15 @@
 -- Admin console: audit log, site settings (kill switches), system status, and
 -- service-role-only helper functions. Applied migrations are untouched.
 
+-- Every function created from here on (by this role, in public) is private by default:
+-- Supabase's defaults would otherwise let anon/authenticated call it over /rest/v1/rpc.
+-- Each function below states its own grants; anything meant for browser roles must be
+-- granted explicitly (tests/rls.test.ts keeps an allowlist of those).
+alter default privileges in schema public revoke execute on functions from public, anon, authenticated;
+-- PUBLIC's EXECUTE is a built-in *global* default, which a per-schema rule can't remove
+-- (per-schema defaults only add to the global ones), so revoke it globally too.
+alter default privileges revoke execute on functions from public;
+
 -- ---------------------------------------------------------------------------
 -- admin_audit_log: append-only record of every admin write (and email reveal)
 -- ---------------------------------------------------------------------------
@@ -123,12 +132,14 @@ revoke all on public.system_status from public, anon, authenticated;
 -- Service-role-only helpers for the console (auth.users isn't exposed over the API)
 -- ---------------------------------------------------------------------------
 create or replace function public.mask_email(p_email text)
-returns text language sql immutable set search_path = public as $$
+returns text language sql immutable security invoker set search_path = public as $$
   select case
     when p_email is null or position('@' in p_email) = 0 then null
     else left(split_part(p_email, '@', 1), 1) || '***@' || split_part(p_email, '@', 2)
   end;
 $$;
+revoke all on function public.mask_email(text) from public, anon, authenticated;
+grant execute on function public.mask_email(text) to service_role;
 
 -- Users list. Emails are MASKED here, so raw addresses never reach the app in lists.
 create or replace function public.admin_list_users(
@@ -174,12 +185,16 @@ as $$
   order by b.created_at desc
   limit greatest(1, least(p_limit, 100)) offset greatest(0, p_offset);
 $$;
+revoke all on function public.admin_list_users(text, boolean, boolean, int, int) from public, anon, authenticated;
+grant execute on function public.admin_list_users(text, boolean, boolean, int, int) to service_role;
 
 -- One raw email, for the audited "reveal" action only.
 create or replace function public.admin_user_email(p_user_id uuid)
 returns text language sql stable security definer set search_path = public as $$
   select email from auth.users where id = p_user_id;
 $$;
+revoke all on function public.admin_user_email(uuid) from public, anon, authenticated;
+grant execute on function public.admin_user_email(uuid) to service_role;
 
 -- Overview counts (today = since UTC midnight; 7d = rolling).
 create or replace function public.admin_overview_counts()
@@ -215,6 +230,8 @@ as $$
     'notify_unconfirmed', (select count(*) from public.question_subscribers where confirmed_at is null)
   );
 $$;
+revoke all on function public.admin_overview_counts() from public, anon, authenticated;
+grant execute on function public.admin_overview_counts() to service_role;
 
 -- Grant/revoke admin atomically; never removes the last admin.
 -- Outcomes: ok | not_found | already | last_admin
@@ -240,6 +257,8 @@ begin
   return 'ok';
 end;
 $$;
+revoke all on function public.admin_set_role(uuid, boolean) from public, anon, authenticated;
+grant execute on function public.admin_set_role(uuid, boolean) to service_role;
 
 -- Reset a handle to the random default (for impersonating names). Starts a 30-day rename cooldown.
 create or replace function public.admin_reset_handle(p_user_id uuid)
@@ -262,6 +281,8 @@ begin
   return candidate;
 end;
 $$;
+revoke all on function public.admin_reset_handle(uuid) from public, anon, authenticated;
+grant execute on function public.admin_reset_handle(uuid) to service_role;
 
 -- Agents list with activity stats. Never returns key hashes.
 -- p_revoked: null = any, 'active', 'owner' (owner revoked), 'moderator' (moderator revoked)
@@ -308,25 +329,9 @@ as $$
   from page pg
   order by pg.created_at desc;
 $$;
+revoke all on function public.admin_list_agents(text, text, uuid, int, int) from public, anon, authenticated;
+grant execute on function public.admin_list_agents(text, text, uuid, int, int) to service_role;
 
-do $$
-declare
-  f text;
-begin
-  foreach f in array array[
-    'public.admin_list_users(text, boolean, boolean, int, int)',
-    'public.admin_user_email(uuid)',
-    'public.admin_overview_counts()',
-    'public.admin_set_role(uuid, boolean)',
-    'public.admin_reset_handle(uuid)',
-    'public.admin_list_agents(text, text, uuid, int, int)',
-    'public.mask_email(text)'
-  ] loop
-    execute format('revoke all on function %s from public, anon, authenticated', f);
-    execute format('grant execute on function %s to service_role', f);
-  end loop;
-end;
-$$;
 
 -- Whether the CALLER is an admin (reveals nothing about anyone else). Used by middleware to
 -- answer non-admins with the site's normal 404 before any admin page starts rendering.
