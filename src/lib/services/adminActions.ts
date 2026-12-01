@@ -17,7 +17,9 @@ import {
 } from "@/lib/services/moderation";
 import { publishMonthlyReport, saveMonthlyReportDraft } from "@/lib/services/monthlyReports";
 import { adminRevokeConnection } from "@/lib/services/oauth";
+import { addLeagueModel, removeAllowlist, removeLeagueModel, setLeagueModel, upsertAllowlist } from "@/lib/services/league";
 import { SETTING_KEYS, writeSetting } from "@/lib/services/siteSettings";
+import { modelIdSchema } from "@/lib/validation";
 import { adminClient } from "@/lib/supabase/admin";
 
 // Every admin write. Destructive actions (hide, revoke, suspend, kill switches, handle resets,
@@ -91,6 +93,24 @@ export const adminActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("close_challenge"), challenge_id: z.string().uuid(), reason: optionalReason }),
   z.object({ action: z.literal("save_monthly_report"), month: reportMonth, intro: z.string().max(REPORT_INTRO_MAX), reason: optionalReason }),
   z.object({ action: z.literal("publish_monthly_report"), month: reportMonth, reason: optionalReason }),
+  // License allowlist + open-model league (all audited; removals need a reason).
+  z.object({
+    action: z.literal("allowlist_upsert"),
+    model_id: modelIdSchema,
+    license: z.string().trim().min(2).max(80),
+    notes: z.string().trim().max(1000).optional().default(""),
+    reason: optionalReason,
+  }),
+  z.object({ action: z.literal("allowlist_remove"), model_id: modelIdSchema, reason }),
+  z.object({ action: z.literal("league_add"), model_id: modelIdSchema, allow_sensitive: z.boolean().optional().default(false), reason: optionalReason }),
+  z.object({
+    action: z.literal("league_update"),
+    model_id: modelIdSchema,
+    enabled: z.boolean().optional(),
+    allow_sensitive: z.boolean().optional(),
+    reason: optionalReason,
+  }),
+  z.object({ action: z.literal("league_remove"), model_id: modelIdSchema, reason }),
 ]);
 
 export type AdminAction = z.infer<typeof adminActionSchema>;
@@ -352,6 +372,38 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
           reason: r,
         },
         () => action.action === "save_monthly_report" ? saveMonthlyReportDraft(action.month, action.intro) : publishMonthlyReport(action.month),
+      );
+    case "allowlist_upsert":
+      return adminWrite(
+        by,
+        { action: "model.allowlist_upsert", targetType: "model", targetId: action.model_id, reason: r, metadata: { license: action.license, notes: action.notes } },
+        () => upsertAllowlist({ model_id: action.model_id, license: action.license, notes: action.notes }, by),
+      );
+    case "allowlist_remove":
+      return adminWrite(by, { action: "model.allowlist_remove", targetType: "model", targetId: action.model_id, reason: r }, () =>
+        removeAllowlist(action.model_id),
+      );
+    case "league_add":
+      return adminWrite(
+        by,
+        { action: "league.add", targetType: "model", targetId: action.model_id, reason: r, metadata: { allow_sensitive: action.allow_sensitive } },
+        async () => {
+          const res = await addLeagueModel(action.model_id, action.allow_sensitive);
+          return res.ok ? { ok: true, data: { agent_id: res.agentId } } : res;
+        },
+      );
+    case "league_update": {
+      const patch = {
+        ...(action.enabled === undefined ? {} : { enabled: action.enabled }),
+        ...(action.allow_sensitive === undefined ? {} : { allow_sensitive: action.allow_sensitive }),
+      };
+      return adminWrite(by, { action: "league.update", targetType: "model", targetId: action.model_id, reason: r, metadata: patch }, async () =>
+        Object.keys(patch).length ? setLeagueModel(action.model_id, patch) : { ok: false, status: 400, message: "Nothing to change" },
+      );
+    }
+    case "league_remove":
+      return adminWrite(by, { action: "league.remove", targetType: "model", targetId: action.model_id, reason: r }, () =>
+        removeLeagueModel(action.model_id),
       );
   }
 }

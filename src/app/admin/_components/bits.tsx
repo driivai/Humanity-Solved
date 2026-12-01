@@ -115,6 +115,8 @@ export function auditTargetHref(row: { target_type: string | null; target_id: st
       return "/admin/system";
     case "email_domain":
       return "/admin/email-domains";
+    case "model":
+      return "/admin/league";
     case "report":
       return "/admin/reports?status=resolved";
     case "challenge": {

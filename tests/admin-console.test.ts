@@ -370,6 +370,11 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
       { action: "close_challenge", challenge_id: randomUUID() },
       { action: "save_monthly_report", month: "2026-11", intro: "Unauthorized intro" },
       { action: "publish_monthly_report", month: "2026-11" },
+      { action: "allowlist_upsert", model_id: "evil/non-admin-model", license: "mit" },
+      { action: "allowlist_remove", model_id: "Qwen/Qwen3-32B", reason: "sabotage" },
+      { action: "league_add", model_id: "Qwen/Qwen3-32B" },
+      { action: "league_update", model_id: "Qwen/Qwen3-32B", enabled: false },
+      { action: "league_remove", model_id: "Qwen/Qwen3-32B", reason: "sabotage" },
     ].map((a) => adminActionSchema.parse(a));
     expect(actions.length).toBe(adminActionSchema.options.length); // covers every action
     for (const a of actions) {
@@ -385,6 +390,9 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
     expect(admins).toEqual([]);
     const { data: settings } = await admin().rpc("get_site_flags");
     expect((settings as Record<string, boolean>).read_only_mode).toBe(false);
+    expect((await admin().from("model_allowlist").select("model_id").eq("model_id", "evil/non-admin-model")).data).toEqual([]);
+    expect((await admin().from("model_allowlist").select("model_id").eq("model_id", "Qwen/Qwen3-32B")).data).toHaveLength(1);
+    expect((await admin().from("league_models").select("model_id").eq("model_id", "Qwen/Qwen3-32B")).data).toEqual([]);
   });
 
   it("audits challenge edits and publication, report drafts, and rejected transitions", async () => {

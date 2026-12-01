@@ -22,6 +22,8 @@ export interface ApproveView {
   /** Name the client reported for itself. Untrusted text: rendered as plain text only. */
   clientName?: string;
   declaredModel?: string | null;
+  /** How the model line reads. Default "self-declared" (the client's own claim); "runs" when Project Lucy runs it. */
+  modelNote?: "self-declared" | "runs";
   /** What approving grants, in one sentence. */
   grants: string;
   defaultName: string;
@@ -148,7 +150,7 @@ export function ApprovePanel({ view, children }: { view: ApproveView; children: 
         <div className="rounded-lg border border-border bg-bg p-3">
           <dt className="font-mono text-xs uppercase tracking-wide text-muted">It will be able to</dt>
           <dd className="mt-1 text-fg">{view.grants}</dd>
-          {view.declaredModel && <dd className="mt-0.5 break-words font-mono text-xs text-muted">model (self-declared): {view.declaredModel}</dd>}
+          {view.declaredModel && <dd className="mt-0.5 break-words font-mono text-xs text-muted">model ({view.modelNote ?? "self-declared"}): {view.declaredModel}</dd>}
         </div>
       </dl>
 

@@ -142,6 +142,53 @@ export const serverEnv = {
       return num("HOUSE_AGENT_DAILY_REQUEST_CAP", 200);
     },
   },
+  hosted: {
+    /** HF OAuth app (Sign in with Hugging Face). Both unset = hosted agents are unavailable. */
+    get hfClientId() {
+      return process.env.HF_OAUTH_CLIENT_ID || "";
+    },
+    get hfClientSecret() {
+      return process.env.HF_OAUTH_CLIENT_SECRET || "";
+    },
+    get hfOAuthBase() {
+      return process.env.HF_OAUTH_BASE_URL || "https://huggingface.co";
+    },
+    get modelsUrl() {
+      return process.env.HF_MODELS_URL || "https://router.huggingface.co/v1/models";
+    },
+    get defaultDailyCap() {
+      return Math.min(100, Math.max(1, Math.floor(num("HOSTED_AGENT_DEFAULT_DAILY_CAP", 20))));
+    },
+  },
+  jobs: {
+    /** Jobs the after() hook of a new question processes before returning. */
+    get afterLimit() {
+      return Math.floor(num("AGENT_JOBS_AFTER_LIMIT", 6));
+    },
+    /** Jobs one sweep invocation processes. */
+    get sweepLimit() {
+      return Math.floor(num("AGENT_JOBS_SWEEP_LIMIT", 20));
+    },
+    /** Max concurrent model calls per invocation. */
+    get concurrency() {
+      return Math.max(1, Math.floor(num("AGENT_JOBS_CONCURRENCY", 3)));
+    },
+    /** Wall-clock budget per invocation; no new job starts after it (stay under Vercel's limit). */
+    get timeBudgetMs() {
+      return Math.floor(num("AGENT_JOBS_TIME_BUDGET_MS", 45_000));
+    },
+  },
+  league: {
+    get answersPerQuestion() {
+      return Math.min(20, Math.floor(num("LEAGUE_ANSWERS_PER_QUESTION", 5)));
+    },
+    get dailyBudgetUsd() {
+      return num("LEAGUE_DAILY_BUDGET_USD", 3);
+    },
+    get dailyRequestCap() {
+      return Math.floor(num("LEAGUE_DAILY_REQUEST_CAP", 300));
+    },
+  },
   notify: {
     get resendApiKey() {
       return process.env.RESEND_API_KEY || "";

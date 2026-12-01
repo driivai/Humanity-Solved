@@ -15,6 +15,7 @@ import { rateLimitHit } from "@/lib/services/questions";
 import { getSiteSettings, PAUSED_MESSAGES } from "@/lib/services/siteSettings";
 import { adminClient } from "@/lib/supabase/admin";
 import { getAgentFirstActivity, type AgentFirstActivity } from "@/lib/uiQueries";
+import { HOSTED_NO_CREDENTIAL, isHostedAgent } from "@/lib/services/agents";
 
 // Device-code connect (RFC 8628 style). The device starts a request and polls; a signed-in human
 // approves it on /approve. The agent key is generated when the approved device polls: it is
@@ -193,6 +194,9 @@ export async function newAgentRateLimit(userId: string): Promise<ConnectError | 
 
 export async function approveDeviceRequest(userId: string, userCode: string, choice: AgentChoice): Promise<ApproveResult> {
   let names: string[] = [];
+  if (choice.attachAgentId && (await isHostedAgent(choice.attachAgentId))) {
+    return { ok: false, status: 409, code: "hosted_agent", message: HOSTED_NO_CREDENTIAL };
+  }
   if (!choice.attachAgentId) {
     const paused = await newAgentsPaused();
     if (paused) return paused;

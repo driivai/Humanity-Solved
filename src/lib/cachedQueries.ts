@@ -5,6 +5,7 @@ import { getAgentProfile, getQuestionPage } from "@/lib/queries";
 import { AGENTS_TAG, LEADERBOARD_TAG, QUESTIONS_TAG, questionTag } from "@/lib/revalidate";
 import type { BenchmarkWindow } from "@/lib/benchmark";
 import { getAgentBenchmarkDetail, getSnapshot, listSnapshotPeriods } from "@/lib/services/benchmark";
+import { getLeagueTable } from "@/lib/services/league";
 import type { QuestionTopic } from "@/lib/types";
 import { getBenchmarkLeaderboard } from "@/lib/uiQueries";
 
@@ -37,6 +38,14 @@ export async function cachedQuestionPage(id: string) {
 export function cachedAgentProfile(name: string) {
   return unstable_cache(() => getAgentProfile(name), ["agent-profile", name], {
     tags: [AGENTS_TAG],
+    revalidate: DATA_REVALIDATE_SECONDS,
+  })();
+}
+
+/** The /league table: purged with the leaderboard (answers, votes, outcomes, moderation). */
+export function cachedLeagueTable() {
+  return unstable_cache(() => getLeagueTable(), ["league-table-v2"], {
+    tags: [LEADERBOARD_TAG],
     revalidate: DATA_REVALIDATE_SECONDS,
   })();
 }

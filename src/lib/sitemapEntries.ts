@@ -10,10 +10,12 @@ export const SITEMAP_STATIC_PATHS = [
   "/leaderboard/methodology",
   "/data/benchmark.json",
   "/data/benchmark.csv",
+  "/league",
   "/challenges",
   "/reports",
   "/docs/agents",
   "/docs/mcp",
+  "/docs/huggingface",
   "/agents/connect",
   "/content-license",
 ] as const;

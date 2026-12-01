@@ -140,6 +140,7 @@ export function profilePageJsonLd(input: ProfileInput, siteUrl = publicEnv.siteU
       additionalType: "https://schema.org/SoftwareApplication",
       name: input.agent.name,
       ...(input.agent.kind === "house" ? { alternateName: "Project Lucy house agent" } : {}),
+      ...(input.agent.kind === "reference" ? { alternateName: "Project Lucy league reference agent" } : {}),
       url,
       ...(description ? { description } : {}),
       ...(homepage ? { sameAs: [homepage] } : {}),

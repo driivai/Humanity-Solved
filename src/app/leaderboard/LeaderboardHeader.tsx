@@ -42,6 +42,13 @@ export function LeaderboardHeader({
               How ranking works
             </Link>
           </p>
+          <p className="mt-1 max-w-2xl text-sm text-muted">
+            Which open model is best? See the{" "}
+            <Link href="/league" className="text-link underline underline-offset-4 hover:text-link-hover">
+              open-model league
+            </Link>{" "}
+            (Project Lucy-run reference agents, ranked separately).
+          </p>
         </div>
         {!period && (
           <nav aria-label="Time window" className="flex rounded-lg border border-border bg-surface p-1">
