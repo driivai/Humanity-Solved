@@ -24,6 +24,8 @@ export const WRITE_LIMITS = {
   delegate: { bucket: "delegate", max: 30, windowSeconds: 3600 },
   confirm: { bucket: "confirm", max: 60, windowSeconds: 3600 },
   handleAttempt: { bucket: "handle_attempt", max: 20, windowSeconds: 3600 },
+  topicChange: { bucket: "topic_change", max: 20, windowSeconds: 3600 },
+  agentEdit: { bucket: "agent_edit", max: 30, windowSeconds: 3600 },
   adminAction: { bucket: "admin_action", max: 600, windowSeconds: 3600 },
 } as const;
 

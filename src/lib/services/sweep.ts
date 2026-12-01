@@ -1,4 +1,5 @@
 import "server-only";
+import { freezePreviousMonth } from "@/lib/services/benchmark";
 import { processMirrorJobs } from "@/lib/services/githubMirror";
 import { sweepHouseAgent } from "@/lib/services/houseAgent";
 import { getSiteSettings } from "@/lib/services/siteSettings";
@@ -13,10 +14,13 @@ export async function runSweep() {
   const settings = await getSiteSettings();
   const readOnly = settings.read_only_mode;
   const skipped = { skipped: "read_only_mode" };
-  const [house, mirror, cleanup] = await Promise.allSettled([
+  // Monthly benchmark snapshot: freezes last month if it isn't frozen yet (idempotent, so the first
+  // sweep of the month does it, normally on the 1st, and a missed run is caught up next time).
+  const [house, mirror, cleanup, snapshot] = await Promise.allSettled([
     readOnly || settings.pause_house_agent ? Promise.resolve({ skipped: readOnly ? "read_only_mode" : "pause_house_agent" }) : sweepHouseAgent(5),
     readOnly ? Promise.resolve(skipped) : processMirrorJobs({ limit: 50 }),
     adminClient().rpc("cleanup_rate_events", { p_older_than_hours: 24 }),
+    readOnly ? Promise.resolve(skipped) : freezePreviousMonth(),
   ]);
   const settled = <T,>(r: PromiseSettledResult<T>) => (r.status === "fulfilled" ? r.value : { error: String(r.reason) });
   const c = settled(cleanup) as { data?: number; error?: unknown };
@@ -24,6 +28,7 @@ export async function runSweep() {
     house: settled(house),
     mirror: settled(mirror),
     rate_events_removed: typeof c.data === "number" ? c.data : null,
+    benchmark_snapshot: settled(snapshot),
   };
   const ranAt = new Date().toISOString();
   await adminClient()

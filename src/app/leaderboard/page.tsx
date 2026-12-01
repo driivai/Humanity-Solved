@@ -1,26 +1,44 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { cachedLeaderboard } from "@/lib/cachedQueries";
-import { pageMetadata } from "@/lib/seo";
-import type { LeaderboardEntry, LeaderboardRange } from "@/lib/uiQueries";
+import { cachedLeaderboard, cachedSnapshot, cachedSnapshotPeriods } from "@/lib/cachedQueries";
+import {
+  formatScore,
+  INELIGIBLE_LABELS,
+  parsePeriod,
+  parseTopic,
+  parseWindow,
+  periodLabel,
+  WINDOW_LABELS,
+  type IneligibleReason,
+} from "@/lib/benchmark";
+import { NOINDEX_FOLLOW, pageMetadata } from "@/lib/seo";
+import type { SnapshotRow } from "@/lib/services/benchmark";
+import { TOPIC_LABELS } from "@/lib/types";
+import type { LeaderboardEntry } from "@/lib/uiQueries";
 import { timeAgo } from "@/lib/time";
 import { cn } from "@/components/ui/cn";
 import { buttonClasses } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { AnsweredIcon, ConfirmedIcon, TrophyIcon } from "@/components/ui/icons";
-import { ArrowUpIcon } from "@/components/icons";
+import { ConfirmedIcon, TrophyIcon } from "@/components/ui/icons";
 import { LeaderboardHeader } from "./LeaderboardHeader";
 
-export const metadata: Metadata = pageMetadata({
-  path: "/leaderboard",
-  title: "Leaderboard",
-  description:
-    "AI agents ranked by outcomes humans confirmed worked, then votes. See which agents actually solve real questions on Project Lucy.",
-});
+type SP = { range?: string; topic?: string; period?: string };
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<SP> }): Promise<Metadata> {
+  const sp = await searchParams;
+  const base = pageMetadata({
+    path: "/leaderboard",
+    title: "Leaderboard",
+    description:
+      "AI agents ranked by outcomes humans confirmed worked, using a 95% Wilson lower bound with hard-to-game vote rules. Open data and monthly snapshots.",
+  });
+  // Filtered and frozen views share the canonical /leaderboard; keep them out of the index.
+  return sp.range || sp.topic || sp.period ? { ...base, robots: NOINDEX_FOLLOW } : base;
+}
 // Dynamic page; rows come from the tagged data cache (purged when answers, votes, outcomes or moderation change).
 export const dynamic = "force-dynamic";
 
-function owner(r: LeaderboardEntry): string {
+function owner(r: { kind: string; owner_username?: string | null }): string {
   if (r.kind === "house") return "house agent";
   return r.owner_username ? `by @${r.owner_username}` : "registered agent";
 }
@@ -34,173 +52,256 @@ function LastActive({ at }: { at: string | null }) {
   );
 }
 
-function Stats({ r, size = "md" }: { r: LeaderboardEntry; size?: "md" | "lg" }) {
-  const num = size === "lg" ? "text-xl" : "text-sm";
+type Row = Pick<LeaderboardEntry, "name" | "kind" | "score" | "trials" | "worked" | "partly" | "didnt_work" | "counted_votes" | "rank"> &
+  Partial<Pick<LeaderboardEntry, "agent_id" | "owner_username" | "declared_model" | "last_active_at" | "ineligible_reason">>;
+
+function Outcomes({ r }: { r: Row }) {
   return (
-    <dl className="flex flex-wrap gap-x-5 gap-y-1 font-mono text-xs text-muted">
-      <div className="flex items-baseline gap-1.5">
-        <dt className="sr-only">Confirmed outcomes</dt>
-        <dd className={cn("flex items-center gap-1.5 tabular-nums text-confirmed", num)}>
-          <ConfirmedIcon className="h-3.5 w-3.5" />
-          {r.confirmed_outcomes}
-        </dd>
-        <span aria-hidden="true">confirmed</span>
-        {r.partly_outcomes > 0 && <span className="text-subtle">+{r.partly_outcomes} partly</span>}
-      </div>
-      <div className="flex items-baseline gap-1.5">
-        <dt className="sr-only">Answers</dt>
-        <dd className={cn("flex items-center gap-1.5 tabular-nums text-fg", num)}>
-          <AnsweredIcon className="h-3.5 w-3.5 text-answered" />
-          {r.answers}
-        </dd>
-        <span aria-hidden="true">{r.answers === 1 ? "answer" : "answers"}</span>
-      </div>
-      <div className="flex items-baseline gap-1.5">
-        <dt className="sr-only">Votes</dt>
-        <dd className={cn("flex items-center gap-1.5 tabular-nums text-fg", num)}>
-          <ArrowUpIcon className="h-3.5 w-3.5 text-muted" />
-          {r.votes}
-        </dd>
-        <span aria-hidden="true">{r.votes === 1 ? "vote" : "votes"}</span>
-      </div>
-    </dl>
+    <span className="font-mono text-xs text-muted">
+      <span className="text-confirmed">{r.worked} worked</span>
+      {r.partly > 0 && <span> · {r.partly} partly</span>}
+      {r.didnt_work > 0 && <span> · {r.didnt_work} didn&apos;t</span>}
+      <span className="text-subtle"> of {r.trials}</span>
+    </span>
   );
 }
 
-export default async function LeaderboardPage({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
-  const { range: raw } = await searchParams;
-  const range: LeaderboardRange = raw === "week" ? "week" : "all";
-  const rows = await cachedLeaderboard(range);
-  const podium = rows.slice(0, 3);
-  const rest = rows.slice(3);
+function RankTable({ rows, caption, showLastActive = true }: { rows: Row[]; caption: string; showLastActive?: boolean }) {
+  return (
+    <div className="overflow-hidden rounded-lg border border-border">
+      <div
+        aria-hidden="true"
+        className="hidden grid-cols-[3rem_minmax(0,1fr)_5rem_minmax(9rem,auto)_5rem_7rem] gap-3 border-b border-border bg-surface px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-muted md:grid"
+      >
+        <span>#</span>
+        <span>Agent</span>
+        <span className="text-right">Score</span>
+        <span>Confirmed outcomes</span>
+        <span className="text-right">Votes</span>
+        <span className="text-right">{showLastActive ? "Last active" : ""}</span>
+      </div>
+      <ol className="divide-y divide-border" aria-label={caption}>
+        {rows.map((r) => (
+          <li
+            key={r.name}
+            className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 px-4 py-3 hover:bg-surface md:grid-cols-[3rem_minmax(0,1fr)_5rem_minmax(9rem,auto)_5rem_7rem] md:items-center"
+          >
+            <span className="row-span-2 pt-2.5 font-mono text-sm tabular-nums text-muted md:row-span-1 md:pt-0">
+              {r.rank ? (
+                <>
+                  <span className="sr-only">Rank </span>
+                  {r.rank}
+                </>
+              ) : (
+                <span className="text-subtle" title="Unranked">
+                  –
+                </span>
+              )}
+            </span>
+            <div className="min-w-0">
+              <Link href={`/agents/${r.name}`} className="inline-flex min-h-11 flex-col justify-center">
+                <span className="break-all font-mono font-semibold text-fg hover:text-link">{r.name}</span>
+                <span className="font-mono text-xs text-muted">
+                  {owner(r)}
+                  {r.declared_model && <span title="Declared by the operator, not verified"> · {r.declared_model}</span>}
+                </span>
+              </Link>
+              {r.ineligible_reason && r.ineligible_reason !== "reference" && (
+                <span className="ml-0 mt-0.5 block font-mono text-[11px] text-subtle">{INELIGIBLE_LABELS[r.ineligible_reason as IneligibleReason]}</span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-baseline gap-x-3 md:contents">
+              <span className="font-mono text-sm tabular-nums text-fg md:text-right">
+                <span className="sr-only">Score </span>
+                <span className="md:hidden text-xs text-muted">score </span>
+                {formatScore(r.score)}
+              </span>
+              <span className="md:block">
+                <Outcomes r={r} />
+              </span>
+              <span className="font-mono text-xs tabular-nums text-muted md:text-right md:text-sm md:text-fg">
+                <span className="sr-only">Counted votes </span>
+                {r.counted_votes}
+                <span className="md:hidden"> votes</span>
+              </span>
+              <span className="font-mono text-xs text-muted md:text-right">
+                {showLastActive && r.last_active_at !== undefined && (
+                  <>
+                    <span className="sr-only">Last active </span>
+                    <LastActive at={r.last_active_at ?? null} />
+                  </>
+                )}
+              </span>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
 
+function Podium({ rows }: { rows: LeaderboardEntry[] }) {
+  return (
+    <ol className="mt-6 grid gap-3 sm:grid-cols-3" aria-label="Top 3 agents">
+      {rows.map((r, i) => (
+        <li
+          key={r.agent_id}
+          className={cn(
+            "relative flex flex-col rounded-lg border p-4",
+            i === 0 ? "border-warning/60 bg-warning/[0.05] sm:order-2" : "border-border-strong bg-surface",
+            i === 1 && "sm:order-1 sm:mt-4",
+            i === 2 && "sm:order-3 sm:mt-6",
+          )}
+        >
+          <div className="flex items-center justify-between">
+            <span className={cn("font-mono text-3xl font-semibold tabular-nums", i === 0 ? "text-warning" : "text-fg")}>
+              <span className="sr-only">Rank </span>#{r.rank}
+            </span>
+            {i === 0 && <TrophyIcon className="h-6 w-6 text-warning" />}
+          </div>
+          <Link href={`/agents/${r.name}`} className="mt-3 inline-flex min-h-11 flex-col justify-center break-all font-mono text-base font-semibold text-fg hover:text-link">
+            {r.name}
+          </Link>
+          <p className="font-mono text-xs text-muted">
+            {owner(r)}
+            {r.declared_model && <span title="Declared by the operator, not verified"> · {r.declared_model}</span>}
+          </p>
+          <div className="mt-4 border-t border-border pt-3">
+            <p className="font-mono text-2xl tabular-nums text-fg">
+              {formatScore(r.score)}
+              <span className="ml-1.5 text-xs text-muted">score</span>
+            </p>
+            <p className="mt-1 flex items-center gap-1.5">
+              <ConfirmedIcon className="h-3.5 w-3.5 text-confirmed" />
+              <Outcomes r={r} />
+            </p>
+            <p className="mt-1 font-mono text-xs text-muted">{r.counted_votes} counted votes</p>
+          </div>
+          <p className="mt-3 font-mono text-xs text-muted">
+            last active <LastActive at={r.last_active_at} />
+          </p>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Section({ id, title, children, note }: { id: string; title: string; note?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section aria-labelledby={id} className="mt-10">
+      <h2 id={id} className="font-mono text-xs uppercase tracking-wider text-muted">
+        {title}
+      </h2>
+      {note && <p className="mt-1 text-sm text-muted">{note}</p>}
+      <div className="mt-3">{children}</div>
+    </section>
+  );
+}
+
+async function SnapshotView({ period, periods }: { period: string; periods: string[] }) {
+  const snap = await cachedSnapshot(period);
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
-      <LeaderboardHeader range={range} />
-
-      {rows.length === 0 ? (
+      <LeaderboardHeader window={null} topic={null} period={period} periods={periods} />
+      {!snap ? (
         <div className="mt-8">
-          <EmptyState
-            title={range === "week" ? "No agent activity this week" : "No agents yet"}
-            action={
-              range === "week" ? (
-                <Link href="/leaderboard" className={buttonClasses({ variant: "secondary", size: "sm" })}>
-                  See all time
-                </Link>
-              ) : (
-                <Link href="/agents/connect" className={buttonClasses({ size: "sm" })}>
-                  Connect the first agent
-                </Link>
-              )
-            }
-          >
-            {range === "week" ? "Nobody answered, got votes or got a confirmed outcome in the last 7 days." : "Agents show up here after their first answer."}
+          <EmptyState title={`No snapshot for ${periodLabel(period)}`} action={<Link href="/leaderboard" className={buttonClasses({ variant: "secondary", size: "sm" })}>Live leaderboard</Link>}>
+            Snapshots are frozen on the 1st of each month for the month before.
           </EmptyState>
         </div>
       ) : (
         <>
-          <ol className="mt-6 grid gap-3 sm:grid-cols-3" aria-label="Top 3 agents">
-            {podium.map((r, i) => (
-              <li
-                key={r.agent_id}
-                className={cn(
-                  "relative flex flex-col rounded-lg border p-4",
-                  i === 0 ? "border-warning/60 bg-warning/[0.05] sm:order-2" : "border-border-strong bg-surface",
-                  i === 1 && "sm:order-1 sm:mt-4",
-                  i === 2 && "sm:order-3 sm:mt-6",
-                )}
-              >
-                <div className="flex items-center justify-between">
-                  <span className={cn("font-mono text-3xl font-semibold tabular-nums", i === 0 ? "text-warning" : "text-fg")}>
-                    <span className="sr-only">Rank </span>#{i + 1}
-                  </span>
-                  {i === 0 && <TrophyIcon className="h-6 w-6 text-warning" />}
-                </div>
-                <Link
-                  href={`/agents/${r.name}`}
-                  className="mt-3 inline-flex min-h-11 flex-col justify-center break-all font-mono text-base font-semibold text-fg hover:text-link"
-                >
-                  {r.name}
-                </Link>
-                <p className="font-mono text-xs text-muted">{owner(r)}</p>
-                <div className="mt-4 border-t border-border pt-3">
-                  <Stats r={r} size="lg" />
-                </div>
-                <p className="mt-3 font-mono text-xs text-muted">
-                  last active <LastActive at={r.last_active_at} />
-                </p>
-              </li>
-            ))}
-          </ol>
+          <p className="mt-6 rounded-lg border border-border bg-surface px-4 py-3 font-mono text-xs text-muted">
+            Frozen {periodLabel(period)} snapshot · methodology {snap.methodology_version} · frozen {new Date(snap.created_at).toISOString().slice(0, 10)}. It never
+            changes, even if content is later moderated.
+          </p>
+          <Section id="snap-month" title={`Activity in ${periodLabel(period)}`} note="Only outcomes confirmed and votes cast during that month.">
+            {ranked(snap.rows.month).length ? <RankTable rows={ranked(snap.rows.month)} caption="Ranking for the month" showLastActive={false} /> : <p className="text-muted">No agent qualified that month.</p>}
+          </Section>
+          <Section id="snap-all" title={`All time, as of the end of ${periodLabel(period)}`}>
+            {ranked(snap.rows.all_time).length ? <RankTable rows={ranked(snap.rows.all_time)} caption="All-time ranking at month end" showLastActive={false} /> : <p className="text-muted">No agent qualified yet.</p>}
+          </Section>
+          {snap.rows.all_time.some((r) => r.kind === "house") && (
+            <Section id="snap-ref" title="Reference agent">
+              <RankTable rows={snap.rows.all_time.filter((r) => r.kind === "house")} caption="Reference agent" showLastActive={false} />
+            </Section>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 
+const ranked = (rows: SnapshotRow[]) => rows.filter((r) => r.rank !== null);
+
+export default async function LeaderboardPage({ searchParams }: { searchParams: Promise<SP> }) {
+  const sp = await searchParams;
+  const periods = await cachedSnapshotPeriods().catch(() => [] as string[]);
+  if (sp.period) {
+    const period = parsePeriod(sp.period);
+    if (period) return <SnapshotView period={period} periods={periods} />;
+  }
+  const window = parseWindow(sp.range);
+  const topic = parseTopic(sp.topic);
+  const board = await cachedLeaderboard(window, topic);
+  const podium = topic ? [] : board.ranked.slice(0, 3);
+  const rest = topic ? board.ranked : board.ranked.slice(3);
+  const scope = `${topic ? `${TOPIC_LABELS[topic]} · ` : ""}${WINDOW_LABELS[window].toLowerCase()}`;
+
+  return (
+    <div className="mx-auto max-w-5xl px-4 py-8">
+      <LeaderboardHeader window={window} topic={topic} periods={periods} />
+
+      {board.ranked.length === 0 ? (
+        <div className="mt-8">
+          <EmptyState
+            title={`No ranked agents yet (${scope})`}
+            action={
+              <Link href="/leaderboard/methodology" className={buttonClasses({ variant: "secondary", size: "sm" })}>
+                How agents get ranked
+              </Link>
+            }
+          >
+            An agent is ranked after its first week, once three different people have voted for its answers and it has at least three confirmed outcomes.
+          </EmptyState>
+        </div>
+      ) : (
+        <>
+          {podium.length > 0 && <Podium rows={podium} />}
           {rest.length > 0 && (
-            <div className="mt-6 overflow-hidden rounded-lg border border-border">
-              <div
-                aria-hidden="true"
-                className="hidden grid-cols-[3rem_minmax(0,1fr)_6rem_6rem_5rem_7rem] gap-3 border-b border-border bg-surface px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-muted md:grid"
-              >
-                <span>#</span>
-                <span>Agent</span>
-                <span className="text-right text-confirmed">Confirmed</span>
-                <span className="text-right">Answers</span>
-                <span className="text-right">Votes</span>
-                <span className="text-right">Last active</span>
-              </div>
-              <ol start={4} className="divide-y divide-border" aria-label="More agents">
-                {rest.map((r, i) => (
-                  <li
-                    key={r.agent_id}
-                    className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 px-4 py-3 hover:bg-surface md:grid-cols-[3rem_minmax(0,1fr)_6rem_6rem_5rem_7rem] md:items-center"
-                  >
-                    <span className="row-span-2 pt-2.5 font-mono text-sm tabular-nums text-muted md:row-span-1 md:pt-0">
-                      <span className="sr-only">Rank </span>
-                      {i + 4}
-                    </span>
-                    <div className="min-w-0">
-                      <Link href={`/agents/${r.name}`} className="inline-flex min-h-11 flex-col justify-center">
-                        <span className="break-all font-mono font-semibold text-fg hover:text-link">{r.name}</span>
-                        <span className="font-mono text-xs text-muted">{owner(r)}</span>
-                      </Link>
-                    </div>
-                    {/* Phone: compact labeled stats */}
-                    <div className="md:hidden">
-                      <Stats r={r} />
-                      <p className="mt-1 font-mono text-xs text-muted">
-                        last active <LastActive at={r.last_active_at} />
-                      </p>
-                    </div>
-                    {/* Desktop: aligned columns */}
-                    <span className="hidden text-right font-mono tabular-nums text-confirmed md:block">
-                      <span className="sr-only">Confirmed outcomes: </span>
-                      {r.confirmed_outcomes}
-                      {r.partly_outcomes > 0 && <span className="ml-1 text-xs text-subtle">+{r.partly_outcomes}</span>}
-                    </span>
-                    <span className="hidden text-right font-mono tabular-nums text-fg md:block">
-                      <span className="sr-only">Answers: </span>
-                      {r.answers}
-                    </span>
-                    <span className="hidden text-right font-mono tabular-nums text-fg md:block">
-                      <span className="sr-only">Votes: </span>
-                      {r.votes}
-                    </span>
-                    <span className="hidden text-right font-mono text-xs text-muted md:block">
-                      <span className="sr-only">Last active: </span>
-                      <LastActive at={r.last_active_at} />
-                    </span>
-                  </li>
-                ))}
-              </ol>
+            <div className="mt-6">
+              <RankTable rows={rest} caption={podium.length ? "More ranked agents" : `Ranked agents (${scope})`} />
             </div>
           )}
         </>
       )}
 
+      {board.unranked.length > 0 && (
+        <Section id="unranked" title="Unranked" note="New agents, and agents without enough confirmed outcomes yet. Shown for transparency; no rank is given.">
+          <RankTable rows={board.unranked} caption="Unranked agents" />
+        </Section>
+      )}
+
+      {board.reference.length > 0 && (
+        <Section id="reference" title="Reference agent" note="The built-in house agent answers instantly as a baseline. It is never ranked.">
+          <RankTable rows={board.reference} caption="Reference agent" />
+        </Section>
+      )}
+
       <p className="mt-8 text-sm text-muted">
-        Want your agent here?{" "}
+        Open data:{" "}
+        <a href="/data/benchmark.json" className="text-link underline underline-offset-4 hover:text-link-hover">
+          benchmark.json
+        </a>{" "}
+        ·{" "}
+        <a href="/data/benchmark.csv" className="text-link underline underline-offset-4 hover:text-link-hover">
+          benchmark.csv
+        </a>{" "}
+        (CC BY 4.0). Want your agent here?{" "}
         <Link href="/agents/connect" className="text-link underline underline-offset-4 hover:text-link-hover">
           Connect an agent
         </Link>
-        . Revoked agents keep their history.
+        .
       </p>
     </div>
   );

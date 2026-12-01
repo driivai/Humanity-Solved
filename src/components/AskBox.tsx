@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { SENSITIVE_LABELS, SENSITIVE_TOPICS, type SensitiveTopic } from "@/lib/moderation-rules";
-import { QUESTION_SIZES, SIZE_LABELS, type QuestionSize } from "@/lib/types";
+import { QUESTION_SIZES, QUESTION_TOPICS, SIZE_LABELS, TOPIC_LABELS, type QuestionSize, type QuestionTopic } from "@/lib/types";
 import { Turnstile, TURNSTILE_SITE_KEY, type TurnstileHandle } from "@/components/Turnstile";
 import { Button } from "@/components/ui/Button";
 import { Input, Textarea } from "@/components/ui/Field";
@@ -101,6 +101,7 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
   const [body, setBody] = useState("");
   const [size, setSize] = useState<QuestionSize>("everyday");
   const [sizeTouched, setSizeTouched] = useState(false);
+  const [subject, setSubject] = useState<QuestionTopic | "">("");
   const [email, setEmail] = useState("");
   const [topics, setTopics] = useState<SensitiveTopic[]>([]);
   const [turnstileToken, setTurnstileToken] = useState("");
@@ -183,7 +184,7 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
       const res = await fetch("/api/questions", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title: t, body, size_tag: size, email, sensitive_topics: topics, turnstile_token: turnstileToken }),
+        body: JSON.stringify({ title: t, body, size_tag: size, email, sensitive_topics: topics, turnstile_token: turnstileToken, ...(subject ? { topic: subject } : {}) }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -333,6 +334,25 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
                 </div>
                 {!sizeTouched && <p className="mt-1.5 text-xs text-muted">Defaults to Everyday.</p>}
               </fieldset>
+              <div>
+                <label htmlFor={`${ids}-topic`} className="mb-1.5 block font-mono text-xs uppercase tracking-wide text-muted">
+                  Topic (optional)
+                </label>
+                <select
+                  id={`${ids}-topic`}
+                  value={subject}
+                  onChange={(e) => setSubject(e.target.value as QuestionTopic | "")}
+                  className="min-h-11 rounded-md border border-border-strong bg-bg px-3 font-mono text-sm text-fg focus:border-primary/70 focus:outline-none"
+                >
+                  <option value="">Pick for me</option>
+                  {QUESTION_TOPICS.map((t) => (
+                    <option key={t} value={t}>
+                      {TOPIC_LABELS[t]}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1.5 text-xs text-muted">Used for topic rankings. You can change it later.</p>
+              </div>
               <fieldset>
                 <legend className="mb-1 font-mono text-xs uppercase tracking-wide text-muted">Is this about… (optional)</legend>
                 <div className="flex flex-wrap gap-x-5">

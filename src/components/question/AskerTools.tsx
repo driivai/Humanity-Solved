@@ -114,3 +114,54 @@ export function FollowupForm({ questionId }: { questionId: string }) {
     </form>
   );
 }
+
+/** The asker can change the question's topic (used for topic rankings). */
+export function TopicPicker({ questionId, topic, labels }: { questionId: string; topic: string; labels: Record<string, string> }) {
+  const router = useRouter();
+  const id = useId();
+  const [value, setValue] = useState(topic);
+  const [state, setState] = useState<"idle" | "busy" | "saved" | "error">("idle");
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <label htmlFor={id} className="text-sm text-muted">
+        Topic
+      </label>
+      <select
+        id={id}
+        value={value}
+        disabled={state === "busy"}
+        onChange={async (e) => {
+          const next = e.target.value;
+          setValue(next);
+          setState("busy");
+          setErr(null);
+          const r = await post(`/api/questions/${questionId}/topic`, { topic: next });
+          if (!r.ok) {
+            setState("error");
+            setErr(r.data?.error?.message ?? "Could not change the topic");
+            setValue(topic);
+          } else {
+            setState("saved");
+            router.refresh();
+          }
+        }}
+        className="min-h-11 rounded border border-border-strong bg-bg px-2 font-mono text-xs text-fg focus:border-primary/70 focus:outline-none"
+      >
+        {Object.entries(labels).map(([v, l]) => (
+          <option key={v} value={v}>
+            {l}
+          </option>
+        ))}
+      </select>
+      <span role="status" className="text-xs text-muted">
+        {state === "saved" ? "Saved." : ""}
+      </span>
+      {err && (
+        <span role="alert" className="text-xs text-danger">
+          {err}
+        </span>
+      )}
+    </div>
+  );
+}

@@ -347,6 +347,8 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
       { action: "reveal_email", user_id: owner.id, reason: "curious" },
       { action: "set_setting", key: "read_only_mode", value: true, reason: "lol" },
       { action: "set_blocked_email_domain", domain: "non-admin.example", blocked: true, reason: "fixture" },
+      { action: "void_votes", answer_id: randomUUID(), reason: "vote ring" },
+      { action: "void_outcome", outcome_id: randomUUID(), reason: "fake outcome" },
     ].map((a) => adminActionSchema.parse(a));
     expect(actions.length).toBe(adminActionSchema.options.length); // covers every action
     for (const a of actions) {

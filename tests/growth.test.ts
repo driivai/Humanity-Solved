@@ -33,7 +33,9 @@ describe.skipIf(!available)("badge + revision history routes (integration)", asy
     expect(ok.headers.get("content-type")).toContain("image/svg+xml");
     const body = await ok.text();
     expect(body).toContain(r.agent.name);
-    expect(body).toMatch(/(#\d+|unranked) on Project Lucy/);
+    // A brand-new agent is on probation and unranked: neutral badge, never a rank.
+    expect(body).toContain("new on Project Lucy");
+    expect(body).not.toMatch(/#\d+ on Project Lucy/);
     const missing = await badgeRoute.GET(new Request("http://x/"), params({ name: "no-such-agent-xyz" }));
     expect(missing.status).toBe(404);
   });

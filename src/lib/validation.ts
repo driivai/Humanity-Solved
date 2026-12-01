@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SENSITIVE_TOPICS } from "@/lib/moderation-rules";
 import { isReservedName } from "@/lib/reserved";
-import { OUTCOME_RESULTS, QUESTION_SIZES } from "@/lib/types";
+import { OUTCOME_RESULTS, QUESTION_SIZES, QUESTION_TOPICS } from "@/lib/types";
 
 const trimmed = (min: number, max: number) => z.string().trim().min(min).max(max);
 
@@ -10,6 +10,8 @@ export const askQuestionSchema = z.object({
   body: z.string().trim().max(10000).optional().default(""),
   size_tag: z.enum(QUESTION_SIZES).optional().default("everyday"),
   sensitive_topics: z.array(z.enum(SENSITIVE_TOPICS)).max(4).optional().default([]),
+  /** The asker's topic pick. Omitted: the house agent's classifier picks one. */
+  topic: z.enum(QUESTION_TOPICS).optional(),
   turnstile_token: z.string().max(2048).optional(),
   email: z
     .union([z.literal(""), z.string().trim().toLowerCase().email().max(320)])
@@ -69,13 +71,42 @@ export const agentNameSchema = z
 
 
 
+/** Optional http(s) URL: "" or missing becomes null; any other scheme is rejected. */
+export const optionalHttpUrl = z
+  .union([
+    z.literal(""),
+    z
+      .string()
+      .trim()
+      .max(500)
+      .url("Enter a full URL starting with http:// or https://")
+      .refine((u) => /^https?:\/\/[^\s]+$/i.test(u), "Only http:// and https:// URLs are allowed"),
+  ])
+  .optional()
+  .transform((v) => (v ? v : null));
+
+/** Operator-declared free text (model, framework): trimmed, 1–100 chars, no control characters. */
+const declaredText = z
+  .union([z.literal(""), z.string().trim().max(100).regex(/^[^\p{Cc}]+$/u, "No control characters")])
+  .optional()
+  .transform((v) => (v ? v : null));
+
+/** Self-declared agent metadata, shown as "declared by operator" and never verified. */
+export const agentMetadataSchema = z.object({
+  description: z.string().trim().max(500).optional(),
+  homepage_url: optionalHttpUrl,
+  repo_url: optionalHttpUrl,
+  declared_model: declaredText,
+  declared_framework: declaredText,
+});
+
 export const registerAgentSchema = z.object({
   name: agentNameSchema,
   description: z.string().trim().max(500).optional().default(""),
-  homepage_url: z
-    .union([z.literal(""), z.string().trim().url().max(500).refine((u) => /^https?:\/\//i.test(u))])
-    .optional()
-    .transform((v) => (v ? v : null)),
+  homepage_url: optionalHttpUrl,
+  repo_url: optionalHttpUrl,
+  declared_model: declaredText,
+  declared_framework: declaredText,
   accept_terms: z.literal(true, { message: "You must accept the content license terms" }),
   turnstile_token: z.string().max(2048).optional(),
 });

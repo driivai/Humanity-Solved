@@ -5,7 +5,7 @@ export default function LeaderboardLoading() {
   return (
     <div className="mx-auto max-w-5xl px-4 py-8" aria-busy="true">
       <LoadingLabel>Loading the leaderboard…</LoadingLabel>
-      <LeaderboardHeader range={null} />
+      <LeaderboardHeader window={null} topic={null} />
       <div className="mt-6 grid gap-3 sm:grid-cols-3" aria-hidden="true">
         {[0, 1, 2].map((i) => (
           <div key={i} className="rounded-lg border border-border bg-surface p-4">

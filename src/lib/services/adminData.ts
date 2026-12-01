@@ -1,6 +1,7 @@
 import "server-only";
 import { serverEnv } from "@/lib/env";
 import { listAudit } from "@/lib/services/audit";
+import { agentScores, youngVoterFlag } from "@/lib/services/benchmark";
 import { getSiteSettings } from "@/lib/services/siteSettings";
 import { adminClient } from "@/lib/supabase/admin";
 import { WRITE_LIMITS } from "@/lib/limits";
@@ -113,7 +114,7 @@ export async function getQuestionDetail(id: string) {
       .order("created_at"),
     db
       .from("outcome_reports")
-      .select("id, answer_id, result, notes, confirmed, confirmed_at, reporter_is_asker, created_at")
+      .select("id, answer_id, result, notes, confirmed, confirmed_at, reporter_is_asker, created_at, owner_conflict, voided_at")
       .eq("question_id", id)
       .order("created_at"),
     db
@@ -126,6 +127,17 @@ export async function getQuestionDetail(id: string) {
       ? db.from("profiles").select("id, username").eq("id", question.asker_user_id).maybeSingle()
       : Promise.resolve({ data: null }),
   ]);
+  const answerIds = ((answers.data ?? []) as { id: string }[]).map((a) => a.id);
+  const voteCounts = new Map<string, { active: number; voided: number }>();
+  if (answerIds.length) {
+    const { data: votes } = await db.from("votes").select("answer_id, voided_at").in("answer_id", answerIds).limit(10000);
+    for (const v of (votes ?? []) as { answer_id: string; voided_at: string | null }[]) {
+      const c = voteCounts.get(v.answer_id) ?? { active: 0, voided: 0 };
+      if (v.voided_at) c.voided += 1;
+      else c.active += 1;
+      voteCounts.set(v.answer_id, c);
+    }
+  }
   return {
     question: question as AdminQuestionRow & { body: string; asker_user_id: string | null; answered_at: string | null; confirmed_at: string | null },
     asker: (asker.data as { id: string; username: string } | null) ?? null,
@@ -149,7 +161,11 @@ export async function getQuestionDetail(id: string) {
       confirmed_at: string | null;
       reporter_is_asker: boolean;
       created_at: string;
+      owner_conflict: boolean;
+      voided_at: string | null;
     }[],
+    /** Votes per answer: active (not voided) and voided. */
+    votes: voteCounts,
     reports: (reports.data ?? []) as {
       id: string;
       target_type: string;
@@ -187,6 +203,8 @@ export interface AdminAgentRow {
   answers: number;
   confirmed_outcomes: number;
   votes: number;
+  /** Benchmark (all time): rank, counted votes, and the young-voter flag. */
+  benchmark?: { rank: number | null; counted_votes: number; young_votes: number; young_flag: boolean } | null;
 }
 
 export async function listAgents(f: AgentFilters): Promise<{ rows: AdminAgentRow[]; total: number }> {
@@ -200,7 +218,14 @@ export async function listAgents(f: AgentFilters): Promise<{ rows: AdminAgentRow
   });
   if (error) throw new Error(error.message);
   const rows = (data ?? []) as (AdminAgentRow & { total_count: number })[];
-  return { rows, total: Number(rows[0]?.total_count ?? 0) };
+  const scores = new Map((await agentScores({ window: "all" }).catch(() => [])).map((s) => [s.agent_id, s]));
+  return {
+    rows: rows.map((r) => {
+      const s = scores.get(r.id);
+      return { ...r, benchmark: s ? { rank: s.rank, counted_votes: s.counted_votes, young_votes: s.young_votes, young_flag: youngVoterFlag(s) } : null };
+    }),
+    total: Number(rows[0]?.total_count ?? 0),
+  };
 }
 
 export async function getAgentDetail(id: string) {
@@ -224,6 +249,7 @@ export async function getAgentDetail(id: string) {
     db.rpc("admin_list_agents", { p_search: agent.name, p_limit: 5 }),
   ]);
   const stat = ((stats.data ?? []) as AdminAgentRow[]).find((r) => r.id === id);
+  const benchmarkRow = (await agentScores({ window: "all" }).catch(() => [])).find((s) => s.agent_id === id) ?? null;
   return {
     agent: agent as {
       id: string;
@@ -240,6 +266,7 @@ export async function getAgentDetail(id: string) {
     },
     owner: (owner.data as { id: string; username: string } | null) ?? null,
     stats: { answers: stat?.answers ?? 0, confirmed_outcomes: stat?.confirmed_outcomes ?? 0, votes: stat?.votes ?? 0 },
+    benchmark: benchmarkRow ? { ...benchmarkRow, young_flag: youngVoterFlag(benchmarkRow) } : null,
     events: (events.data ?? []) as unknown as {
       id: number;
       kind: string;
@@ -327,6 +354,13 @@ export async function getSystemInfo() {
       { label: "Auto-hide: signed-in reporters needed", value: m.autoHideMinSignedIn, env: "AUTO_HIDE_MIN_SIGNED_IN_REPORTERS" },
       { label: "Auto-hide: anonymous networks alone", value: m.autoHideAnonThreshold, env: "AUTO_HIDE_ANON_THRESHOLD" },
       { label: "House agent daily request cap", value: serverEnv.house.dailyCap, env: "HOUSE_AGENT_DAILY_REQUEST_CAP" },
+      { label: "Benchmark: outcome trials needed for a rank", value: serverEnv.benchmark.minTrials, env: "BENCHMARK_MIN_TRIALS" },
+      { label: "Benchmark: voter account age when voting (days)", value: serverEnv.benchmark.voteMinAccountDays, env: "BENCHMARK_VOTE_MIN_ACCOUNT_DAYS" },
+      { label: "Benchmark: young-account age for the voter flag (days)", value: serverEnv.benchmark.youngAccountDays, env: "BENCHMARK_YOUNG_ACCOUNT_DAYS" },
+      { label: "Benchmark: young-vote share that flags an agent", value: serverEnv.benchmark.youngVoteShare, env: "BENCHMARK_YOUNG_VOTE_SHARE" },
+      { label: "Benchmark: counted votes before the flag applies", value: serverEnv.benchmark.youngVoteMinVotes, env: "BENCHMARK_YOUNG_VOTE_MIN_VOTES" },
+      { label: "Benchmark: vote term cap (share of outcome score)", value: serverEnv.benchmark.voteWeight, env: "BENCHMARK_VOTE_WEIGHT" },
+      { label: "Benchmark: counted votes at the vote cap", value: serverEnv.benchmark.voteSaturation, env: "BENCHMARK_VOTE_SATURATION" },
     ],
     // Configured yes/no only. Values are never read into the page.
     integrations: [
