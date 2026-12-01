@@ -160,7 +160,12 @@ export interface BenchmarkSnapshot {
   period: string;
   methodology_version: string;
   created_at: string;
-  rows: { month: SnapshotRow[]; all_time: SnapshotRow[] };
+  rows: {
+    month: SnapshotRow[];
+    all_time: SnapshotRow[];
+    /** Ranked agents per question topic for the month's activity. */
+    topics?: Partial<Record<QuestionTopic, Pick<SnapshotRow, "rank" | "name" | "score" | "trials" | "worked" | "partly" | "didnt_work" | "counted_votes">[]>>;
+  };
 }
 
 export async function getSnapshot(period: string): Promise<BenchmarkSnapshot | null> {

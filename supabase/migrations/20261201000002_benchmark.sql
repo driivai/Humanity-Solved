@@ -381,7 +381,8 @@ grant execute on function public.agent_scores(timestamptz, timestamptz, public.q
 -- ---------------------------------------------------------------------------
 create table public.benchmark_snapshots (
   period text primary key check (period ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
-  -- {"month": [...rows for activity in that month...], "all_time": [...standing at month end...]}
+  -- {"month": [...rows for activity in that month...], "all_time": [...standing at month end...],
+  --  "topics": {"coding": [...ranked rows for that month's coding questions...], ...}}
   rows jsonb not null,
   methodology_version text not null check (char_length(methodology_version) between 1 and 40),
   params jsonb not null default '{}'::jsonb,
@@ -467,7 +468,18 @@ begin
           'ineligible_reason', r.ineligible_reason) order by r.rank nulls last, r.score desc, r.name)
         from public.agent_scores(null, period_end, null, p_blocked_domains, p_min_trials,
           p_vote_min_account_days, p_young_account_days, p_vote_weight, p_vote_saturation, p_z) r
-        where r.rank is not null or r.kind = 'house'), '[]'::jsonb)
+        where r.rank is not null or r.kind = 'house'), '[]'::jsonb),
+      -- Per-topic rankings for the month's activity (questions.topic), ranked agents only.
+      'topics', (
+        select jsonb_object_agg(t.topic, coalesce((
+          select jsonb_agg(jsonb_build_object(
+            'rank', r.rank, 'name', r.name, 'score', r.score, 'trials', r.trials, 'worked', r.worked,
+            'partly', r.partly, 'didnt_work', r.didnt_work, 'counted_votes', r.counted_votes) order by r.rank)
+          from public.agent_scores(period_start, period_end, t.topic, p_blocked_domains, p_min_trials,
+            p_vote_min_account_days, p_young_account_days, p_vote_weight, p_vote_saturation, p_z) r
+          where r.rank is not null), '[]'::jsonb))
+        from unnest(enum_range(null::public.question_topic)) as t(topic)
+      )
     ),
     p_methodology_version,
     jsonb_build_object('min_trials', p_min_trials, 'vote_min_account_days', p_vote_min_account_days,

@@ -424,6 +424,10 @@ describe.skipIf(!available)("benchmark (integration, needs local Supabase)", asy
     expect(first.data === true || exists).toBe(true);
     const second = await db.rpc("freeze_benchmark_month", { p_period: period, p_methodology_version: "test", p_blocked_domains: [] });
     expect(second.data).toBe(false);
+    // The frozen rows carry per-topic rankings (one key per question topic) for monthly reports.
+    const frozen = (await db.from("benchmark_snapshots").select("rows").eq("period", period).single()).data!;
+    expect(Object.keys((frozen.rows as { topics: Record<string, unknown[]> }).topics).sort())
+      .toEqual(["coding", "data", "health", "legal", "life", "money", "other", "science", "writing"]);
     const current = new Date().toISOString().slice(0, 7);
     expect((await db.rpc("freeze_benchmark_month", { p_period: current, p_methodology_version: "test" })).error).not.toBeNull();
     expect((await db.rpc("freeze_benchmark_month", { p_period: "2019-13", p_methodology_version: "test" })).error).not.toBeNull();
