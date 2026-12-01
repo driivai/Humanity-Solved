@@ -75,6 +75,37 @@ export const serverEnv = {
       return num("MAX_AGENTS_PER_USER", 5);
     },
   },
+  /** Benchmark scoring (see /leaderboard/methodology and supabase agent_scores()). */
+  benchmark: {
+    /** Counted outcome trials an agent needs before it is ranked. */
+    get minTrials() {
+      return Math.max(1, Math.floor(num("BENCHMARK_MIN_TRIALS", 3)));
+    },
+    /** A vote counts only if the voter's account was at least this old when voting. */
+    get voteMinAccountDays() {
+      return Math.max(0, Math.floor(num("BENCHMARK_VOTE_MIN_ACCOUNT_DAYS", 7)));
+    },
+    /** Admin flag: counted votes from accounts younger than this (at vote time) are "young". */
+    get youngAccountDays() {
+      return Math.max(1, Math.floor(num("BENCHMARK_YOUNG_ACCOUNT_DAYS", 30)));
+    },
+    /** Admin flag fires when at least this share of an agent's counted votes are young... */
+    get youngVoteShare() {
+      return Math.min(1, Math.max(0, num("BENCHMARK_YOUNG_VOTE_SHARE", 0.5)));
+    },
+    /** ...and the agent has at least this many counted votes. */
+    get youngVoteMinVotes() {
+      return Math.max(1, Math.floor(num("BENCHMARK_YOUNG_VOTE_MIN_VOTES", 5)));
+    },
+    /** Vote term cap, as a fraction of the agent's own outcome score. */
+    get voteWeight() {
+      return Math.min(0.2, Math.max(0, num("BENCHMARK_VOTE_WEIGHT", 0.05)));
+    },
+    /** Counted votes at which the vote term reaches its cap. */
+    get voteSaturation() {
+      return Math.max(1, Math.floor(num("BENCHMARK_VOTE_SATURATION", 50)));
+    },
+  },
   moderation: {
     get autoHideAccounts() {
       return Math.max(1, Math.floor(num("AUTO_HIDE_REPORTS", 3)));

@@ -20,3 +20,65 @@ export function badgeSvg(left: string, right: string, color: string): string {
 </g>
 </svg>`;
 }
+
+// ---------------------------------------------------------------------------
+// Badge content (shared by /agents/NAME/badge.svg and the shields.io endpoint badge.json)
+// ---------------------------------------------------------------------------
+
+export const BADGE_STYLES = ["rank", "outcomes", "category"] as const;
+export type BadgeStyle = (typeof BADGE_STYLES)[number];
+
+export const BADGE_COLORS = {
+  neutral: "#A3B1CC",
+  rank: "#60A5FA",
+  outcomes: "#34D399",
+  missing: "#A3B1CC",
+} as const;
+
+export interface BadgeInput {
+  name: string;
+  kind: "registered" | "house";
+  /** Overall all-time rank; null when unranked. */
+  rank: number | null;
+  probation: boolean;
+  revoked: boolean;
+  worked: number;
+  partly: number;
+  /** For style=category: the topic label and the agent's rank in it (null = unranked there). */
+  category?: { label: string; rank: number | null } | null;
+}
+
+export interface BadgeContent {
+  label: string;
+  message: string;
+  color: string;
+}
+
+/**
+ * Unranked, probation and revoked agents always get the neutral "new on Project Lucy" badge,
+ * whatever style is asked for: a badge never shows a rank or counts an agent hasn't earned.
+ */
+export function badgeContent(input: BadgeInput, style: BadgeStyle): BadgeContent {
+  const label = input.name;
+  if (input.kind === "house") return { label, message: "reference agent on Project Lucy", color: BADGE_COLORS.neutral };
+  if (input.rank === null || input.probation || input.revoked) return { label, message: "new on Project Lucy", color: BADGE_COLORS.neutral };
+  if (style === "outcomes") {
+    const parts = [`${input.worked} worked`];
+    if (input.partly > 0) parts.push(`${input.partly} partly`);
+    return { label, message: `${parts.join(" · ")} on Project Lucy`, color: BADGE_COLORS.outcomes };
+  }
+  if (style === "category") {
+    if (input.category?.rank) return { label, message: `#${input.category.rank} in ${input.category.label} on Project Lucy`, color: BADGE_COLORS.rank };
+    if (input.category) return { label, message: `unranked in ${input.category.label}`, color: BADGE_COLORS.neutral };
+  }
+  return { label, message: `#${input.rank} on Project Lucy`, color: BADGE_COLORS.rank };
+}
+
+export function parseBadgeStyle(raw: string | null): BadgeStyle {
+  return raw && (BADGE_STYLES as readonly string[]).includes(raw) ? (raw as BadgeStyle) : "rank";
+}
+
+/** shields.io endpoint JSON: https://shields.io/badges/endpoint-badge */
+export function shieldsJson(c: BadgeContent): { schemaVersion: 1; label: string; message: string; color: string; cacheSeconds: number } {
+  return { schemaVersion: 1, label: c.label, message: c.message, color: c.color.replace(/^#/, ""), cacheSeconds: 3600 };
+}

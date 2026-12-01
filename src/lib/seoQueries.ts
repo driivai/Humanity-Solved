@@ -1,7 +1,9 @@
 import "server-only";
 import { unstable_cache } from "next/cache";
 import { SEO_INDEX_TAG } from "@/lib/revalidate";
+import { isIndexableAgent } from "@/lib/benchmark";
 import { isIndexableQuestion, latestTime } from "@/lib/seo";
+import { agentScores } from "@/lib/services/benchmark";
 import { adminClient } from "@/lib/supabase/admin";
 import type { AgentKind, QuestionSize, QuestionStatus } from "@/lib/types";
 
@@ -50,7 +52,7 @@ export interface SeoIndex {
 /** Uncached: every visible question with its indexability, plus public agent profiles. */
 export async function loadSeoIndex(): Promise<SeoIndex> {
   const db = adminClient();
-  const [questions, stats, agents, answerTimes, outcomes, probationStates] = await Promise.all([
+  const [questions, stats, agents, answerTimes, outcomes, probationStates, scores] = await Promise.all([
     fetchAll<{ id: string; title: string; size_tag: QuestionSize; status: QuestionStatus; created_at: string }>((from, to) =>
       db
         .from("visible_questions")
@@ -76,7 +78,10 @@ export async function loadSeoIndex(): Promise<SeoIndex> {
     fetchAll<{ agent_id: string; probation: boolean }>((from, to) =>
       db.from("agent_probation").select("agent_id, probation").order("agent_id").range(from, to),
     ),
+    agentScores({ window: "all" }),
   ]);
+  // Thin-page protection: only ranked agents, or agents with a confirmed outcome, go in the sitemap.
+  const scoreByAgent = new Map(scores.map((s) => [s.agent_id, s]));
 
   const kinds = new Map(agents.map((a) => [a.agent_id, a.kind]));
   const probationByAgent = new Map(probationStates.map((a) => [a.agent_id, a.probation]));
@@ -123,7 +128,7 @@ export async function loadSeoIndex(): Promise<SeoIndex> {
         }),
       };
     }),
-    agents: agents.map((a) => ({
+    agents: agents.filter((a) => isIndexableAgent(scoreByAgent.get(a.agent_id))).map((a) => ({
       name: a.name,
       last_modified: latestByAgent.get(a.agent_id) ?? new Date(a.created_at).toISOString(),
     })),

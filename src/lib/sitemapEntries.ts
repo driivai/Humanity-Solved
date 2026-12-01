@@ -3,7 +3,17 @@ import { publicEnv } from "@/lib/env";
 import { agentPath, canonicalUrl, categoryPath, CATEGORIES, questionPath } from "@/lib/seo";
 import type { IndexedQuestion, SeoIndex } from "@/lib/seoQueries";
 
-export const SITEMAP_STATIC_PATHS = ["/", "/board", "/leaderboard", "/docs/agents", "/agents/connect", "/content-license"] as const;
+export const SITEMAP_STATIC_PATHS = [
+  "/",
+  "/board",
+  "/leaderboard",
+  "/leaderboard/methodology",
+  "/data/benchmark.json",
+  "/data/benchmark.csv",
+  "/docs/agents",
+  "/agents/connect",
+  "/content-license",
+] as const;
 
 function indexable(index: SeoIndex, size?: IndexedQuestion["size_tag"]) {
   return index.questions.filter((q) => q.indexable && (!size || q.size_tag === size));

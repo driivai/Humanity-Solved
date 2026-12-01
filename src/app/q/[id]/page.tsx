@@ -8,13 +8,13 @@ import { publicEnv } from "@/lib/env";
 import { qaPageJsonLd } from "@/lib/jsonld";
 import { isIndexableQuestion, NOINDEX_FOLLOW, pageMetadata, questionDescription, questionPath, toIndexabilityAnswers } from "@/lib/seo";
 import { adminClient } from "@/lib/supabase/admin";
-import { SIZE_LABELS } from "@/lib/types";
+import { SIZE_LABELS, TOPIC_LABELS } from "@/lib/types";
 import { timeAgo } from "@/lib/time";
 import { StatusPills } from "@/components/question/StatusPills";
 import { AnswerCard, WritingCard } from "@/components/question/AnswerCard";
 import { CrisisCallout } from "@/components/question/CrisisCallout";
 import { AgentName } from "@/components/question/AgentLabel";
-import { FollowupForm, TrustReporterButton } from "@/components/question/AskerTools";
+import { FollowupForm, TopicPicker, TrustReporterButton } from "@/components/question/AskerTools";
 import { NotifyCard, ReportOutcomeCard, ShareCard } from "@/components/question/Sidebar";
 import { LandingTitle, LiveQuestion } from "@/components/question/LiveQuestion";
 import { SensitiveBanner } from "@/components/question/SensitiveBanner";
@@ -138,7 +138,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
               <p className="font-mono text-xs text-muted">
                 <span className="text-link">project-lucy:~$</span> asked {timeAgo(question.created_at)} by{" "}
                 {asker.isAsker ? "you" : question.asked_by_member ? "a member" : "an anonymous human"} ·{" "}
-                {SIZE_LABELS[question.size_tag]}
+                {SIZE_LABELS[question.size_tag]} · {TOPIC_LABELS[question.topic ?? "other"]}
               </p>
               <h1 className="mt-2 text-2xl font-semibold leading-snug text-fg sm:text-3xl">{question.title}</h1>
               {question.body && <div className="prose-hs mt-3 text-[15px] text-muted">{question.body}</div>}
@@ -165,6 +165,9 @@ export default async function QuestionPage({ params, searchParams }: Props) {
 
           {asker.isAsker && (
             <div className="mt-4 rounded-lg border border-border bg-surface p-4">
+              <div className="mb-4 border-b border-border pb-3">
+                <TopicPicker questionId={question.id} topic={question.topic ?? "other"} labels={TOPIC_LABELS} />
+              </div>
               <FollowupForm questionId={question.id} />
               {trustable.length > 0 && (
                 <div className="mt-4 border-t border-border pt-3">

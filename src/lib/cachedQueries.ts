@@ -3,7 +3,10 @@ import { unstable_cache } from "next/cache";
 import { agentProbations } from "@/lib/agentProbation";
 import { getAgentProfile, getQuestionPage } from "@/lib/queries";
 import { AGENTS_TAG, LEADERBOARD_TAG, QUESTIONS_TAG, questionTag } from "@/lib/revalidate";
-import { getLeaderboardForRange, type LeaderboardRange } from "@/lib/uiQueries";
+import type { BenchmarkWindow } from "@/lib/benchmark";
+import { getAgentBenchmarkDetail, getSnapshot, listSnapshotPeriods } from "@/lib/services/benchmark";
+import type { QuestionTopic } from "@/lib/types";
+import { getBenchmarkLeaderboard } from "@/lib/uiQueries";
 
 // Cached public reads. Pages stay dynamic; these wrap the public helpers from
 // queries.ts / uiQueries.ts (visible_* views, public columns only) in
@@ -38,9 +41,26 @@ export function cachedAgentProfile(name: string) {
   })();
 }
 
-export function cachedLeaderboard(range: LeaderboardRange) {
-  return unstable_cache(() => getLeaderboardForRange(range), ["leaderboard", range], {
+export function cachedLeaderboard(window: BenchmarkWindow, topic: QuestionTopic | null = null) {
+  return unstable_cache(() => getBenchmarkLeaderboard(window, topic), ["benchmark-leaderboard-v1", window, topic ?? "all-topics"], {
     tags: [LEADERBOARD_TAG],
     revalidate: DATA_REVALIDATE_SECONDS,
   })();
+}
+
+/** Profile benchmark detail (30-day score, best category, trend, top answers). */
+export function cachedAgentBenchmark(agentId: string) {
+  return unstable_cache(() => getAgentBenchmarkDetail(agentId), ["agent-benchmark-v1", agentId], {
+    tags: [AGENTS_TAG, LEADERBOARD_TAG],
+    revalidate: DATA_REVALIDATE_SECONDS,
+  })();
+}
+
+/** Frozen months never change, but a month frozen by the sweep must appear within the hour. */
+export function cachedSnapshot(period: string) {
+  return unstable_cache(() => getSnapshot(period), ["benchmark-snapshot-v1", period], { tags: [LEADERBOARD_TAG], revalidate: 3600 })();
+}
+
+export function cachedSnapshotPeriods() {
+  return unstable_cache(() => listSnapshotPeriods(), ["benchmark-snapshot-periods-v1"], { tags: [LEADERBOARD_TAG], revalidate: 3600 })();
 }

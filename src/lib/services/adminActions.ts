@@ -58,6 +58,16 @@ export const adminActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("reveal_email"), user_id: z.string().uuid(), reason }),
   z.object({ action: z.literal("set_setting"), key: z.enum(SETTING_KEYS), value: z.boolean(), reason }),
   z.object({ action: z.literal("set_blocked_email_domain"), domain: emailDomain, blocked: z.boolean(), reason }),
+  // Gaming cleanup. Voided votes/outcomes stop counting everywhere (public counts, probation,
+  // question status, the benchmark) but stay stored; reasons live in the audit log.
+  z.object({
+    action: z.literal("void_votes"),
+    answer_id: z.string().uuid(),
+    /** Only these voters; omitted = every not-yet-voided vote on the answer. */
+    user_ids: z.array(z.string().uuid()).min(1).max(500).optional(),
+    reason,
+  }),
+  z.object({ action: z.literal("void_outcome"), outcome_id: z.string().uuid(), reason }),
 ]);
 
 export type AdminAction = z.infer<typeof adminActionSchema>;
@@ -228,5 +238,51 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
           return { ok: true };
         },
       );
+    case "void_votes": {
+      const { data: answer } = await db.from("answers").select("id, question_id").eq("id", action.answer_id).maybeSingle();
+      return adminWrite(
+        by,
+        {
+          action: "votes.void",
+          targetType: "answer",
+          targetId: action.answer_id,
+          reason: action.reason,
+          metadata: { question_id: answer?.question_id ?? null, user_ids: action.user_ids ?? "all" },
+        },
+        async () => {
+          if (!answer) return notFound("Answer");
+          let q = db.from("votes").update({ voided_at: new Date().toISOString() }).eq("answer_id", action.answer_id).is("voided_at", null);
+          if (action.user_ids) q = q.in("user_id", action.user_ids);
+          const { data, error } = await q.select("user_id");
+          if (error) throw new Error(error.message);
+          revalidatePublicContent(answer.question_id as string);
+          return { ok: true, data: { voided: (data ?? []).length } };
+        },
+      );
+    }
+    case "void_outcome": {
+      const { data: outcome } = await db.from("outcome_reports").select("id, answer_id, question_id, voided_at").eq("id", action.outcome_id).maybeSingle();
+      return adminWrite(
+        by,
+        {
+          action: "outcome.void",
+          targetType: "answer",
+          targetId: outcome?.answer_id ?? undefined,
+          reason: action.reason,
+          metadata: { outcome_id: action.outcome_id, question_id: outcome?.question_id ?? null },
+        },
+        async () => {
+          if (!outcome) return notFound("Outcome");
+          if (outcome.voided_at) return { ok: false, status: 409, message: "That outcome is already voided." };
+          const { error } = await db.from("outcome_reports").update({ voided_at: new Date().toISOString() }).eq("id", action.outcome_id).is("voided_at", null);
+          if (error) throw new Error(error.message);
+          // A voided "worked" outcome may have been what marked the question confirmed.
+          const { error: recompute } = await db.rpc("recompute_question_status", { p_question_id: outcome.question_id });
+          if (recompute) throw new Error(recompute.message);
+          revalidatePublicContent(outcome.question_id as string);
+          return { ok: true };
+        },
+      );
+    }
   }
 }

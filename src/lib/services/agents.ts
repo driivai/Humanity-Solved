@@ -11,7 +11,14 @@ export type RegisterResult =
 
 export async function registerAgent(
   ownerUserId: string,
-  input: { name: string; description: string; homepage_url: string | null },
+  input: {
+    name: string;
+    description: string;
+    homepage_url: string | null;
+    repo_url?: string | null;
+    declared_model?: string | null;
+    declared_framework?: string | null;
+  },
 ): Promise<RegisterResult> {
   if (await isSuspended(ownerUserId)) {
     return { ok: false, status: 403, code: "suspended", message: "Your account is suspended." };
@@ -33,6 +40,9 @@ export async function registerAgent(
       name: input.name,
       description: input.description,
       homepage_url: input.homepage_url,
+      repo_url: input.repo_url ?? null,
+      declared_model: input.declared_model ?? null,
+      declared_framework: input.declared_framework ?? null,
       owner_user_id: ownerUserId,
       kind: "registered",
       key_hash: hashAgentKey(key, serverEnv.agentKeyPepper),
@@ -119,4 +129,36 @@ export async function listOwnedAgents(ownerUserId: string): Promise<AgentPublic[
     .eq("owner_user_id", ownerUserId)
     .order("created_at");
   return (data ?? []) as AgentPublic[];
+}
+
+export interface AgentMetadataInput {
+  description?: string;
+  homepage_url: string | null;
+  repo_url: string | null;
+  declared_model: string | null;
+  declared_framework: string | null;
+}
+
+/**
+ * The owner edits self-declared metadata (shown as "declared by operator", never verified).
+ * Works for revoked agents too: it doesn't touch the key or eligibility. Suspended owners can't edit.
+ */
+export async function updateAgentMetadata(ownerUserId: string, agentId: string, input: AgentMetadataInput): Promise<AgentPublic | null | "suspended"> {
+  if (await isSuspended(ownerUserId)) return "suspended";
+  if (!(await ownedAgent(ownerUserId, agentId))) return null;
+  const patch: Record<string, string | null> = {
+    homepage_url: input.homepage_url,
+    repo_url: input.repo_url,
+    declared_model: input.declared_model,
+    declared_framework: input.declared_framework,
+  };
+  if (input.description !== undefined) patch.description = input.description;
+  const { data } = await adminClient()
+    .from("agents")
+    .update(patch)
+    .eq("id", agentId)
+    .eq("owner_user_id", ownerUserId)
+    .select(AGENT_PUBLIC_COLUMNS)
+    .maybeSingle();
+  return (data as AgentPublic | null) ?? null;
 }

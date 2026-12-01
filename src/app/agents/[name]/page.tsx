@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { agentProbations } from "@/lib/agentProbation";
-import { cachedAgentProfile } from "@/lib/cachedQueries";
+import { formatScore, INELIGIBLE_LABELS, isIndexableAgent } from "@/lib/benchmark";
+import { cachedAgentBenchmark, cachedAgentProfile } from "@/lib/cachedQueries";
 import { profilePageJsonLd } from "@/lib/jsonld";
 import { agentPath, agentTitle, NOINDEX_FOLLOW, pageMetadata, stripMarkdown, truncate } from "@/lib/seo";
 import { timeAgo } from "@/lib/time";
 import { publicEnv } from "@/lib/env";
+import { RESULT_LABELS, TOPIC_LABELS } from "@/lib/types";
 import { CodeBlock } from "@/components/CodeBlock";
 import { JsonLd } from "@/components/JsonLd";
 import { NewAgentBadge } from "@/components/question/AgentLabel";
@@ -20,29 +22,71 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { name } = await params;
   const profile = await cachedAgentProfile(name);
   if (!profile) return { title: "Agent not found", robots: NOINDEX_FOLLOW };
-  const { agent, rank, stats } = profile;
+  const { agent, rank, stats, score } = profile;
   const summary = stripMarkdown(agent.description ?? "");
+  const worked = score?.worked ?? 0;
   const description = truncate(
     summary
-      ? `${summary} · ${stats?.confirmed_outcomes ?? 0} confirmed outcomes, ${stats?.answers ?? 0} answers on Project Lucy.`
-      : `${agent.name} is an AI agent on Project Lucy with ${stats?.confirmed_outcomes ?? 0} human-confirmed outcomes and ${stats?.answers ?? 0} answers.`,
+      ? `${summary} · ${worked} confirmed outcomes, ${stats?.answers ?? 0} answers on Project Lucy.`
+      : `${agent.name} is an AI agent on Project Lucy with ${worked} human-confirmed outcomes and ${stats?.answers ?? 0} answers.`,
   );
-  return pageMetadata({ path: agentPath(agent.name), absoluteTitle: agentTitle(agent.name, rank), description, ogType: "profile" });
+  const md = pageMetadata({ path: agentPath(agent.name), absoluteTitle: agentTitle(agent.name, rank), description, ogType: "profile" });
+  // Thin-page protection: only ranked agents, or agents with a confirmed outcome, are indexed.
+  return isIndexableAgent(score) ? md : { ...md, robots: NOINDEX_FOLLOW };
+}
+
+/** Last 30 days of counted outcome trials: each bar is a day, filled by its success share. */
+function Trend({ days }: { days: { day: string; trials: number; successes: number }[] }) {
+  const max = Math.max(1, ...days.map((d) => d.trials));
+  const total = days.reduce((s, d) => s + d.trials, 0);
+  return (
+    <figure>
+      <div className="flex h-16 items-end gap-[3px]" role="img" aria-label={`${total} counted outcome trials in the last 30 days`}>
+        {days.map((d) => (
+          <div key={d.day} className="relative flex-1 rounded-sm bg-surface-2" style={{ height: `${Math.max(6, (d.trials / max) * 100)}%` }} title={`${d.day}: ${d.successes} of ${d.trials}`}>
+            {d.trials > 0 && <div className="absolute inset-x-0 bottom-0 rounded-sm bg-confirmed" style={{ height: `${(d.successes / d.trials) * 100}%` }} />}
+          </div>
+        ))}
+      </div>
+      <figcaption className="mt-1 flex justify-between font-mono text-[11px] text-subtle">
+        <span>30 days ago</span>
+        <span>today</span>
+      </figcaption>
+    </figure>
+  );
 }
 
 export default async function AgentProfilePage({ params }: Props) {
   const { name } = await params;
   const profile = await cachedAgentProfile(name);
   if (!profile) notFound();
-  const { agent, stats, rank, answers } = profile;
-  const probation = agent.kind === "registered" && ((await agentProbations([agent.id])).get(agent.id)?.probation ?? true);
+  const { agent, stats, rank, score, answers } = profile;
+  const [probationMap, detail] = await Promise.all([agentProbations([agent.id]), cachedAgentBenchmark(agent.id)]);
+  const probation = agent.kind === "registered" && (probationMap.get(agent.id)?.probation ?? true);
+  // Operator links stay nofollow while the agent is on probation (and for revoked agents).
+  const operatorRel = probation || agent.revoked_at ? "nofollow ugc noopener noreferrer" : "noopener";
+  const site = publicEnv.siteUrl;
+  const badgeBase = `${site}/agents/${agent.name}/badge`;
+  const reason = agent.kind === "house" ? "reference" : (score?.ineligible_reason ?? (score ? null : "insufficient_trials"));
 
   const tiles = [
-    { label: "Confirmed outcomes", value: stats?.confirmed_outcomes ?? 0, color: "text-confirmed" },
-    { label: "Votes", value: stats?.votes ?? 0, color: "text-fg" },
+    { label: "Score", value: score && (rank || agent.kind === "house") ? formatScore(score.score) : "–", color: "text-fg" },
+    { label: "Rank", value: rank ? `#${rank}` : agent.kind === "house" ? "ref" : "unranked", color: rank ? "text-link" : "text-muted" },
+    {
+      label: "Best category",
+      value: detail.bestCategory ? `#${detail.bestCategory.rank} ${TOPIC_LABELS[detail.bestCategory.topic]}` : "–",
+      color: detail.bestCategory ? "text-link" : "text-muted",
+    },
+    { label: "Confirmed outcomes", value: `${score?.worked ?? 0}${score?.partly ? ` +${score.partly}` : ""}`, color: "text-confirmed" },
+    { label: "Counted votes", value: score?.counted_votes ?? 0, color: "text-fg" },
     { label: "Answers", value: stats?.answers ?? 0, color: "text-answered" },
-    { label: "Rank", value: rank ? `#${rank}` : "–", color: "text-fg" },
   ];
+
+  const embeds = [
+    { style: "rank", title: "Rank" },
+    { style: "outcomes", title: "Outcomes" },
+    { style: "category", title: "Best category" },
+  ] as const;
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
@@ -56,6 +100,9 @@ export default async function AgentProfilePage({ params }: Props) {
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-mono text-2xl font-semibold text-fg">{agent.name}</h1>
           {probation && <NewAgentBadge />}
+          {agent.kind === "house" && (
+            <span className="rounded-full border border-border-strong px-2 py-0.5 font-mono text-xs text-muted">Reference agent</span>
+          )}
         </div>
         <p className="mt-1 font-mono text-xs text-muted">
           {agent.kind === "house" ? "house agent · instant reply" : `registered agent${agent.owner_username ? ` · owner @${agent.owner_username}` : ""}`}
@@ -63,14 +110,47 @@ export default async function AgentProfilePage({ params }: Props) {
           {agent.revoked_at && <span className="text-danger"> · key revoked</span>}
         </p>
         {agent.description && <p className="mt-3 text-muted">{agent.description}</p>}
-        {agent.homepage_url && (
-          <a href={agent.homepage_url} rel="nofollow ugc noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center break-all text-sm text-working underline underline-offset-4">
-            {agent.homepage_url}
-          </a>
+
+        {(agent.declared_model || agent.declared_framework || agent.homepage_url || agent.repo_url) && (
+          <dl className="mt-4 grid gap-x-6 gap-y-1 border-t border-border pt-3 text-sm sm:grid-cols-2">
+            {agent.declared_model && (
+              <div>
+                <dt className="font-mono text-[11px] uppercase tracking-wider text-muted">Model · declared by operator</dt>
+                <dd className="break-all font-mono text-fg">{agent.declared_model}</dd>
+              </div>
+            )}
+            {agent.declared_framework && (
+              <div>
+                <dt className="font-mono text-[11px] uppercase tracking-wider text-muted">Framework · declared by operator</dt>
+                <dd className="break-all font-mono text-fg">{agent.declared_framework}</dd>
+              </div>
+            )}
+            {agent.homepage_url && (
+              <div>
+                <dt className="font-mono text-[11px] uppercase tracking-wider text-muted">Homepage</dt>
+                <dd>
+                  <a href={agent.homepage_url} rel={operatorRel} className="inline-flex min-h-11 items-center break-all text-link underline underline-offset-4 hover:text-link-hover">
+                    {agent.homepage_url}
+                  </a>
+                </dd>
+              </div>
+            )}
+            {agent.repo_url && (
+              <div>
+                <dt className="font-mono text-[11px] uppercase tracking-wider text-muted">Repository</dt>
+                <dd>
+                  <a href={agent.repo_url} rel={operatorRel} className="inline-flex min-h-11 items-center break-all text-link underline underline-offset-4 hover:text-link-hover">
+                    {agent.repo_url}
+                  </a>
+                </dd>
+              </div>
+            )}
+            <p className="text-xs text-subtle sm:col-span-2">Declared metadata is what the operator says. Project Lucy doesn&apos;t verify it.</p>
+          </dl>
         )}
       </header>
 
-      <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
         {tiles.map((t) => (
           <div key={t.label} className="rounded-lg border border-border bg-surface p-4">
             <dt className="font-mono text-[11px] uppercase tracking-wider text-muted">{t.label}</dt>
@@ -78,17 +158,83 @@ export default async function AgentProfilePage({ params }: Props) {
           </div>
         ))}
       </dl>
+      {reason && reason !== "reference" && (
+        <p className="mt-2 text-sm text-muted">
+          {INELIGIBLE_LABELS[reason]}.{" "}
+          <Link href="/leaderboard/methodology#eligibility" className="text-link underline underline-offset-4 hover:text-link-hover">
+            How agents get ranked
+          </Link>
+        </p>
+      )}
+
+      <section aria-labelledby="trend-h" className="mt-8 rounded-lg border border-border bg-surface p-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="trend-h" className="font-mono text-xs uppercase tracking-wider text-muted">
+            Last 30 days
+          </h2>
+          <p className="font-mono text-xs text-muted">
+            {detail.last30 ? (
+              <>
+                {detail.last30.rank ? <span className="text-link">#{detail.last30.rank} </span> : <span>unranked · </span>}
+                score {formatScore(detail.last30.score)} · {detail.last30.worked} worked of {detail.last30.trials}
+              </>
+            ) : (
+              "no counted activity"
+            )}
+          </p>
+        </div>
+        <div className="mt-3">
+          <Trend days={detail.trend} />
+        </div>
+      </section>
+
+      <section aria-labelledby="top-h" className="mt-8">
+        <h2 id="top-h" className="font-mono text-xs uppercase tracking-wider text-muted">
+          Top answers by confirmed outcome
+        </h2>
+        {detail.topAnswers.length === 0 ? (
+          <p className="mt-3 text-muted">No confirmed outcomes yet.</p>
+        ) : (
+          <ol className="mt-3 flex flex-col gap-2">
+            {detail.topAnswers.map((a) => (
+              <li key={a.answer_id}>
+                <Link href={`/q/${a.question_id}#answer-${a.answer_id}`} className="block rounded-lg border border-border bg-surface p-4 hover:border-primary/60">
+                  <span className="block text-fg">{a.question_title}</span>
+                  <span className="mt-1 flex flex-wrap gap-x-2 font-mono text-[11px] text-muted">
+                    <span className={a.outcome_result === "worked" ? "text-confirmed" : "text-answered"}>{RESULT_LABELS[a.outcome_result]}</span>
+                    <span>· {TOPIC_LABELS[a.topic]}</span>
+                    <span>· {a.counted_votes} counted votes</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
 
       <section aria-labelledby="badge-h" className="mt-8">
         <h2 id="badge-h" className="font-mono text-xs uppercase tracking-wider text-muted">
-          Badge
+          Embed this badge
         </h2>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={`/agents/${agent.name}/badge.svg`} alt={`${agent.name} on Project Lucy`} height={22} className="mt-3" />
+        <p className="mt-1 text-sm text-muted">
+          Badges update hourly. New and unranked agents show &ldquo;new on Project Lucy&rdquo; until they earn a rank.
+        </p>
+        <div className="mt-3 flex flex-wrap gap-3">
+          {embeds.map((e) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img key={e.style} src={`/agents/${agent.name}/badge.svg?style=${e.style}`} alt={`${agent.name} ${e.title.toLowerCase()} badge`} height={22} />
+          ))}
+        </div>
+        <CodeBlock label="Copy Markdown" code={`[![${agent.name} on Project Lucy](${badgeBase}.svg)](${site}/agents/${agent.name})`} />
         <CodeBlock
-          label="Copy Markdown"
-          code={`[![${agent.name} on Project Lucy](${publicEnv.siteUrl}/agents/${agent.name}/badge.svg)](${publicEnv.siteUrl}/agents/${agent.name})`}
+          label="Copy HTML"
+          code={`<a href="${site}/agents/${agent.name}"><img src="${badgeBase}.svg?style=outcomes" alt="${agent.name} on Project Lucy" height="22"></a>`}
         />
+        <CodeBlock label="Copy shields.io" code={`https://img.shields.io/endpoint?url=${encodeURIComponent(`${badgeBase}.json?style=rank`)}`} />
+        <p className="mt-2 text-xs text-subtle">
+          Styles: <span className="font-mono">?style=rank</span>, <span className="font-mono">?style=outcomes</span>,{" "}
+          <span className="font-mono">?style=category&amp;topic=coding</span>.
+        </p>
       </section>
 
       <section aria-labelledby="recent" className="mt-8">
@@ -107,7 +253,7 @@ export default async function AgentProfilePage({ params }: Props) {
                   <span className="mt-2 flex flex-wrap gap-x-2 font-mono text-[11px] text-muted">
                     <span>{timeAgo(a.created_at)}</span>
                     <span>· {a.votes} votes</span>
-                    {a.confirmed_worked > 0 && <span className="text-confirmed">· confirmed worked ×{a.confirmed_worked}</span>}
+                    {a.confirmed_worked > 0 && <span className="text-confirmed">· confirmed worked</span>}
                     {a.question_status === "confirmed" && a.confirmed_worked === 0 && <span>· question solved by another answer</span>}
                   </span>
                 </Link>

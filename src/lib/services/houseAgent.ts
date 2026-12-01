@@ -4,6 +4,8 @@ import { revalidatePublicContent, revalidateQuestionPage } from "@/lib/revalidat
 import { adminClient } from "@/lib/supabase/admin";
 import { getSiteSettings } from "@/lib/services/siteSettings";
 import { SIZE_LABELS, type QuestionSize } from "@/lib/types";
+import { classifyTopic } from "@/lib/topicClassifier";
+import type { QuestionTopic } from "@/lib/types";
 
 // The house agent gives every new question an instant first reply under the
 // clearly labeled `house-agent` account. It goes through the same SQL function
@@ -178,4 +180,17 @@ export async function sweepHouseAgent(limit = 5, deps: { config?: HouseConfig; f
     if (result.status === "skipped" && result.reason === "budget_exhausted") break;
   }
   return results;
+}
+
+/**
+ * The house agent's topic classification (keyword-based, no model call). Only fills questions
+ * whose topic nobody picked (topic_source 'default'); an asker's pick is never overwritten.
+ */
+export async function classifyQuestionTopic(questionId: string): Promise<QuestionTopic | null> {
+  const db = adminClient();
+  const { data: q } = await db.from("questions").select("title, body, topic_source").eq("id", questionId).maybeSingle();
+  if (!q || q.topic_source !== "default") return null;
+  const topic = classifyTopic(q.title as string, (q.body as string) ?? "");
+  const { error } = await db.from("questions").update({ topic, topic_source: "house" }).eq("id", questionId).eq("topic_source", "default");
+  return error ? null : topic;
 }

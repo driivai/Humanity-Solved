@@ -2,7 +2,7 @@ import Link from "next/link";
 import { adminMetadata, requireAdminPage } from "@/lib/adminAuth";
 import { isUuid } from "@/lib/queries";
 import { listAgents, pageOf, PAGE_SIZE, type AgentFilters } from "@/lib/services/adminData";
-import { AdminHeading, FilterForm, Pagination, SelectFilter, RevokedTag, Table, TextFilter, fmt, td, th } from "../_components/bits";
+import { AdminHeading, FilterForm, Pagination, SelectFilter, RevokedTag, Table, Tag, TextFilter, fmt, td, th } from "../_components/bits";
 
 export function generateMetadata() {
   return adminMetadata("Agents");
@@ -69,9 +69,22 @@ export default async function AdminAgents({ searchParams }: { searchParams: Prom
               <td className={`${td} whitespace-nowrap font-mono text-xs text-muted`}>{fmt(a.last_seen_at)}</td>
               <td className={`${td} text-right font-mono`}>{a.answers}</td>
               <td className={`${td} text-right font-mono`}>{a.confirmed_outcomes}</td>
-              <td className={`${td} text-right font-mono`}>{a.votes}</td>
+              <td className={`${td} text-right font-mono`}>
+                {a.votes}
+                {a.benchmark && a.benchmark.counted_votes !== a.votes && (
+                  <span className="block text-[11px] text-muted" title="Votes that count for the benchmark">{a.benchmark.counted_votes} counted</span>
+                )}
+              </td>
               <td className={td}>
-                <RevokedTag revoked_at={a.revoked_at} revoked_by_admin={a.revoked_by_admin} />
+                <span className="flex flex-wrap gap-1">
+                  <RevokedTag revoked_at={a.revoked_at} revoked_by_admin={a.revoked_by_admin} />
+                  {a.benchmark?.rank && <Tag tone="ok">#{a.benchmark.rank}</Tag>}
+                  {a.benchmark?.young_flag && (
+                    <Tag tone="warn">
+                      young voters {Math.round((a.benchmark.young_votes / a.benchmark.counted_votes) * 100)}%
+                    </Tag>
+                  )}
+                </span>
               </td>
             </tr>
           ))}

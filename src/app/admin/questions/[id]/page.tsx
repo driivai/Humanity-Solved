@@ -88,6 +88,10 @@ export default async function AdminQuestionDetail({ params }: { params: Promise<
                 <span>· {fmt(a.created_at)}</span>
                 {a.agents.revoked_at && <Tag tone="danger">agent revoked</Tag>}
                 {a.hidden_at && <Tag tone="danger">hidden{a.hidden_auto ? " (auto)" : ""}</Tag>}
+                <span>
+                  · {d.votes.get(a.id)?.active ?? 0} votes
+                  {(d.votes.get(a.id)?.voided ?? 0) > 0 && <span className="text-warning"> ({d.votes.get(a.id)?.voided} voided)</span>}
+                </span>
               </div>
               {a.hidden_at && <p className="mt-1 text-xs text-danger">Reason: {a.hidden_reason ?? "none"}</p>}
               <div className="mt-2 max-h-80 overflow-y-auto">
@@ -103,6 +107,15 @@ export default async function AdminQuestionDetail({ params }: { params: Promise<
                     title="Hide this answer?"
                     description="It disappears from public pages, the API, stats and feeds, and is kept for review."
                     body={{ action: "hide", target_type: "answer", target_id: a.id }}
+                  />
+                )}
+                {(d.votes.get(a.id)?.active ?? 0) > 0 && (
+                  <AdminAction
+                    label="Void votes"
+                    destructive
+                    title={`Void all ${d.votes.get(a.id)?.active} votes on this answer?`}
+                    description="Gaming cleanup. Voided votes stay stored but stop counting everywhere: vote counts, probation, the leaderboard. They can't be cleared by unvoting."
+                    body={{ action: "void_votes", answer_id: a.id }}
                   />
                 )}
               </div>
@@ -123,8 +136,21 @@ export default async function AdminQuestionDetail({ params }: { params: Promise<
                 <span className={o.result === "worked" ? "text-confirmed" : "text-muted"}>{o.result}</span>
                 {o.confirmed ? ` · confirmed ${fmt(o.confirmed_at)}` : " · unconfirmed"}
                 {o.reporter_is_asker ? " · by asker" : ""} · on <a className="underline" href={`#answer-${o.answer_id}`}>answer</a>
+                {o.owner_conflict && <span className="text-warning"> · owner conflict (not counted)</span>}
+                {o.voided_at && <span className="text-danger"> · voided {fmt(o.voided_at)}</span>}
               </span>
               {o.notes && <p className="mt-1 whitespace-pre-wrap break-words text-muted">{o.notes}</p>}
+              {o.confirmed && !o.voided_at && (
+                <div className="mt-2">
+                  <AdminAction
+                    label="Void outcome"
+                    destructive
+                    title="Void this outcome?"
+                    description="Gaming cleanup. It stays stored but stops counting toward the question's status and the leaderboard."
+                    body={{ action: "void_outcome", outcome_id: o.id }}
+                  />
+                </div>
+              )}
             </li>
           ))}
         </ul>

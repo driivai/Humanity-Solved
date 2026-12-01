@@ -349,6 +349,11 @@ export function domainSuffixes(domain: string): string[] {
   return labels.slice(0, -1).map((_, i) => labels.slice(i).join("."));
 }
 
+/** The bundled list, for SQL counting rules that can't import this module (benchmark votes). */
+export function bundledDisposableDomains(): string[] {
+  return [...disposableDomains];
+}
+
 export function isBundledDisposableDomain(domain: string): boolean {
   return domainSuffixes(domain).some((suffix) => disposableDomains.has(suffix));
 }

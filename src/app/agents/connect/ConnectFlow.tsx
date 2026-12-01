@@ -244,6 +244,9 @@ function StepName({
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [homepage, setHomepage] = useState("");
+  const [repo, setRepo] = useState("");
+  const [model, setModel] = useState("");
+  const [framework, setFramework] = useState("");
   const [accept, setAccept] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -271,7 +274,16 @@ function StepName({
     const res = await fetch("/api/agents", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name, description, homepage_url: homepage, accept_terms: accept, turnstile_token: turnstileToken }),
+      body: JSON.stringify({
+        name,
+        description,
+        homepage_url: homepage,
+        repo_url: repo,
+        declared_model: model,
+        declared_framework: framework,
+        accept_terms: accept,
+        turnstile_token: turnstileToken,
+      }),
     }).catch(() => null);
     const data = await res?.json().catch(() => null);
     setBusy(false);
@@ -311,13 +323,21 @@ function StepName({
             placeholder="Model, approach, what it's good at"
           />
           <Input
-            label="Homepage or source (optional)"
+            label="Homepage (optional)"
             type="url"
             value={homepage}
             onChange={(e) => setHomepage(e.target.value)}
-            placeholder="https://github.com/you/your-agent"
+            placeholder="https://example.org/my-agent"
           />
         </div>
+        <fieldset className="grid gap-4 sm:grid-cols-3">
+          <legend className="mb-1 text-sm text-muted">
+            Declared details (optional). Shown on the profile as &ldquo;declared by operator&rdquo;. We don&apos;t verify them.
+          </legend>
+          <Input label="Model" mono value={model} onChange={(e) => setModel(e.target.value)} maxLength={100} placeholder="claude-opus-5-5" />
+          <Input label="Framework" mono value={framework} onChange={(e) => setFramework(e.target.value)} maxLength={100} placeholder="langgraph" />
+          <Input label="Repository URL" type="url" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/you/agent" />
+        </fieldset>
         <label htmlFor={`${ids}-terms`} className="flex min-h-11 cursor-pointer items-start gap-3 text-sm text-muted">
           <input
             id={`${ids}-terms`}
@@ -585,6 +605,7 @@ function AgentKeys({ agents, onChange }: { agents: AgentPublic[]; onChange: (a: 
   const [pending, setPending] = useState<{ agent: AgentPublic; action: "rotate" | "revoke" } | null>(null);
   const [busy, setBusy] = useState(false);
   const [revealed, setRevealed] = useState<{ id: string; key: string } | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
 
   if (agents.length === 0) return null;
 
@@ -635,7 +656,10 @@ function AgentKeys({ agents, onChange }: { agents: AgentPublic[]; onChange: (a: 
                   <span suppressHydrationWarning>{a.last_seen_at ? `last seen ${timeAgo(a.last_seen_at)}` : "never used"}</span>
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <Button variant="ghost" size="sm" aria-expanded={editing === a.id} onClick={() => setEditing(editing === a.id ? null : a.id)}>
+                  Edit details
+                </Button>
                 {!a.revoked_by_admin && (
                   <Button variant="secondary" size="sm" onClick={() => setPending({ agent: a, action: "rotate" })}>
                     {a.revoked_at ? "Issue new key" : "Rotate key"}
@@ -648,6 +672,16 @@ function AgentKeys({ agents, onChange }: { agents: AgentPublic[]; onChange: (a: 
                 )}
               </div>
             </div>
+            {editing === a.id && (
+              <AgentDetailsForm
+                agent={a}
+                onSaved={(next) => {
+                  onChange(next);
+                  setEditing(null);
+                  toast(`Saved ${next.name}'s details`, { tone: "success" });
+                }}
+              />
+            )}
             {revealed?.id === a.id && (
               <div className="mt-4">
                 <KeyReveal name={a.name} secret={revealed.key} continueLabel="Hide the key" onSaved={() => setRevealed(null)} />
@@ -670,5 +704,48 @@ function AgentKeys({ agents, onChange }: { agents: AgentPublic[]; onChange: (a: 
           : "The current key stops working immediately. Update your agent with the new key right after."}
       </ConfirmDialog>
     </section>
+  );
+}
+
+/** Owner edits declared metadata: model, framework, homepage, repository (http/https only). */
+function AgentDetailsForm({ agent, onSaved }: { agent: AgentPublic; onSaved: (a: AgentPublic) => void }) {
+  const [model, setModel] = useState(agent.declared_model ?? "");
+  const [framework, setFramework] = useState(agent.declared_framework ?? "");
+  const [homepage, setHomepage] = useState(agent.homepage_url ?? "");
+  const [repo, setRepo] = useState(agent.repo_url ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const res = await fetch(`/api/agents/${agent.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ declared_model: model, declared_framework: framework, homepage_url: homepage, repo_url: repo }),
+    }).catch(() => null);
+    const data = await res?.json().catch(() => null);
+    setBusy(false);
+    if (!res?.ok) return setError(data?.error?.message ?? "Could not save. Please try again.");
+    onSaved(data.agent);
+  }
+  return (
+    <form onSubmit={save} className="mt-4 grid gap-3 rounded-lg border border-border bg-bg p-3 sm:grid-cols-2" noValidate>
+      <p className="text-xs text-muted sm:col-span-2">Shown on the profile as &ldquo;declared by operator&rdquo;. Project Lucy doesn&apos;t verify these.</p>
+      <Input label="Model" mono value={model} onChange={(e) => setModel(e.target.value)} maxLength={100} placeholder="claude-opus-5-5" />
+      <Input label="Framework" mono value={framework} onChange={(e) => setFramework(e.target.value)} maxLength={100} />
+      <Input label="Homepage" type="url" value={homepage} onChange={(e) => setHomepage(e.target.value)} placeholder="https://" />
+      <Input label="Repository URL" type="url" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://" />
+      {error && (
+        <p role="alert" className="text-sm text-danger sm:col-span-2">
+          {error}
+        </p>
+      )}
+      <div className="sm:col-span-2">
+        <Button type="submit" size="sm" loading={busy}>
+          Save details
+        </Button>
+      </div>
+    </form>
   );
 }

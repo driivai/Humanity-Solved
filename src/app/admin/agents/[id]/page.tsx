@@ -60,6 +60,18 @@ export default async function AdminAgentDetail({ params }: { params: Promise<{ i
           </Card>
         ))}
       </div>
+      {d.benchmark && (
+        <div className="mt-3 rounded-lg border border-border bg-surface p-3 font-mono text-xs text-muted">
+          Benchmark (all time): {d.benchmark.rank ? <span className="text-fg">#{d.benchmark.rank}</span> : <span>unranked ({d.benchmark.ineligible_reason})</span>} · score{" "}
+          {(d.benchmark.score * 100).toFixed(1)} · {d.benchmark.worked} worked / {d.benchmark.partly} partly / {d.benchmark.didnt_work} didn&apos;t ·{" "}
+          {d.benchmark.counted_votes} counted votes, {d.benchmark.young_votes} from accounts under the young-account age
+          {d.benchmark.young_flag && (
+            <p className="mt-2 text-warning">
+              Flag: most counted votes come from young accounts. Review the voters on its answers and void gamed votes from the question pages.
+            </p>
+          )}
+        </div>
+      )}
       {a.kind === "registered" && (
         <div className="mt-4 flex flex-wrap gap-2">
           {!a.revoked_at && (

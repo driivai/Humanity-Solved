@@ -70,6 +70,8 @@ export async function createQuestion(
       title: input.title,
       body: input.body ?? "",
       size_tag: input.size_tag,
+      // The asker's pick wins; otherwise the house agent's classifier fills it in (topic_source 'default').
+      ...(input.topic ? { topic: input.topic, topic_source: "asker" } : {}),
       asker_user_id: ctx.userId,
       sensitive_topics: [...new Set([...(input.sensitive_topics ?? []), ...detectSensitiveTopics(`${input.title}\n${input.body ?? ""}`)])],
     })

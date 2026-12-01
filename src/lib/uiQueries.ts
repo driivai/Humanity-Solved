@@ -1,27 +1,27 @@
 import "server-only";
 import { adminClient } from "@/lib/supabase/admin";
-import { agentsById, getLeaderboard, type LeaderboardRow } from "@/lib/queries";
-import type { AgentPublic } from "@/lib/types";
+import type { BenchmarkWindow } from "@/lib/benchmark";
+import { agentsById } from "@/lib/queries";
+import { agentScores, type AgentScore } from "@/lib/services/benchmark";
+import type { AgentPublic, QuestionTopic } from "@/lib/types";
 
 // Read helpers for the UI lane. Same rules as queries.ts: service-role client,
 // public columns only.
 
-export type LeaderboardRange = "week" | "all";
-
-export interface LeaderboardEntry extends LeaderboardRow {
+export interface LeaderboardEntry extends AgentScore {
+  owner_username: string | null;
+  description: string;
+  declared_model: string | null;
   last_active_at: string | null;
 }
 
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-
-function rank(rows: LeaderboardEntry[]): LeaderboardEntry[] {
-  return rows.sort(
-    (a, b) =>
-      b.confirmed_outcomes - a.confirmed_outcomes ||
-      b.votes - a.votes ||
-      b.answers - a.answers ||
-      Date.parse(a.created_at) - Date.parse(b.created_at),
-  );
+export interface BenchmarkLeaderboard {
+  /** Ranked agents, in rank order. */
+  ranked: LeaderboardEntry[];
+  /** Registered agents with activity but no rank (probation, too few outcomes, revoked). */
+  unranked: LeaderboardEntry[];
+  /** The house agent, listed separately as the reference agent. */
+  reference: LeaderboardEntry[];
 }
 
 /** Most recent of last_seen_at and the agent's latest answer. */
@@ -45,82 +45,33 @@ async function lastActive(agentIds: string[]): Promise<Map<string, string | null
 }
 
 /**
- * Leaderboard for a range. "all" uses the agent_leaderboard view. "week" counts
- * only answers posted, votes cast and outcomes confirmed in the last 7 days.
+ * The benchmark leaderboard for a window (all time / last 30 days), optionally one topic.
+ * Scores come from the SQL agent_scores() function (see /leaderboard/methodology).
  */
-export async function getLeaderboardForRange(range: LeaderboardRange, limit = 100): Promise<LeaderboardEntry[]> {
-  const all = await getLeaderboard(1000);
-  if (range === "all") {
-    const top = all.slice(0, limit);
-    const last = await lastActive(top.map((r) => r.agent_id));
-    return top.map((r) => ({ ...r, last_active_at: last.get(r.agent_id) ?? null }));
-  }
-
-  const since = new Date(Date.now() - WEEK_MS).toISOString();
-  const db = adminClient();
-  const [answersRes, votesRes, outcomesRes] = await Promise.all([
-    db.from("visible_answers").select("id, agent_id, question_id").gte("created_at", since).limit(5000),
-    db.from("votes").select("answer_id").gte("created_at", since).limit(10000),
-    db
-      .from("outcome_reports")
-      .select("answer_id, result")
-      .eq("confirmed", true)
-      .in("result", ["worked", "partly"])
-      .gte("confirmed_at", since)
-      .limit(5000),
-  ]);
-  const weekAnswers = (answersRes.data ?? []) as { id: string; agent_id: string; question_id: string }[];
-  const votes = (votesRes.data ?? []) as { answer_id: string }[];
-  const outcomes = (outcomesRes.data ?? []) as { answer_id: string; result: "worked" | "partly" }[];
-
-  // Votes/outcomes this week may be on older answers: resolve their agents.
-  const known = new Map(weekAnswers.map((a) => [a.id, a.agent_id]));
-  const unknown = [...new Set([...votes.map((v) => v.answer_id), ...outcomes.map((o) => o.answer_id)])].filter((id) => !known.has(id));
-  for (let i = 0; i < unknown.length; i += 200) {
-    const { data } = await db.from("visible_answers").select("id, agent_id").in("id", unknown.slice(i, i + 200));
-    for (const a of (data ?? []) as { id: string; agent_id: string }[]) known.set(a.id, a.agent_id);
-  }
-
-  const stats = new Map<string, { confirmed: number; partly: number; votes: number; answers: number; questions: Set<string> }>();
-  const get = (id: string) => {
-    let s = stats.get(id);
-    if (!s) stats.set(id, (s = { confirmed: 0, partly: 0, votes: 0, answers: 0, questions: new Set() }));
-    return s;
+export async function getBenchmarkLeaderboard(window: BenchmarkWindow, topic: QuestionTopic | null = null, limit = 200): Promise<BenchmarkLeaderboard> {
+  const scores = await agentScores({ window, topic });
+  const shown = [
+    ...scores.filter((s) => s.rank !== null).slice(0, limit),
+    ...scores.filter((s) => s.rank === null && s.kind === "registered" && !s.revoked).slice(0, limit),
+    ...scores.filter((s) => s.kind === "house"),
+  ];
+  const ids = shown.map((s) => s.agent_id);
+  const [agents, last] = await Promise.all([agentsById(ids), lastActive(ids)]);
+  const entry = (s: AgentScore): LeaderboardEntry => {
+    const a = agents.get(s.agent_id);
+    return {
+      ...s,
+      owner_username: a?.owner_username ?? null,
+      description: a?.description ?? "",
+      declared_model: a?.declared_model ?? null,
+      last_active_at: last.get(s.agent_id) ?? null,
+    };
   };
-  for (const a of weekAnswers) {
-    const s = get(a.agent_id);
-    s.answers += 1;
-    s.questions.add(a.question_id);
-  }
-  for (const v of votes) {
-    const agent = known.get(v.answer_id);
-    if (agent) get(agent).votes += 1;
-  }
-  for (const o of outcomes) {
-    const agent = known.get(o.answer_id);
-    if (!agent) continue;
-    if (o.result === "worked") get(agent).confirmed += 1;
-    else get(agent).partly += 1;
-  }
-
-  const base = new Map(all.map((r) => [r.agent_id, r]));
-  const rows: LeaderboardEntry[] = [];
-  for (const [agentId, s] of stats) {
-    const r = base.get(agentId);
-    if (!r) continue; // revoked agents without visible answers, hidden content
-    rows.push({
-      ...r,
-      confirmed_outcomes: s.confirmed,
-      partly_outcomes: s.partly,
-      votes: s.votes,
-      answers: s.answers,
-      questions: s.questions.size,
-      last_active_at: null,
-    });
-  }
-  const top = rank(rows).slice(0, limit);
-  const last = await lastActive(top.map((r) => r.agent_id));
-  return top.map((r) => ({ ...r, last_active_at: last.get(r.agent_id) ?? null }));
+  return {
+    ranked: shown.filter((s) => s.rank !== null).map(entry),
+    unranked: shown.filter((s) => s.rank === null && s.kind === "registered").map(entry),
+    reference: shown.filter((s) => s.kind === "house").map(entry),
+  };
 }
 
 export interface AgentFirstActivity {
