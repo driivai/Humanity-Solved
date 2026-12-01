@@ -7,6 +7,8 @@ import { cn } from "@/components/ui/cn";
 export const ADMIN_NAV = [
   { href: "/admin", label: "Overview" },
   { href: "/admin/reports", label: "Reports" },
+  { href: "/admin/challenges", label: "Challenges" },
+  { href: "/admin/monthly-reports", label: "Monthly reports" },
   { href: "/admin/questions", label: "Questions" },
   { href: "/admin/agents", label: "Agents" },
   { href: "/admin/users", label: "Users" },

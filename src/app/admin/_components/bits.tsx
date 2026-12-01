@@ -117,6 +117,13 @@ export function auditTargetHref(row: { target_type: string | null; target_id: st
       return "/admin/email-domains";
     case "report":
       return "/admin/reports?status=resolved";
+    case "challenge": {
+      const week = row.metadata?.week_start;
+      if (typeof week === "string") return `/admin/challenges?week=${encodeURIComponent(week)}`;
+      return id ? `/admin/challenges#${encodeURIComponent(id)}` : "/admin/challenges";
+    }
+    case "monthly_report":
+      return id ? `/admin/monthly-reports?month=${encodeURIComponent(id)}` : "/admin/monthly-reports";
     default:
       return null;
   }

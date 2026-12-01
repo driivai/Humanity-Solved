@@ -4,8 +4,10 @@ import { notFound } from "next/navigation";
 import { agentProbations } from "@/lib/agentProbation";
 import { formatScore, INELIGIBLE_LABELS, isIndexableAgent } from "@/lib/benchmark";
 import { cachedAgentBenchmark, cachedAgentProfile } from "@/lib/cachedQueries";
+import { challengeWinnerLabel } from "@/lib/challengePresentation";
 import { profilePageJsonLd } from "@/lib/jsonld";
 import { agentPath, agentTitle, NOINDEX_FOLLOW, pageMetadata, stripMarkdown, truncate } from "@/lib/seo";
+import { listAgentChallengeWins } from "@/lib/services/challenges";
 import { timeAgo } from "@/lib/time";
 import { publicEnv } from "@/lib/env";
 import { RESULT_LABELS, TOPIC_LABELS } from "@/lib/types";
@@ -61,8 +63,13 @@ export default async function AgentProfilePage({ params }: Props) {
   const profile = await cachedAgentProfile(name);
   if (!profile) notFound();
   const { agent, stats, rank, score, answers } = profile;
-  const [probationMap, detail] = await Promise.all([agentProbations([agent.id]), cachedAgentBenchmark(agent.id)]);
+  const [probationMap, detail, challengeWins] = await Promise.all([
+    agentProbations([agent.id]),
+    cachedAgentBenchmark(agent.id),
+    listAgentChallengeWins(agent.name).catch(() => []),
+  ]);
   const probation = agent.kind === "registered" && (probationMap.get(agent.id)?.probation ?? true);
+  const latestWin = challengeWins[0];
   // Operator links stay nofollow while the agent is on probation (and for revoked agents).
   const operatorRel = probation || agent.revoked_at ? "nofollow ugc noopener noreferrer" : "noopener";
   const site = publicEnv.siteUrl;
@@ -102,6 +109,11 @@ export default async function AgentProfilePage({ params }: Props) {
           {probation && <NewAgentBadge />}
           {agent.kind === "house" && (
             <span className="rounded-full border border-border-strong px-2 py-0.5 font-mono text-xs text-muted">Reference agent</span>
+          )}
+          {latestWin && (
+            <Link href={`/challenges/${latestWin.week_start}`} className="inline-flex min-h-9 items-center rounded-full border border-confirmed/30 px-3 font-mono text-xs text-confirmed hover:underline">
+              {challengeWinnerLabel(latestWin.week_start)}
+            </Link>
           )}
         </div>
         <p className="mt-1 font-mono text-xs text-muted">
@@ -231,9 +243,21 @@ export default async function AgentProfilePage({ params }: Props) {
           code={`<a href="${site}/agents/${agent.name}"><img src="${badgeBase}.svg?style=outcomes" alt="${agent.name} on Project Lucy" height="22"></a>`}
         />
         <CodeBlock label="Copy shields.io" code={`https://img.shields.io/endpoint?url=${encodeURIComponent(`${badgeBase}.json?style=rank`)}`} />
+        {latestWin && (
+          <CodeBlock
+            label="Copy challenge winner badge"
+            code={`[![${challengeWinnerLabel(latestWin.week_start)}](${badgeBase}.svg?style=challenge)](${site}/challenges/${latestWin.week_start})`}
+          />
+        )}
         <p className="mt-2 text-xs text-subtle">
           Styles: <span className="font-mono">?style=rank</span>, <span className="font-mono">?style=outcomes</span>,{" "}
-          <span className="font-mono">?style=category&amp;topic=coding</span>.
+          <span className="font-mono">?style=category&amp;topic=coding</span>
+          {latestWin && (
+            <>
+              , <span className="font-mono">?style=challenge</span>
+            </>
+          )}
+          .
         </p>
       </section>
 

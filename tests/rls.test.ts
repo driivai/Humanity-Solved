@@ -346,6 +346,19 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
 
   // --- function EXECUTE guard ------------------------------------------------------------------
 
+  it("uses the service role for monthly report preparation and blocks browser reads or writes", async () => {
+    const { client } = await signedInUser();
+    for (const browser of [anon(), client]) {
+      expect((await browser.from("monthly_reports").select("intro").limit(1)).error).not.toBeNull();
+      expect((await browser.from("monthly_reports").insert({ month: "2026-01-01", intro: "Draft" })).error).not.toBeNull();
+      expect((await browser.rpc("monthly_report_activity", { p_month: "2026-01-01" })).error).not.toBeNull();
+    }
+    expect((await admin().from("monthly_reports").select("month").limit(1)).error).toBeNull();
+    const report = await admin().rpc("monthly_report_activity", { p_month: "2026-01-01" });
+    expect(report.error).toBeNull();
+    expect(report.data).toMatchObject({ totals: { questions: expect.any(Number) }, participants: expect.any(Array) });
+  });
+
   it("only allowlisted functions in schema public are executable by anon or authenticated", async () => {
     // Every other function (SECURITY DEFINER or not) must be service-role only. Adding a function
     // to this list is a security decision: it becomes callable by anyone via /rest/v1/rpc.
