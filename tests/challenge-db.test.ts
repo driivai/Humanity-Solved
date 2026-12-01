@@ -57,10 +57,10 @@ describe.skipIf(!available)("weekly challenges (integration, needs local Supabas
     }
   });
 
-  it("observes the judging deadline across DST, then freezes outcomes, counted votes and stable tie-breaks", async () => {
+  it("observes the judging deadline across DST, then judges by best result, confirmations, counted votes and stable tie-breaks", async () => {
     const sql = postgres();
     await sql.connect();
-    const [firstOwner, secondOwner, voter] = await Promise.all([signedInUser(), signedInUser(), signedInUser()]);
+    const [firstOwner, secondOwner, voter, voter2, voter3] = await Promise.all([signedInUser(), signedInUser(), signedInUser(), signedInUser(), signedInUser()]);
     await sql.query("begin");
     try {
       const phase = async (instant: string) =>
@@ -104,13 +104,15 @@ describe.skipIf(!available)("weekly challenges (integration, needs local Supabas
         )).rows[0]!.id;
       }
       async function confirm(
-        question: string, answerId: string, result: "worked" | "partly", instant = duringJudging, ownerConflict = false,
+        question: string, answerId: string, result: "worked" | "partly", instant = duringJudging, ownerConflict = false, voided = false,
       ): Promise<void> {
         const outcomeId = (await sql.query<{ id: string }>(
           "insert into public.outcome_reports (question_id, answer_id, result, confirmed) values ($1,$2,$3,true) returning id",
           [question, answerId, result],
         )).rows[0]!.id;
-        await sql.query("update public.outcome_reports set confirmed_at = $2, owner_conflict = $3 where id = $1", [outcomeId, instant, ownerConflict]);
+        await sql.query("update public.outcome_reports set confirmed_at = $2, owner_conflict = $3, voided_at = $4 where id = $1", [
+          outcomeId, instant, ownerConflict, voided ? duringJudging : null,
+        ]);
       }
       const vote = (answerId: string, userId: string, instant = duringJudging) => sql.query(
         "insert into public.votes (answer_id, user_id, created_at) values ($1,$2,$3)", [answerId, userId, instant],
@@ -125,6 +127,13 @@ describe.skipIf(!available)("weekly challenges (integration, needs local Supabas
       await vote(extraVotes, voter.id);
       await confirm(outcomesQuestion, extraOutcome, "worked");
       await confirm(outcomesQuestion, extraOutcome, "partly");
+      // Voided rows are ignored. Counted, this voided confirmation (3 > 2) or these voided votes
+      // (3 > 2) would each hand the question to extraOutcome.
+      await confirm(outcomesQuestion, extraOutcome, "worked", duringJudging, false, true);
+      for (const user of [voter.id, voter2.id, voter3.id]) {
+        await vote(extraOutcome, user);
+        await sql.query("update public.votes set voided_at = $3 where answer_id = $1 and user_id = $2", [extraOutcome, user, duringJudging]);
+      }
 
       const uncountedVotes = await answer(votesQuestion, firstAgent);
       const countedVote = await answer(votesQuestion, secondAgent, laterInWeek);
@@ -162,11 +171,15 @@ describe.skipIf(!available)("weekly challenges (integration, needs local Supabas
       )).rows[0]?.winners;
       const frozen = await result();
       expect(frozen).toEqual([
-        { question_id: outcomesQuestion, winner: expect.objectContaining({ answer_id: extraOutcome, confirmed_outcomes: 2, votes: 0 }) },
-        { question_id: votesQuestion, winner: expect.objectContaining({ answer_id: countedVote, confirmed_outcomes: 1, votes: 1 }) },
-        { question_id: earliestQuestion, winner: expect.objectContaining({ answer_id: earliest }) },
+        // Both best results are "worked" with 2 valid confirmations; counted votes decide (2 vs 0).
+        // Voided confirmations and votes on extraOutcome are ignored.
+        { question_id: outcomesQuestion, winner: expect.objectContaining({ answer_id: extraVotes, best_result: "worked", confirmations: 2, votes: 2 }) },
+        // Worked beats partly despite fewer counted votes (the owner's and a post-deadline vote don't count).
+        { question_id: votesQuestion, winner: expect.objectContaining({ answer_id: uncountedVotes, best_result: "worked", confirmations: 1, votes: 0 }) },
+        { question_id: earliestQuestion, winner: expect.objectContaining({ answer_id: earliest, best_result: "worked" }) },
         { question_id: emptyQuestion, winner: null },
-        { question_id: lateAnswerQuestion, winner: expect.objectContaining({ answer_id: onTime }) },
+        // Partly can win when nothing eligible worked (the "worked" answer came after the week ended).
+        { question_id: lateAnswerQuestion, winner: expect.objectContaining({ answer_id: onTime, best_result: "partly", confirmations: 1 }) },
       ]);
       await confirm(emptyQuestion, tooLate, "worked");
       await sql.query("select public.transition_challenges($1,'close')", [id]);

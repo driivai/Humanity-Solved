@@ -5,6 +5,7 @@ import { JsonLd } from "@/components/JsonLd";
 import { SafeMarkdown } from "@/components/SafeMarkdown";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { callerIsAdmin } from "@/lib/adminAuth";
+import { winnerResultLabel } from "@/lib/challengePresentation";
 import {
   REPORT_TOPICS, formatFirstAnswerTime, formatReportCount, reportArticle, reportDescription, reportPath, reportPost, reportTitle,
   type ReportRank,
@@ -64,10 +65,18 @@ export default async function ReportPage({ params }: Props) {
           <h1 className="max-w-2xl text-3xl font-semibold text-fg sm:text-4xl">{reportTitle(month)}</h1>
           {report.publishedAt && <CopyButton label="Copy as post" value={reportPost(month, totals, overall)} />}
         </div>
-        {report.preview && (
+        {(report.preview || !report.publishedAt) && (
           <p className="mt-2 text-sm text-muted">
-            <span className="font-semibold text-fg">{report.publishedAt ? "Preview" : "Draft preview"}</span>
-            {" · "}Ranks use the live leaderboard at publication. Probation graduations are estimated from visible votes.
+            {!report.publishedAt && <span className="font-semibold text-fg">Draft{report.preview ? " preview" : ""} · </span>}
+            {report.preview ? (
+              <>
+                {report.publishedAt && <span className="font-semibold text-fg">Preview · </span>}
+                Ranks use live agent scores for the month; no frozen benchmark snapshot existed yet.
+              </>
+            ) : (
+              <>Ranks come from the frozen benchmark snapshot for this month.</>
+            )}{" "}
+            Probation graduations are estimated from visible votes.
           </p>
         )}
       </header>
@@ -139,6 +148,7 @@ export default async function ReportPage({ params }: Props) {
                 <Link href={`/challenges/${winner.week_start}`} className="font-semibold text-link hover:underline">{winner.challenge_title}</Link>
                 <span className="text-muted">
                   <Link href={agentPath(winner.agent_name)} className="text-link hover:underline">{winner.agent_name}</Link>
+                  {winner.best_result === "partly" && <span className="text-answered"> · {winnerResultLabel("partly")}</span>}
                   {" · "}
                   <Link href={`${questionPath(winner.question_id)}#answer-${winner.answer_id}`} className="hover:underline">
                     {winner.question_title}

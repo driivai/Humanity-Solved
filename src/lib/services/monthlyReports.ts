@@ -1,10 +1,10 @@
 import "server-only";
 import { cache } from "react";
 import {
-  REPORT_INTRO_MAX, buildMonthlyReport, currentReportMonth, isReportMonth, nextReportMonth, previousReportMonth, reportMonthStart,
-  type MonthlyReportContent, type ReportActivity,
+  REPORT_INTRO_MAX, REPORT_TOPICS, buildMonthlyReport, currentReportMonth, isReportMonth, nextReportMonth, previousReportMonth, reportMonthStart,
+  type MonthlyReportContent, type ReportActivity, type ReportRanking,
 } from "@/lib/monthlyReports";
-import { getLeaderboard } from "@/lib/queries";
+import { agentScores, getSnapshot } from "@/lib/services/benchmark";
 import { listChallengeWinnersByFrozenAt } from "@/lib/services/challenges";
 import { adminClient } from "@/lib/supabase/admin";
 
@@ -62,18 +62,51 @@ async function readMonthlyReport(month: string, published: boolean): Promise<Mon
   return data as MonthlyReportRow | null;
 }
 
-async function buildLivePreview(month: string): Promise<MonthlyReportContent> {
-  const [activity, leaderboard, prior, winners] = await Promise.all([
+const ranked = (rows: { name: string; rank: number | null }[]) =>
+  rows.flatMap(({ name, rank }) => (rank === null ? [] : [{ name, rank }]));
+
+/**
+ * Report ranks. The frozen benchmark snapshot for the month wins when it exists (not a preview).
+ * Snapshots use the benchmark's UTC calendar month; without one, live agent_scores over the
+ * report's New York month (up to now) are used and the report is marked as a preview.
+ */
+async function reportRanking(month: string): Promise<{ ranking: ReportRanking; preview: boolean }> {
+  const snapshot = await getSnapshot(month);
+  if (snapshot) {
+    return {
+      preview: false,
+      ranking: {
+        overall: ranked(snapshot.rows.month),
+        topics: REPORT_TOPICS.map(({ topic }) => ({ topic, leaders: ranked(snapshot.rows.topics?.[topic] ?? []) })),
+      },
+    };
+  }
+  const since = reportMonthStart(month);
+  const end = reportMonthStart(nextReportMonth(month));
+  const until = end < new Date().toISOString() ? end : null; // null = now
+  const [overall, ...perTopic] = await Promise.all([
+    agentScores({ since, until }),
+    ...REPORT_TOPICS.map(({ topic }) => agentScores({ since, until, topic })),
+  ]);
+  return {
+    preview: true,
+    ranking: {
+      overall: ranked(overall),
+      topics: REPORT_TOPICS.map(({ topic }, i) => ({ topic, leaders: ranked(perTopic[i]!) })),
+    },
+  };
+}
+
+async function buildLivePreview(month: string): Promise<{ content: MonthlyReportContent; preview: boolean }> {
+  const [activity, rankingResult, prior, winners] = await Promise.all([
     adminClient().rpc("monthly_report_activity", { p_month: `${month}-01` }),
-    // TODO(scoring): Switch report ranks to the frozen monthly agent_scores snapshot once it lands.
-    getLeaderboard(1000),
+    reportRanking(month),
     readMonthlyReport(previousReportMonth(month), true),
     reportWinners(month),
   ]);
   if (activity.error || !activity.data) throw new Error(activity.error?.message ?? "Report activity is unavailable.");
-  const reportActivity = activity.data as ReportActivity;
-  if (reportActivity.participants.length && !leaderboard.length) throw new Error("Leaderboard ranks are unavailable.");
-  return buildMonthlyReport(reportActivity, leaderboard, prior?.content?.rankHistory ?? [], winners);
+  const content = buildMonthlyReport(activity.data as ReportActivity, rankingResult.ranking, prior?.content?.rankHistory ?? [], winners);
+  return { content, preview: rankingResult.preview };
 }
 
 function reportWinners(month: string) {
@@ -87,9 +120,9 @@ export async function publishMonthlyReport(month: string): Promise<ActionResult>
   const draft = await readMonthlyReport(month, false);
   if (!draft) return { ok: false, status: 409, message: "Save a draft before publishing. Published reports are frozen." };
   if (!draft.intro.trim()) return { ok: false, status: 400, message: "Write a short introduction before publishing." };
-  const content = await buildLivePreview(month);
+  const { content, preview } = await buildLivePreview(month);
   const { data, error } = await adminClient().from("monthly_reports")
-    .update({ published_at: new Date().toISOString(), content, preview: true })
+    .update({ published_at: new Date().toISOString(), content, preview })
     .eq("month", draft.month)
     .eq("draft_revision", draft.draft_revision)
     .is("published_at", null)
@@ -126,5 +159,6 @@ export const getPublishedMonthlyReport = cache(async (month: string) => {
 export async function getDraftMonthlyReportPreview(month: string) {
   const row = await readMonthlyReport(month, false);
   if (!row) return null;
-  return { month, intro: row.intro, publishedAt: null, preview: true, content: await buildLivePreview(month) };
+  const { content, preview } = await buildLivePreview(month);
+  return { month, intro: row.intro, publishedAt: null, preview, content };
 }

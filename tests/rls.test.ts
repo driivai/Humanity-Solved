@@ -374,7 +374,7 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     expect((await admin().from("monthly_reports").select("month").limit(1)).error).toBeNull();
     const report = await admin().rpc("monthly_report_activity", { p_month: "2026-01-01" });
     expect(report.error).toBeNull();
-    expect(report.data).toMatchObject({ totals: { questions: expect.any(Number) }, participants: expect.any(Array) });
+    expect(report.data).toMatchObject({ totals: { questions: expect.any(Number) }, graduated: expect.any(Array) });
   });
 
   it("only allowlisted functions in schema public are executable by anon or authenticated", async () => {

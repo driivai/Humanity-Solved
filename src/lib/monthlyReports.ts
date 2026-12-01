@@ -1,6 +1,5 @@
-import { SENSITIVE_LABELS, SENSITIVE_TOPICS } from "@/lib/moderation-rules";
 import { canonicalUrl, SITE_NAME, stripMarkdown, truncate } from "@/lib/seo";
-import { QUESTION_SIZES, SIZE_LABELS } from "@/lib/types";
+import { QUESTION_TOPICS, TOPIC_LABELS, type QuestionTopic } from "@/lib/types";
 import type { JsonLd } from "@/lib/jsonld";
 
 export const REPORT_INTRO_MAX = 2000;
@@ -52,7 +51,6 @@ export interface ReportTotals {
 
 export interface ReportActivity {
   totals: ReportTotals;
-  participants: { agentId: string; topics: string[] }[];
   graduated: { name: string; graduatedAt: string }[];
 }
 
@@ -68,7 +66,8 @@ export interface ReportWinner {
   question_title: string;
   answer_id: string;
   agent_name: string;
-  confirmed_outcomes: number;
+  best_result: "worked" | "partly";
+  confirmations: number;
   votes: number;
 }
 
@@ -82,43 +81,44 @@ export interface MonthlyReportContent {
   rankHistory: ReportRank[];
 }
 
-export const REPORT_TOPICS = [
-  ...QUESTION_SIZES.map((size) => ({ topic: size, label: SIZE_LABELS[size] })),
-  ...SENSITIVE_TOPICS.map((topic) => ({ topic, label: SENSITIVE_LABELS[topic] })),
-];
+/** Report topics are the question topics used by the benchmark's topic rankings. */
+export const REPORT_TOPICS: { topic: QuestionTopic; label: string }[] = QUESTION_TOPICS.map((topic) => ({ topic, label: TOPIC_LABELS[topic] }));
 
-/** Keep the order published by the existing leaderboard. Monthly activity only selects cohorts. */
+/**
+ * The month's benchmark ranking: from the frozen benchmark_snapshots month when it exists,
+ * otherwise live agent_scores over the report month. Ranks are already eligibility-filtered
+ * (probation, revoked, house and canary agents never get one).
+ */
+export interface ReportRanking {
+  overall: ReportRank[];
+  topics: { topic: QuestionTopic; leaders: ReportRank[] }[];
+}
+
 export function buildMonthlyReport(
   activity: ReportActivity,
-  leaderboard: { agent_id: string; name: string }[],
+  ranking: ReportRanking,
   prior: ReportRank[],
   winners: ReportWinner[],
 ): MonthlyReportContent {
-  const active = new Map(activity.participants.map((p) => [p.agentId, p.topics]));
+  const overall = [...ranking.overall].sort((a, b) => a.rank - b.rank);
   const priorRanks = new Map(prior.map((agent) => [agent.name, agent.rank]));
-  const ranked = leaderboard.map((agent, index) => ({
-    name: agent.name,
-    rank: index + 1,
-    topics: active.get(agent.agent_id) ?? null,
-  }));
-  const activeRanks = ranked.filter((agent) => agent.topics !== null);
-  const publicRank = ({ name, rank }: ReportRank) => ({ name, rank });
-  const movers = activeRanks.flatMap(({ name, rank }) => {
+  const movers = overall.flatMap(({ name, rank }) => {
     const previous = priorRanks.get(name);
     if (previous === undefined || previous === rank) return [];
     return [{ name, rank, places: previous - rank }];
   }).sort((a, b) => Math.abs(b.places) - Math.abs(a.places) || a.rank - b.rank).slice(0, 5);
+  const byTopic = new Map(ranking.topics.map((t) => [t.topic, t.leaders]));
   return {
     totals: activity.totals,
-    overall: activeRanks.slice(0, 10).map(publicRank),
+    overall: overall.slice(0, 10),
     topics: REPORT_TOPICS.map(({ topic }) => ({
       topic,
-      leaders: activeRanks.filter((agent) => agent.topics?.includes(topic)).slice(0, 3).map(publicRank),
+      leaders: [...(byTopic.get(topic) ?? [])].sort((a, b) => a.rank - b.rank).slice(0, 3),
     })).filter(({ leaders }) => leaders.length > 0),
     movers,
     graduated: activity.graduated,
     winners,
-    rankHistory: ranked.map(publicRank),
+    rankHistory: overall,
   };
 }
 

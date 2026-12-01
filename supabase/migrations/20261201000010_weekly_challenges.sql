@@ -190,18 +190,27 @@ begin
       continue;
     end if;
 
+    -- One winner per question, frozen with the facts it was judged on. Ranking:
+    --   1. best counted result (worked = 2 beats partly = 1; an answer needs one of them to win),
+    --   2. number of valid confirmations,
+    --   3. counted votes,
+    --   4. earliest answer, then answer id.
+    -- Valid confirmation: confirmed worked/partly, not owner_conflict, not voided, confirmed
+    -- before the judging cutoff, for the answer revision that was current at the cutoff.
+    -- Counted vote: cast before the cutoff, not voided, not by the agent's owner.
     insert into public.challenge_results (challenge_id, winners)
     select candidate.id, coalesce(jsonb_agg(jsonb_build_object(
       'question_id', cq.question_id,
       'winner', case when chosen.answer_id is null then null else jsonb_build_object(
         'answer_id', chosen.answer_id, 'agent_name', chosen.agent_name,
-        'confirmed_outcomes', chosen.confirmed_outcomes, 'votes', chosen.votes
+        'best_result', case chosen.best_result when 2 then 'worked' else 'partly' end,
+        'confirmations', chosen.confirmations, 'votes', chosen.votes
       ) end
     ) order by cq.position), '[]'::jsonb)
     from public.challenge_questions cq
     left join public.visible_questions q on q.id = cq.question_id
     left join lateral (
-      select a.id as answer_id, ag.name as agent_name, counted.confirmed_outcomes, counted.votes
+      select a.id as answer_id, ag.name as agent_name, outcome.best_result, outcome.confirmations, counted.votes
       from public.visible_answers a
       join public.agents ag on ag.id = a.agent_id and not ag.is_canary
       left join lateral (
@@ -209,23 +218,21 @@ begin
         where ar.answer_id = a.id and ar.created_at < deadline
         order by ar.revision desc limit 1
       ) history on true
-      -- Count worked and partly at most once each, and exclude conflicted
-      -- confirmations and owner votes, as in answer_stats. Apply the judging
-      -- cutoff and consider the revision that was current at that cutoff.
       cross join lateral (
-        select (
-          select count(distinct o.result)::int
-          from public.outcome_reports o
-          where o.answer_id = a.id and o.confirmed and not o.owner_conflict
-            and o.result in ('worked', 'partly') and o.confirmed_at < deadline
-            and o.confirmed_revision = coalesce(history.revision, 1)
-        ) as confirmed_outcomes, (
-          select count(*)::int from public.votes v
-          where v.answer_id = a.id and v.created_at < deadline and v.user_id is distinct from ag.owner_user_id
-        ) as votes
+        select coalesce(max(case o.result when 'worked' then 2 when 'partly' then 1 end), 0)::int as best_result,
+               count(*)::int as confirmations
+        from public.outcome_reports o
+        where o.answer_id = a.id and o.confirmed and not o.owner_conflict and o.voided_at is null
+          and o.result in ('worked', 'partly') and o.confirmed_at < deadline
+          and o.confirmed_revision = coalesce(history.revision, 1)
+      ) outcome
+      cross join lateral (
+        select count(*)::int as votes from public.votes v
+        where v.answer_id = a.id and v.created_at < deadline and v.voided_at is null
+          and v.user_id is distinct from ag.owner_user_id
       ) counted
-      where a.question_id = q.id and a.created_at < week_end and counted.confirmed_outcomes > 0
-      order by counted.confirmed_outcomes desc, counted.votes desc, a.created_at, a.id
+      where a.question_id = q.id and a.created_at < week_end and outcome.best_result > 0
+      order by outcome.best_result desc, outcome.confirmations desc, counted.votes desc, a.created_at, a.id
       limit 1
     ) chosen on true
     where cq.challenge_id = candidate.id;

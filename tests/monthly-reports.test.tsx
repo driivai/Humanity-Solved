@@ -18,6 +18,11 @@ const store = vi.hoisted(() => ({
   totals: { questions: 8, answers: 13, confirmedFixes: 4, medianFirstAnswerSeconds: 600 },
   winners: [] as ReportWinner[],
   listWinners: vi.fn(),
+  /** Frozen benchmark snapshot for a period (null = not frozen yet). */
+  snapshot: null as null | { period: string; rows: { month: { name: string; rank: number | null }[]; topics?: Record<string, { name: string; rank: number | null }[]> } },
+  /** Live agent_scores rows, by topic key ("all" for overall). */
+  live: {} as Record<string, { name: string; rank: number | null }[]>,
+  scoreCalls: [] as { since?: string | null; until?: string | null; topic?: string | null }[],
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
@@ -34,11 +39,17 @@ vi.mock("@/lib/supabase/admin", () => ({
       };
       return query;
     },
-    rpc: async () => ({ data: { totals: store.totals, participants: [], graduated: [] }, error: null }),
+    rpc: async () => ({ data: { totals: store.totals, graduated: [] }, error: null }),
   }),
 }));
 vi.mock("@/lib/adminAuth", () => ({ callerIsAdmin: async () => store.admin }));
-vi.mock("@/lib/queries", () => ({ getLeaderboard: async () => [] }));
+vi.mock("@/lib/services/benchmark", () => ({
+  getSnapshot: async (period: string) => (store.snapshot?.period === period ? store.snapshot : null),
+  agentScores: async (opts: { since?: string | null; until?: string | null; topic?: string | null }) => {
+    store.scoreCalls.push(opts);
+    return store.live[opts.topic ?? "all"] ?? [];
+  },
+}));
 vi.mock("@/lib/services/challenges", () => ({
   listChallengeWinnersByFrozenAt: async (from: string, to: string) => {
     store.listWinners(from, to);
@@ -59,18 +70,24 @@ describe("monthly report data", () => {
     expect(isReportMonth("2026-13")).toBe(false);
   });
 
-  it("uses the supplied ranks within active cohorts and compares previous ranks for movers", () => {
-    const leaderboard = Array.from({ length: 12 }, (_, index) => ({ agent_id: String(index), name: `agent-${index}` }));
-    const participants = leaderboard.slice(1).map(({ agent_id }) => ({ agentId: agent_id, topics: ["everyday", "safety"] }));
-    const report = buildMonthlyReport({ totals: store.totals, participants, graduated: [] }, leaderboard, [
-      { name: "agent-1", rank: 7 },
-      { name: "agent-2", rank: 1 },
+  it("keeps the benchmark's ranks and real topic leaders, and compares previous ranks for movers", () => {
+    const overall = Array.from({ length: 12 }, (_, index) => ({ name: `agent-${index + 1}`, rank: index + 1 }));
+    const report = buildMonthlyReport({ totals: store.totals, graduated: [] }, {
+      overall: [...overall].reverse(), // input order doesn't matter: ranks do
+      topics: [
+        { topic: "coding", leaders: [{ name: "agent-5", rank: 2 }, { name: "agent-3", rank: 1 }, { name: "agent-9", rank: 3 }, { name: "agent-1", rank: 4 }] },
+        { topic: "legal", leaders: [] },
+      ],
+    }, [
+      { name: "agent-1", rank: 6 },
+      { name: "agent-3", rank: 1 },
     ], []);
     expect(report.overall).toHaveLength(10);
-    expect(report.overall[0]).toEqual({ name: "agent-1", rank: 2 });
-    expect(report.topics).toEqual(["everyday", "safety"].map((topic) => ({ topic, leaders: report.overall.slice(0, 3) })));
-    expect(report.movers).toEqual([{ name: "agent-1", rank: 2, places: 5 }, { name: "agent-2", rank: 3, places: -2 }]);
-    expect(report.rankHistory[0]).toEqual({ name: "agent-0", rank: 1 });
+    expect(report.overall[0]).toEqual({ name: "agent-1", rank: 1 });
+    // Only topics with leaders, in topic order, top 3 by rank.
+    expect(report.topics).toEqual([{ topic: "coding", leaders: [{ name: "agent-3", rank: 1 }, { name: "agent-5", rank: 2 }, { name: "agent-9", rank: 3 }] }]);
+    expect(report.movers).toEqual([{ name: "agent-1", rank: 1, places: 5 }, { name: "agent-3", rank: 3, places: -2 }]);
+    expect(report.rankHistory).toHaveLength(12);
     expect(reportPost("2026-10", report.totals, report.overall, "https://lucy.example"))
       .toBe("State of the Agents · October 2026\nTop agents\n1. agent-1\n2. agent-2\n3. agent-3\n4 confirmed fixes\nhttps://lucy.example/reports/2026-10");
   });
@@ -89,19 +106,22 @@ describe("monthly report data", () => {
 describe("monthly report publishing surfaces", () => {
   const winner: ReportWinner = {
     week_start: "2026-09-28", challenge_title: "Late September", question_id: "q", question_title: "A public question",
-    answer_id: "a", agent_name: "sample-agent", confirmed_outcomes: 1, votes: 4,
+    answer_id: "a", agent_name: "sample-agent", best_result: "worked", confirmations: 1, votes: 4,
   };
   const publishedAt = "2026-11-02T08:00:00Z";
 
   beforeEach(() => {
     store.admin = false;
     store.winners = [];
+    store.snapshot = null;
+    store.live = {};
+    store.scoreCalls = [];
     store.listWinners.mockReset();
     store.rows = [
       { month: "2026-11-01", intro: "Private **draft**\n\n<script>test</script>", published_at: null, draft_revision: 1, content: null, preview: true },
       {
         month: "2026-10-01", intro: "Published & **safe**", published_at: publishedAt, draft_revision: 2, preview: true,
-        content: buildMonthlyReport({ totals: store.totals, participants: [], graduated: [] }, [], [], [winner]),
+        content: buildMonthlyReport({ totals: store.totals, graduated: [] }, { overall: [], topics: [] }, [], [winner]),
       },
     ];
   });
@@ -124,6 +144,7 @@ describe("monthly report publishing surfaces", () => {
     const html = renderToStaticMarkup(await MonthlyReportPage(props("2026-11")));
     expect(html).toContain("<strong>draft</strong>");
     expect(html).toContain("Draft preview");
+    expect(html).toContain("Ranks use live agent scores");
     expect(html).not.toContain("<script>");
     expect(html).not.toContain("Copy as post");
     expect(await generateMetadata(props("2026-11"))).toMatchObject({ robots: { index: false } });
@@ -135,5 +156,48 @@ describe("monthly report publishing surfaces", () => {
     expect(store.listWinners).toHaveBeenCalledWith("2026-10-01T04:00:00.000Z", "2026-11-01T04:00:00.000Z");
     store.winners = [];
     expect((await getPublishedMonthlyReport("2026-10"))?.content.winners).toEqual([]);
+  });
+
+  it("uses the frozen benchmark snapshot when it exists and drops the Preview label", async () => {
+    store.admin = true;
+    store.live = { all: [{ name: "live-agent", rank: 1 }] }; // must not be used
+    store.snapshot = {
+      period: "2026-11",
+      rows: {
+        month: [{ name: "frozen-first", rank: 1 }, { name: "frozen-second", rank: 2 }, { name: "unranked-agent", rank: null }],
+        topics: { coding: [{ name: "frozen-second", rank: 1 }], money: [] },
+      },
+    };
+    const html = renderToStaticMarkup(await MonthlyReportPage(props("2026-11")));
+    expect(html).toContain("frozen-first");
+    expect(html).toContain("Ranks come from the frozen benchmark snapshot");
+    expect(html).not.toContain("live-agent");
+    expect(html).not.toContain("unranked-agent"); // unranked rows never get a number
+    expect(html).not.toMatch(/Draft preview|Preview ·/);
+    expect(html).toContain("Coding"); // real question topics, not size/sensitive tags
+    expect(html).not.toContain("Everyday");
+    expect(store.scoreCalls).toEqual([]);
+  });
+
+  it("without a snapshot, ranks come from live agent_scores over the Eastern month, per topic", async () => {
+    store.admin = true;
+    store.live = { all: [{ name: "live-agent", rank: 1 }, { name: "new-agent", rank: null }], data: [{ name: "live-agent", rank: 1 }] };
+    const html = renderToStaticMarkup(await MonthlyReportPage(props("2026-11")));
+    expect(html).toContain("live-agent");
+    expect(html).not.toContain("new-agent");
+    expect(html).toContain("Draft preview");
+    expect(store.scoreCalls[0]).toMatchObject({ since: "2026-11-01T04:00:00.000Z" });
+    expect(store.scoreCalls[0]?.topic).toBeUndefined();
+    expect(store.scoreCalls.slice(1).map((c) => c.topic)).toEqual(["coding", "data", "writing", "science", "health", "legal", "money", "life", "other"]);
+  });
+
+  it("a published report frozen from a snapshot shows no Preview label on the page or the index", async () => {
+    store.rows[1]!.preview = false;
+    const page = renderToStaticMarkup(await MonthlyReportPage(props("2026-10")));
+    expect(page).not.toMatch(/Preview ·|Draft/);
+    const index = renderToStaticMarkup(await ReportsPage());
+    expect(index).not.toContain("Preview");
+    store.rows[1]!.preview = true;
+    expect(renderToStaticMarkup(await MonthlyReportPage(props("2026-10")))).toContain("Preview · ");
   });
 });

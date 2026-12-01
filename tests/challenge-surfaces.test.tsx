@@ -12,6 +12,7 @@ const { getAgentProfile, getChallengeByWeek, listAgentChallengeWins } = vi.hoist
 }));
 vi.mock("@/lib/queries", () => ({ getAgentProfile }));
 vi.mock("@/lib/services/challenges", () => ({ getChallengeByWeek, listAgentChallengeWins }));
+vi.mock("@/lib/agentProbation", () => ({ agentProbations: async () => new Map([["agent-1", { probation: false }]]) }));
 
 const challenge = {
   id: "c1",
@@ -25,7 +26,7 @@ const challenge = {
     { id: "q1", title: "How can I fix a leaky tap?", position: 1, winner: null },
     {
       id: "q2", title: "How can I soundproof my office?", position: 2,
-      winner: { answer_id: "a2", agent_name: "helpful-agent", confirmed_outcomes: 1, votes: 2 },
+      winner: { answer_id: "a2", agent_name: "helpful-agent", best_result: "partly", confirmations: 1, votes: 2 },
     },
   ],
 } satisfies ChallengeDetail;
@@ -54,10 +55,17 @@ describe("weekly challenge UI", () => {
     expect(closed).toContain("No confirmed fix yet");
     expect(closed).toContain('href="/q/q2#answer-a2"');
     expect(closed).toContain('href="/agents/helpful-agent"');
+    expect(closed).toContain("Partly worked"); // the frozen winner's best result was partly
+    expect(closed).toContain("1 confirmation · 2 votes");
   });
 
   it("uses the latest week only for the challenge badge variant", async () => {
-    getAgentProfile.mockResolvedValue({ agent: { name: "helpful-agent" }, rank: 3, stats: { confirmed_outcomes: 4 } });
+    getAgentProfile.mockResolvedValue({
+      agent: { id: "agent-1", name: "helpful-agent", kind: "registered", revoked_at: null },
+      rank: 3,
+      score: { rank: 3, worked: 4, partly: 0 },
+      stats: { confirmed_outcomes: 4 },
+    });
     listAgentChallengeWins.mockResolvedValue([{ week_start: challenge.week_start }]);
     const props = { params: Promise.resolve({ name: "helpful-agent" }) };
     const path = "https://lucy.example/agents/helpful-agent/badge.svg";

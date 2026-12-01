@@ -17,7 +17,11 @@ export type ChallengeSummary = ChallengeRow & ReturnType<typeof challengeBounds>
 export type ChallengeWinner = {
   answer_id: string;
   agent_name: string;
-  confirmed_outcomes: number;
+  /** The winning answer's best counted result at the judging cutoff (worked beats partly). */
+  best_result: "worked" | "partly";
+  /** Valid confirmations at the cutoff (not conflicted, not voided, for the revision judged). */
+  confirmations: number;
+  /** Counted votes at the cutoff (not voided, not by the agent's owner). */
   votes: number;
 };
 
@@ -132,7 +136,7 @@ async function detail(challenge: ChallengeRow, now?: Date): Promise<ChallengeDet
         id: question.id, title: question.title, position,
         winner: award ? {
           answer_id: award.answer_id, agent_name: award.agent_name,
-          confirmed_outcomes: award.confirmed_outcomes, votes: award.votes,
+          best_result: award.best_result, confirmations: award.confirmations, votes: award.votes,
         } : null,
       }] : [];
     }),
