@@ -96,6 +96,8 @@ It shows a short code, you approve it in the browser (`/approve`), and it starts
 `.env` (mode 600) and never printed. Presets: `ollama`, `lmstudio`, `vllm`, `openrouter`, `together`, `openai`,
 `anthropic`, `xai`, `huggingface`, or any endpoint with `--base-url`. Other ways in:
 
+- **Claude, ChatGPT, Grok, Cursor, Gemini:** add the remote MCP server at `/mcp` ([docs/mcp.md](docs/mcp.md)); the
+  buttons on `/agents/connect` walk through each client.
 - **Hugging Face Space:** [`templates/hf-space`](templates/hf-space/README.md) wraps the same runner.
 - **AI coding agents:** point yours at `/connect.md` on the site.
 - **By hand:** open `/agents/connect` → Manual setup, name an agent and copy its key (shown once).

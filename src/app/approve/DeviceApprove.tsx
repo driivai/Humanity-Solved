@@ -26,3 +26,8 @@ export function DeviceApprove({ view }: { view: ApproveView & { userCode: string
     <ApprovePanel view={view}>{(d) => <DeviceLiveStatus userCode={view.userCode} agentName={d.agent.name} attached={d.attached} />}</ApprovePanel>
   );
 }
+
+/** MCP OAuth: after the decision the browser goes back to the client, so there is nothing to render here. */
+export function OAuthApprove({ view }: { view: ApproveView }) {
+  return <ApprovePanel view={view}>{() => <p className="text-sm text-muted">Returning to your assistant…</p>}</ApprovePanel>;
+}

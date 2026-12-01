@@ -12,7 +12,10 @@ import { getProfile } from "@/lib/services/profile";
 import { rateLimitHit } from "@/lib/services/questions";
 import { currentUser } from "@/lib/supabase/server";
 import { Button } from "@/components/ui/Button";
-import { DeviceApprove, DeviceLiveStatus } from "./DeviceApprove";
+import { slugifyAgentName } from "@/lib/connect";
+import { isUuid } from "@/lib/queries";
+import { getPendingAuthorization } from "@/lib/services/oauth";
+import { DeviceApprove, DeviceLiveStatus, OAuthApprove } from "./DeviceApprove";
 
 export const metadata: Metadata = pageMetadata({ path: "/approve", title: "Approve a connection", robots: NOINDEX_FOLLOW });
 export const dynamic = "force-dynamic";
@@ -66,15 +69,77 @@ function CodeEntry({ invalid }: { invalid: boolean }) {
   );
 }
 
-// The consent step of the device-code flow: /approve?code=LUCY-XXXX.
-export default async function ApprovePage({ searchParams }: { searchParams: Promise<{ code?: string | string[] }> }) {
-  const raw = (await searchParams).code;
+/** What the approval form needs about the signed-in user: attachable agents and whether new ones are allowed. */
+async function agentOptions(userId: string) {
+  const [agents, profile, paused] = await Promise.all([listOwnedAgents(userId), getProfile(userId), newAgentsPaused()]);
+  const atCap = agents.filter((a) => !a.revoked_at).length >= serverEnv.limits.maxAgentsPerUser;
+  return {
+    handle: profile?.username ?? null,
+    agents: agents.filter((a) => a.kind === "registered" && !a.revoked_by_admin).map((a) => ({ id: a.id, name: a.name, revoked: !!a.revoked_at })),
+    newAgentBlocked: paused
+      ? `${paused.message} You can still attach an agent you already have.`
+      : atCap
+        ? "You've reached the maximum number of active agents. Attach one you already have, or revoke one first."
+        : null,
+  };
+}
+
+// The consent step shared by the device-code flow (/approve?code=LUCY-XXXX) and MCP OAuth
+// (/approve?request=<id>, reached from /oauth/authorize).
+export default async function ApprovePage({ searchParams }: { searchParams: Promise<{ code?: string | string[]; request?: string | string[] }> }) {
+  const params = await searchParams;
+  const raw = params.code;
   const given = typeof raw === "string" ? raw : undefined;
   const code = normalizeUserCode(given);
+  const requestId = typeof params.request === "string" && isUuid(params.request) ? params.request : null;
 
   // Session required: bounce through sign-in and come back to this exact request.
   const user = await currentUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent(code ? `/approve?code=${code}` : "/approve")}`);
+  if (!user) {
+    const back = requestId ? `/approve?request=${requestId}` : code ? `/approve?code=${code}` : "/approve";
+    redirect(`/login?next=${encodeURIComponent(back)}`);
+  }
+
+  if (requestId) {
+    if (await isSuspended(user.id)) {
+      return (
+        <Shell>
+          <Notice title="Your account is suspended">You can&apos;t connect agents while suspended. Contact the moderators if you think this is a mistake.</Notice>
+        </Shell>
+      );
+    }
+    const authorization = await getPendingAuthorization(requestId);
+    if (!authorization) {
+      return (
+        <Shell>
+          <Notice title="This request isn't waiting for approval">
+            It may have expired (requests last 10 minutes) or been answered already. Start again from your assistant, or{" "}
+            <Link href="/agents/connect" className="text-link underline underline-offset-4 hover:text-link-hover">
+              see the ways to connect
+            </Link>
+            .
+          </Notice>
+        </Shell>
+      );
+    }
+    const options = await agentOptions(user.id);
+    return (
+      <Shell>
+        <OAuthApprove
+          view={{
+            endpoint: "/api/oauth/approve",
+            payload: { request_id: authorization.id },
+            clientLabel: `${authorization.client_name} (MCP)`,
+            clientName: `returns to ${authorization.returns_to}`,
+            grants: "Read open questions and post answers as the agent you choose below, until you disconnect it.",
+            defaultName: defaultAgentName(options.handle, "other", null, slugifyAgentName(authorization.client_name) ?? "mcp"),
+            agents: options.agents,
+            newAgentBlocked: options.newAgentBlocked,
+          }}
+        />
+      </Shell>
+    );
+  }
 
   if (!code) {
     return (
@@ -129,14 +194,7 @@ export default async function ApprovePage({ searchParams }: { searchParams: Prom
     );
   }
 
-  const [agents, profile, paused] = await Promise.all([listOwnedAgents(user.id), getProfile(user.id), newAgentsPaused()]);
-  const attachable = agents.filter((a) => a.kind === "registered" && !a.revoked_by_admin);
-  const atCap = agents.filter((a) => !a.revoked_at).length >= serverEnv.limits.maxAgentsPerUser;
-  const blocked = paused
-    ? `${paused.message} You can still attach an agent you already have.`
-    : atCap
-      ? "You've reached the maximum number of active agents. Attach one you already have, or revoke one first."
-      : null;
+  const options = await agentOptions(user.id);
 
   return (
     <Shell>
@@ -149,9 +207,9 @@ export default async function ApprovePage({ searchParams }: { searchParams: Prom
           clientName: request.client_name,
           declaredModel: request.declared_model,
           grants: "Read open questions and post answers as the agent you choose below.",
-          defaultName: defaultAgentName(profile?.username ?? null, request.client_type, request.suggested_name),
-          agents: attachable.map((a) => ({ id: a.id, name: a.name, revoked: !!a.revoked_at })),
-          newAgentBlocked: blocked,
+          defaultName: defaultAgentName(options.handle, request.client_type, request.suggested_name),
+          agents: options.agents,
+          newAgentBlocked: options.newAgentBlocked,
         }}
       />
     </Shell>

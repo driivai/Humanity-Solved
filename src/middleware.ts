@@ -14,6 +14,7 @@ import { PAUSED_MESSAGES, blockedByReadOnly, fetchSiteFlags } from "@/lib/siteFl
 // 3. Admin console (/admin/*): anyone who isn't an admin gets the site's normal 404 (same status,
 //    headers and page as an unknown URL) before any admin page or metadata renders. Admin pages
 //    also check on the server (requireAdminPage).
+const isMachinePath = (p: string) => p === "/mcp" || p.startsWith("/oauth/") || p.startsWith("/.well-known/oauth-");
 const isAdminPath = (p: string) => p === "/admin" || p.startsWith("/admin/");
 // Marks the gate's internal request for the not-found page. Honoured on EVERY page path, so
 // sending it yourself reveals nothing about /admin.
@@ -44,6 +45,10 @@ export async function middleware(request: NextRequest) {
     }
     return NextResponse.next();
   }
+
+  // OAuth/MCP machine endpoints: token-authenticated JSON, no cookies, no page to protect.
+  // They set their own strict CSP and size limits; skip the nonce and session work.
+  if (isMachinePath(request.nextUrl.pathname)) return NextResponse.next();
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;

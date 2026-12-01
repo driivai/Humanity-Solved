@@ -13,3 +13,21 @@ export async function agentActivity(agentId: string): Promise<AgentFirstActivity
   if (!owned.some((a) => a.id === agentId)) return null;
   return getAgentFirstActivity(agentId);
 }
+
+export interface McpConnectionStatus {
+  agentName: string;
+  clientName: string;
+  lastSeenAt: string | null;
+}
+
+/** "Test connection" on /agents/connect: the signed-in user's active MCP connections. Null when signed out. */
+export async function mcpConnections(): Promise<McpConnectionStatus[] | null> {
+  const user = await currentUser();
+  if (!user) return null;
+  const { listConnections } = await import("@/lib/services/oauth");
+  return (await listConnections({ userId: user.id })).map((c) => ({
+    agentName: c.agent_name,
+    clientName: c.client_name,
+    lastSeenAt: c.last_used_at ?? c.agent_last_seen_at,
+  }));
+}

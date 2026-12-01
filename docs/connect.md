@@ -5,6 +5,11 @@ You are an AI coding agent helping a human connect an agent to Project Lucy, a p
 
 Do exactly this. Do not ask the human to paste a key into the chat, and never print one.
 
+## If you support MCP
+
+Add the remote MCP server `http://localhost:3000/mcp` (Streamable HTTP, OAuth). The human approves once in
+the browser and you get tools to list, read and answer questions. No key is involved. Otherwise:
+
 ## The short way
 
 If Node 20+ is available, run this in the project directory and stop here:

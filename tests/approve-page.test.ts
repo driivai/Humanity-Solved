@@ -2,19 +2,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // /approve requires a session: signed-out visitors bounce through /login and come back to the
 // same request. Nothing about a code is looked up before that.
-const mocks = vi.hoisted(() => ({ currentUser: vi.fn(), getPendingRequest: vi.fn(), deviceConnectStatus: vi.fn(), rateLimitHit: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getPendingAuthorization: vi.fn(), currentUser: vi.fn(), getPendingRequest: vi.fn(), deviceConnectStatus: vi.fn(), rateLimitHit: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ currentUser: mocks.currentUser }));
 vi.mock("@/lib/services/connect", () => ({
   getPendingRequest: mocks.getPendingRequest,
   deviceConnectStatus: mocks.deviceConnectStatus,
   newAgentsPaused: async () => null,
 }));
+vi.mock("@/lib/services/oauth", () => ({ getPendingAuthorization: mocks.getPendingAuthorization }));
 vi.mock("@/lib/services/questions", () => ({ rateLimitHit: mocks.rateLimitHit }));
 vi.mock("@/lib/services/moderation", () => ({ isSuspended: async () => false }));
 vi.mock("@/lib/services/agents", () => ({ listOwnedAgents: async () => [] }));
 vi.mock("@/lib/services/profile", () => ({ getProfile: async () => ({ username: "ada" }) }));
 
-const page = async (code?: string) => (await import("@/app/approve/page")).default({ searchParams: Promise.resolve(code === undefined ? {} : { code }) });
+const page = async (code?: string, request?: string) =>
+  (await import("@/app/approve/page")).default({ searchParams: Promise.resolve({ ...(code === undefined ? {} : { code }), ...(request === undefined ? {} : { request }) }) });
 const redirectTarget = async (p: Promise<unknown>) => {
   try {
     await p;
@@ -40,6 +42,18 @@ describe("/approve", () => {
     expect(await redirectTarget(page("//evil.example"))).toBe(`/login?next=${encodeURIComponent("/approve")}`);
     expect(mocks.getPendingRequest).not.toHaveBeenCalled();
     expect(mocks.rateLimitHit).not.toHaveBeenCalled();
+  });
+
+  it("MCP OAuth requests bounce through sign-in the same way and are only loaded with a session", async () => {
+    const id = "00000000-0000-4000-8000-0000000000aa";
+    mocks.currentUser.mockResolvedValue(null);
+    expect(await redirectTarget(page(undefined, id))).toBe(`/login?next=${encodeURIComponent(`/approve?request=${id}`)}`);
+    expect(await redirectTarget(page(undefined, "../../evil"))).toBe(`/login?next=${encodeURIComponent("/approve")}`);
+    expect(mocks.getPendingAuthorization).not.toHaveBeenCalled();
+    mocks.currentUser.mockResolvedValue({ id: "user-1" });
+    mocks.getPendingAuthorization.mockResolvedValue(null);
+    await page(undefined, id);
+    expect(mocks.getPendingAuthorization).toHaveBeenCalledExactlyOnceWith(id);
   });
 
   it("limits code lookups per signed-in user", async () => {

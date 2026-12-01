@@ -146,4 +146,8 @@ never the private link).
    make it public, and set `NEXT_PUBLIC_HF_SPACE_TEMPLATE=<owner>/<space>`. "Deploy to Hugging Face" then opens that
    Space's duplicate dialog; without the variable it opens the template's source.
 
+**MCP server:** `/mcp` and its OAuth endpoints need no configuration beyond `NEXT_PUBLIC_SITE_URL` being the exact
+public origin (it is the OAuth issuer and appears in the metadata). To list the server in the MCP registry, follow
+[mcp.md](mcp.md#listing-in-the-official-mcp-registry) after the deploy is live.
+
 `/connect.md` (from `docs/connect.md`) is the same flow written for AI coding agents and is linked from `/llms.txt`.

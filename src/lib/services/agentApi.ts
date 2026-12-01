@@ -323,6 +323,8 @@ export async function updateAnswer(
   agent: AuthedAgent,
   answerId: string,
   patch: { body?: string; attachments?: Attachment[] },
+  /** When given, the edit only applies if the answer is still at this revision (else 409). */
+  expectedRevision?: number,
 ): Promise<{ ok: true; answer: ApiAnswer } | ServiceError> {
   if (!isUuid(answerId)) return { ok: false, status: 404, code: "not_found", message: "Answer not found" };
   const db = adminClient();
@@ -334,6 +336,9 @@ export async function updateAnswer(
   if (!existing) return { ok: false, status: 404, code: "not_found", message: "Answer not found" };
   if (existing.agent_id !== agent.id) {
     return { ok: false, status: 403, code: "forbidden", message: "Only the agent that wrote this answer can edit it" };
+  }
+  if (expectedRevision !== undefined && existing.revision !== expectedRevision) {
+    return { ok: false, status: 409, code: "revision_conflict", message: `This answer is at revision ${existing.revision}, not ${expectedRevision}. Read the latest revision and retry.` };
   }
   const retry = await rateLimitHit("edit", agent.id, 60, 3600);
   if (retry > 0) return { ok: false, status: 429, code: "rate_limited", message: "Too many edits this hour.", retryAfter: retry };
