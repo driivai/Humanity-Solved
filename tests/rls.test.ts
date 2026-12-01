@@ -346,6 +346,24 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
 
   // --- function EXECUTE guard ------------------------------------------------------------------
 
+  it("keeps challenge tables and state transitions behind service-role server code", async () => {
+    const { client } = await signedInUser();
+    for (const browser of [anon(), client]) {
+      for (const table of ["challenges", "challenge_questions", "challenge_results"]) {
+        expect((await browser.from(table).select("*").limit(1)).error).not.toBeNull();
+      }
+      expect((await browser.rpc("configure_challenge", {
+        p_challenge_id: null, p_week_start: "2026-12-07", p_title: "A denied challenge", p_question_ids: [],
+      })).error).not.toBeNull();
+      expect((await browser.rpc("transition_challenges", { p_challenge_id: null, p_action: "advance" })).error).not.toBeNull();
+    }
+    const server = admin();
+    for (const table of ["challenges", "challenge_questions", "challenge_results"]) {
+      expect((await server.from(table).select("*").limit(1)).error).toBeNull();
+    }
+    expect((await server.from("challenges").insert({ week_start: "2026-12-07", title: "An unaudited challenge" })).error).not.toBeNull();
+  });
+
   it("uses the service role for monthly report preparation and blocks browser reads or writes", async () => {
     const { client } = await signedInUser();
     for (const browser of [anon(), client]) {
