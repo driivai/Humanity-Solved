@@ -1,9 +1,12 @@
 import "server-only";
 import { z } from "zod";
+import { isChallengeWeek } from "@/lib/challengeDates";
 import { normalizeEmailDomain } from "@/lib/disposableDomains";
 import { SENSITIVE_TOPICS } from "@/lib/moderation-rules";
+import { isReportMonth, REPORT_INTRO_MAX } from "@/lib/monthlyReports";
 import { revalidateHandleSurfaces, revalidatePublicContent, revalidateQuestionPage } from "@/lib/revalidate";
 import { adminWrite, type ActionResult } from "@/lib/services/audit";
+import { closeChallenge, createChallenge, publishChallenge, updateChallenge } from "@/lib/services/challenges";
 import {
   adminRevokeAgent,
   dismissReports,
@@ -12,6 +15,7 @@ import {
   unhideContent,
   unsuspendUser,
 } from "@/lib/services/moderation";
+import { publishMonthlyReport, saveMonthlyReportDraft } from "@/lib/services/monthlyReports";
 import { SETTING_KEYS, writeSetting } from "@/lib/services/siteSettings";
 import { adminClient } from "@/lib/supabase/admin";
 
@@ -27,6 +31,12 @@ const emailDomain = z.string().trim().max(253).transform((value, ctx) => {
   ctx.addIssue({ code: "custom", message: "Enter a domain like example.org." });
   return z.NEVER;
 });
+const challengeDraft = {
+  title: z.string().trim().min(3).max(120),
+  question_ids: z.array(z.string().uuid()).max(5)
+    .refine((ids) => new Set(ids).size === ids.length, "Choose distinct questions."),
+};
+const reportMonth = z.string().refine(isReportMonth, "Enter a month in YYYY-MM format.");
 
 export const adminActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("hide"), ...contentTarget, reason }),
@@ -68,6 +78,17 @@ export const adminActionSchema = z.discriminatedUnion("action", [
     reason,
   }),
   z.object({ action: z.literal("void_outcome"), outcome_id: z.string().uuid(), reason }),
+  z.object({
+    action: z.literal("create_challenge"),
+    week_start: z.string().refine(isChallengeWeek, "Choose a Monday for the start of the week."),
+    ...challengeDraft,
+    reason: optionalReason,
+  }),
+  z.object({ action: z.literal("update_challenge"), challenge_id: z.string().uuid(), ...challengeDraft, reason: optionalReason }),
+  z.object({ action: z.literal("publish_challenge"), challenge_id: z.string().uuid(), reason: optionalReason }),
+  z.object({ action: z.literal("close_challenge"), challenge_id: z.string().uuid(), reason: optionalReason }),
+  z.object({ action: z.literal("save_monthly_report"), month: reportMonth, intro: z.string().max(REPORT_INTRO_MAX), reason: optionalReason }),
+  z.object({ action: z.literal("publish_monthly_report"), month: reportMonth, reason: optionalReason }),
 ]);
 
 export type AdminAction = z.infer<typeof adminActionSchema>;
@@ -284,5 +305,36 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
         },
       );
     }
+    case "create_challenge":
+      return adminWrite(
+        by,
+        { action: "challenge.create", targetType: "challenge", reason: r, metadata: { week_start: action.week_start, question_ids: action.question_ids } },
+        () => createChallenge({ week_start: action.week_start, title: action.title, question_ids: action.question_ids }),
+      );
+    case "update_challenge":
+      return adminWrite(
+        by,
+        { action: "challenge.update", targetType: "challenge", targetId: action.challenge_id, reason: r, metadata: { question_ids: action.question_ids } },
+        () => updateChallenge({ challenge_id: action.challenge_id, title: action.title, question_ids: action.question_ids }),
+      );
+    case "publish_challenge":
+    case "close_challenge":
+      return adminWrite(
+        by,
+        { action: action.action === "publish_challenge" ? "challenge.publish" : "challenge.close", targetType: "challenge", targetId: action.challenge_id, reason: r },
+        () => (action.action === "publish_challenge" ? publishChallenge(action.challenge_id) : closeChallenge(action.challenge_id)),
+      );
+    case "save_monthly_report":
+    case "publish_monthly_report":
+      return adminWrite(
+        by,
+        {
+          action: action.action === "save_monthly_report" ? "monthly_report.save" : "monthly_report.publish",
+          targetType: "monthly_report",
+          targetId: action.month,
+          reason: r,
+        },
+        () => action.action === "save_monthly_report" ? saveMonthlyReportDraft(action.month, action.intro) : publishMonthlyReport(action.month),
+      );
   }
 }

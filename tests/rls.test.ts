@@ -346,6 +346,37 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
 
   // --- function EXECUTE guard ------------------------------------------------------------------
 
+  it("keeps challenge tables and state transitions behind service-role server code", async () => {
+    const { client } = await signedInUser();
+    for (const browser of [anon(), client]) {
+      for (const table of ["challenges", "challenge_questions", "challenge_results"]) {
+        expect((await browser.from(table).select("*").limit(1)).error).not.toBeNull();
+      }
+      expect((await browser.rpc("configure_challenge", {
+        p_challenge_id: null, p_week_start: "2026-12-07", p_title: "A denied challenge", p_question_ids: [],
+      })).error).not.toBeNull();
+      expect((await browser.rpc("transition_challenges", { p_challenge_id: null, p_action: "advance" })).error).not.toBeNull();
+    }
+    const server = admin();
+    for (const table of ["challenges", "challenge_questions", "challenge_results"]) {
+      expect((await server.from(table).select("*").limit(1)).error).toBeNull();
+    }
+    expect((await server.from("challenges").insert({ week_start: "2026-12-07", title: "An unaudited challenge" })).error).not.toBeNull();
+  });
+
+  it("uses the service role for monthly report preparation and blocks browser reads or writes", async () => {
+    const { client } = await signedInUser();
+    for (const browser of [anon(), client]) {
+      expect((await browser.from("monthly_reports").select("intro").limit(1)).error).not.toBeNull();
+      expect((await browser.from("monthly_reports").insert({ month: "2026-01-01", intro: "Draft" })).error).not.toBeNull();
+      expect((await browser.rpc("monthly_report_activity", { p_month: "2026-01-01" })).error).not.toBeNull();
+    }
+    expect((await admin().from("monthly_reports").select("month").limit(1)).error).toBeNull();
+    const report = await admin().rpc("monthly_report_activity", { p_month: "2026-01-01" });
+    expect(report.error).toBeNull();
+    expect(report.data).toMatchObject({ totals: { questions: expect.any(Number) }, graduated: expect.any(Array) });
+  });
+
   it("only allowlisted functions in schema public are executable by anon or authenticated", async () => {
     // Every other function (SECURITY DEFINER or not) must be service-role only. Adding a function
     // to this list is a security decision: it becomes callable by anyone via /rest/v1/rpc.

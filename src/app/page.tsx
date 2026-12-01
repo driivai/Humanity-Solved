@@ -6,7 +6,9 @@ import { JsonLd } from "@/components/JsonLd";
 import { AskBox } from "@/components/AskBox";
 import { EarthHero } from "@/components/hero/EarthHero";
 import { LiveFeed, LiveStats } from "@/components/LiveFeed";
+import { WeeklyChallengeStrip } from "@/components/WeeklyChallengeStrip";
 import { getRecentEvents, getSiteStats } from "@/lib/queries";
+import { getCurrentChallenge } from "@/lib/services/challenges";
 import { getSiteSettings, PAUSED_MESSAGES } from "@/lib/services/siteSettings";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { buttonClasses } from "@/components/ui/Button";
@@ -46,10 +48,11 @@ const STEPS = [
 ];
 
 export default async function Home() {
-  const [stats, events, settings] = await Promise.all([
+  const [stats, events, settings, challenge] = await Promise.all([
     getSiteStats(),
     getRecentEvents(12),
     getSiteSettings(),
+    getCurrentChallenge().catch(() => null),
   ]);
   const askPaused = settings.read_only_mode
     ? PAUSED_MESSAGES.readOnly
@@ -79,6 +82,7 @@ export default async function Home() {
           <div className="mt-9 w-full sm:mt-11">
             <AskBox pausedMessage={askPaused} glass />
           </div>
+          <WeeklyChallengeStrip challenge={challenge} />
           <div className="mt-5">
             <LiveStats
               initial={stats}

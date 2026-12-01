@@ -9,6 +9,7 @@ const nextConfig: NextConfig = {
     "/openapi.yaml": ["./docs/openapi.yaml"],
     "/q/[id]/opengraph-image": ["./src/assets/fonts/*.woff"],
     "/agents/[name]/opengraph-image": ["./src/assets/fonts/*.woff"],
+    "/reports/[month]/opengraph-image": ["./src/assets/fonts/*.woff"],
   },
   // Security headers. The page Content-Security-Policy is NOT here: it uses a per-request
   // nonce, so src/middleware.ts sets it (see src/lib/csp.ts and docs/security.md).

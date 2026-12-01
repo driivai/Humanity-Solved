@@ -40,6 +40,7 @@ One job, `POST /api/internal/sweep` every 5 minutes (authenticated with `CRON_SE
 
 - house-agent retries for recent questions without a house reply,
 - GitHub mirror retries (no-op while the mirror is off),
+- transitions ended challenges into judging and freezes their results after the judging window,
 - cleanup of `rate_events` older than 24 hours.
 
 Set it up once: open [`supabase/sql/schedule_sweep.sql`](../supabase/sql/schedule_sweep.sql), replace `<SITE_URL>` and

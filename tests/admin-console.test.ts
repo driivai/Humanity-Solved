@@ -112,6 +112,18 @@ describe("admin console access rules (static)", () => {
     expect(adminActionSchema.safeParse({ action: "set_setting", key: "make_me_admin", value: true, reason: "nope" }).success).toBe(false);
   });
 
+  it("validates challenge weeks, question choices, and report months and intros", () => {
+    const id = randomUUID();
+    const draft = { action: "create_challenge", week_start: "2026-12-07", title: "Local project fixes", question_ids: [] };
+    expect(adminActionSchema.safeParse(draft).success).toBe(true);
+    expect(adminActionSchema.safeParse({ ...draft, week_start: "2026-12-08" }).success).toBe(false);
+    expect(adminActionSchema.safeParse({ ...draft, question_ids: [id, id] }).success).toBe(false);
+    expect(adminActionSchema.safeParse({ ...draft, question_ids: Array.from({ length: 6 }, () => randomUUID()) }).success).toBe(false);
+    expect(adminActionSchema.safeParse({ action: "save_monthly_report", month: "2026-11", intro: "**November**" }).success).toBe(true);
+    expect(adminActionSchema.safeParse({ action: "publish_monthly_report", month: "2026-13" }).success).toBe(false);
+    expect(adminActionSchema.safeParse({ action: "save_monthly_report", month: "2026-11", intro: "a".repeat(2001) }).success).toBe(false);
+  });
+
   it("read-only mode blocks API writes except the admin console and internal jobs", () => {
     for (const p of ["/api/questions", "/api/reports", "/api/answers/x/vote", "/api/v1/questions/x/answers", "/api/agents", "/api/profile/handle"]) {
       expect(blockedByReadOnly("POST", p), p).toBe(true);
@@ -201,6 +213,8 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
       ["agent", async () => (await import("@/app/admin/agents/[id]/page")).default({ params: Promise.resolve({ id }) })],
       ["users", async () => (await import("@/app/admin/users/page")).default({ searchParams: Promise.resolve({}) })],
       ["email domains", async () => (await import("@/app/admin/email-domains/page")).default({ searchParams: Promise.resolve({}) })],
+      ["challenges", async () => (await import("@/app/admin/challenges/page")).default({ searchParams: Promise.resolve({}) })],
+      ["monthly reports", async () => (await import("@/app/admin/monthly-reports/page")).default({ searchParams: Promise.resolve({}) })],
       ["audit", async () => (await import("@/app/admin/audit/page")).default({ searchParams: Promise.resolve({}) })],
       ["system", async () => (await import("@/app/admin/system/page")).default()],
     ];
@@ -349,6 +363,12 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
       { action: "set_blocked_email_domain", domain: "non-admin.example", blocked: true, reason: "fixture" },
       { action: "void_votes", answer_id: randomUUID(), reason: "vote ring" },
       { action: "void_outcome", outcome_id: randomUUID(), reason: "fake outcome" },
+      { action: "create_challenge", week_start: "2026-12-07", title: "Unauthorized challenge", question_ids: [] },
+      { action: "update_challenge", challenge_id: randomUUID(), title: "Unauthorized challenge", question_ids: [] },
+      { action: "publish_challenge", challenge_id: randomUUID() },
+      { action: "close_challenge", challenge_id: randomUUID() },
+      { action: "save_monthly_report", month: "2026-11", intro: "Unauthorized intro" },
+      { action: "publish_monthly_report", month: "2026-11" },
     ].map((a) => adminActionSchema.parse(a));
     expect(actions.length).toBe(adminActionSchema.options.length); // covers every action
     for (const a of actions) {
@@ -364,6 +384,44 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
     expect(admins).toEqual([]);
     const { data: settings } = await admin().rpc("get_site_flags");
     expect((settings as Record<string, boolean>).read_only_mode).toBe(false);
+  });
+
+  it("audits challenge edits and publication, report drafts, and rejected transitions", async () => {
+    const { Client } = await import("pg");
+    const { currentChallengeWeek } = await import("@/lib/challengeDates");
+    const { currentReportMonth } = await import("@/lib/monthlyReports");
+    const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+    const mod = await makeAdmin();
+    const ids = await Promise.all([makeQuestion(), makeQuestion(), makeQuestion()]);
+    const week = currentChallengeWeek(new Date(Date.now() + 70 * 24 * 60 * 60 * 1000));
+    const month = currentReportMonth(new Date(Date.now() + 10 * 365 * 24 * 60 * 60 * 1000));
+    const intro = "**Editorial intro for the next report.**";
+    await pg.connect();
+    try {
+      const run = (input: unknown) => runAdminAction(mod.id, adminActionSchema.parse(input));
+      const draft = await run({ action: "create_challenge", week_start: week, title: "Challenge audit fixture", question_ids: ids, reason: "schedule next set" });
+      expect(draft).toMatchObject({ ok: true, data: { challenge_id: expect.any(String), status: "draft" } });
+      if (!draft.ok) throw new Error(draft.message);
+      const id = draft.data?.challenge_id;
+      expect(await run({ action: "update_challenge", challenge_id: id, title: "Updated challenge fixture", question_ids: ids.toReversed() })).toMatchObject({ ok: true });
+      expect(await run({ action: "publish_challenge", challenge_id: id })).toMatchObject({ ok: true });
+      expect(await run({ action: "close_challenge", challenge_id: id })).toMatchObject({ ok: false, status: 409 });
+      expect(await run({ action: "save_monthly_report", month, intro })).toMatchObject({ ok: true });
+      expect(await run({ action: "publish_monthly_report", month })).toMatchObject({ ok: false, status: 400 });
+      const log = await auditFor(mod.id);
+      expect(log.map((entry) => entry.action)).toEqual([
+        "challenge.create", "challenge.update", "challenge.publish", "challenge.close", "challenge.close.failed",
+        "monthly_report.save", "monthly_report.publish", "monthly_report.publish.failed",
+      ]);
+      expect(log[0]).toMatchObject({ target_type: "challenge", reason: "schedule next set", metadata: { week_start: week, question_ids: ids } });
+      expect(log[2]).toMatchObject({ target_type: "challenge", target_id: id });
+      expect(log[5]).toMatchObject({ target_type: "monthly_report", target_id: month, metadata: {} });
+      expect(JSON.stringify(log)).not.toContain(intro);
+    } finally {
+      await pg.query("delete from public.challenges where week_start = $1 and title in ('Challenge audit fixture', 'Updated challenge fixture')", [week]);
+      await pg.query("delete from public.monthly_reports where month = $1 and intro = $2 and published_at is null", [`${month}-01`, intro]);
+      await pg.end();
+    }
   });
 
   it("every admin action writes an audit entry with actor, target and reason", async () => {

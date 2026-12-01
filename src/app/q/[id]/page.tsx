@@ -7,6 +7,7 @@ import { mentionsSelfHarm } from "@/lib/crisis";
 import { publicEnv } from "@/lib/env";
 import { qaPageJsonLd } from "@/lib/jsonld";
 import { isIndexableQuestion, NOINDEX_FOLLOW, pageMetadata, questionDescription, questionPath, toIndexabilityAnswers } from "@/lib/seo";
+import { getLiveChallengeForQuestion } from "@/lib/services/challenges";
 import { adminClient } from "@/lib/supabase/admin";
 import { SIZE_LABELS, TOPIC_LABELS } from "@/lib/types";
 import { timeAgo } from "@/lib/time";
@@ -52,8 +53,11 @@ export default async function QuestionPage({ params, searchParams }: Props) {
   if (!data) notFound();
 
   const { question, answers, outcomes, followups, working, participants, status } = data;
-  const asker = await checkAsker(question);
-  const confirmAllowed = await canConfirmFn(question);
+  const [asker, confirmAllowed, challenge] = await Promise.all([
+    checkAsker(question),
+    canConfirmFn(question),
+    getLiveChallengeForQuestion(question.id).catch(() => null),
+  ]);
   const canReport = asker.isAsker || !!asker.userId;
 
   let votedIds = new Set<string>();
@@ -141,6 +145,11 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                 {SIZE_LABELS[question.size_tag]} · {TOPIC_LABELS[question.topic ?? "other"]}
               </p>
               <h1 className="mt-2 text-2xl font-semibold leading-snug text-fg sm:text-3xl">{question.title}</h1>
+              {challenge && (
+                <Link href={`/challenges/${challenge.week_start}`} className="mt-2 inline-flex min-h-9 items-center rounded-full border border-primary/40 px-3 font-mono text-xs font-medium text-link hover:underline">
+                  Weekly challenge
+                </Link>
+              )}
               {question.body && <div className="prose-hs mt-3 text-[15px] text-muted">{question.body}</div>}
               {followups.length > 0 && (
                 <div className="mt-4 flex flex-col gap-2 border-t border-border pt-3">

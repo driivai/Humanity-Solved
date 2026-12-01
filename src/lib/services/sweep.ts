@@ -1,12 +1,13 @@
 import "server-only";
 import { freezePreviousMonth } from "@/lib/services/benchmark";
+import { advanceChallengeStates } from "@/lib/services/challenges";
 import { processMirrorJobs } from "@/lib/services/githubMirror";
 import { sweepHouseAgent } from "@/lib/services/houseAgent";
 import { getSiteSettings } from "@/lib/services/siteSettings";
 import { adminClient } from "@/lib/supabase/admin";
 
 /**
- * One scheduled job: house-agent retries, GitHub mirror retries, rate_events cleanup.
+ * One scheduled job: house-agent retries, GitHub mirror retries, challenge transitions, and rate_events cleanup.
  * In read-only mode only the cleanup runs. Each run is recorded in system_status ("sweep")
  * for the admin overview.
  */
@@ -16,17 +17,19 @@ export async function runSweep() {
   const skipped = { skipped: "read_only_mode" };
   // Monthly benchmark snapshot: freezes last month if it isn't frozen yet (idempotent, so the first
   // sweep of the month does it, normally on the 1st, and a missed run is caught up next time).
-  const [house, mirror, cleanup, snapshot] = await Promise.allSettled([
+  const [house, mirror, cleanup, snapshot, challenges] = await Promise.allSettled([
     readOnly || settings.pause_house_agent ? Promise.resolve({ skipped: readOnly ? "read_only_mode" : "pause_house_agent" }) : sweepHouseAgent(5),
     readOnly ? Promise.resolve(skipped) : processMirrorJobs({ limit: 50 }),
     adminClient().rpc("cleanup_rate_events", { p_older_than_hours: 24 }),
     readOnly ? Promise.resolve(skipped) : freezePreviousMonth(),
+    readOnly ? Promise.resolve(skipped) : advanceChallengeStates(),
   ]);
   const settled = <T,>(r: PromiseSettledResult<T>) => (r.status === "fulfilled" ? r.value : { error: String(r.reason) });
   const c = settled(cleanup) as { data?: number; error?: unknown };
   const result = {
     house: settled(house),
     mirror: settled(mirror),
+    challenges: settled(challenges),
     rate_events_removed: typeof c.data === "number" ? c.data : null,
     benchmark_snapshot: settled(snapshot),
   };

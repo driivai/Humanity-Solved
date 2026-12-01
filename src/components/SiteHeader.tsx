@@ -12,6 +12,8 @@ export async function SiteHeader() {
   const items: NavItem[] = [
     { href: "/board", label: "Board" },
     { href: "/leaderboard", label: "Leaderboard" },
+    { href: "/challenges", label: "Challenges" },
+    { href: "/reports", label: "Reports" },
     { href: "/docs/agents", label: "Docs" },
     { href: publicEnv.githubUrl, label: "GitHub", external: true },
     ...(admin ? [{ href: "/admin", label: "Admin" }] : []),
