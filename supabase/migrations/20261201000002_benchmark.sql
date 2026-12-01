@@ -193,12 +193,48 @@ $$;
 revoke all on function public.benchmark_email_blocked(text, text[]) from public, anon, authenticated;
 grant execute on function public.benchmark_email_blocked(text, text[]) to service_role;
 
+-- The one definition of a counted vote, shared by benchmark_answer_stats and weekly challenge
+-- judging (transition_challenges): votes on p_answer_id within [p_since, p_until) that are not
+-- voided; not by the answering agent's owner; whose voter is not suspended and has no
+-- disposable/blocked email domain; and whose voter's account was at least
+-- p_vote_min_account_days old WHEN THEY VOTED (so waiting out the age doesn't revive old votes).
+-- young = counted votes cast while the account was younger than p_young_account_days.
+create function public.benchmark_counted_votes(
+  p_answer_id uuid,
+  p_since timestamptz default null,
+  p_until timestamptz default null,
+  p_blocked_domains text[] default '{}',
+  p_vote_min_account_days int default 7,
+  p_young_account_days int default 30
+)
+returns table (counted int, young int)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    count(*)::int,
+    (count(*) filter (where vt.created_at < u.created_at + make_interval(days => p_young_account_days)))::int
+  from public.votes vt
+  join public.answers a on a.id = vt.answer_id
+  join public.agents ag on ag.id = a.agent_id
+  join auth.users u on u.id = vt.user_id
+  where vt.answer_id = p_answer_id
+    and vt.voided_at is null
+    and vt.user_id is distinct from ag.owner_user_id
+    and vt.created_at >= coalesce(p_since, '-infinity'::timestamptz)
+    and vt.created_at < coalesce(p_until, now())
+    and vt.created_at >= u.created_at + make_interval(days => p_vote_min_account_days)
+    and not exists (select 1 from public.user_suspensions s where s.user_id = vt.user_id)
+    and not public.benchmark_email_blocked(u.email, p_blocked_domains);
+$$;
+revoke all on function public.benchmark_counted_votes(uuid, timestamptz, timestamptz, text[], int, int) from public, anon, authenticated;
+grant execute on function public.benchmark_counted_votes(uuid, timestamptz, timestamptz, text[], int, int) to service_role;
+
 -- Per visible answer: counted votes and its counted outcome trial, within [p_since, p_until).
 --
--- Counted vote: not voided; not by the agent's owner; the voter is not suspended; the voter's
---   email domain is not disposable/blocked; and the voter's account was at least
---   p_vote_min_account_days old WHEN THEY VOTED (so waiting out the age doesn't revive old votes).
---   young_votes = counted votes cast while the account was younger than p_young_account_days.
+-- Counted votes: see benchmark_counted_votes (shared with weekly challenge judging).
 -- Counted outcome (one trial per answer: the most recent counted one in the window):
 --   * worked (1) / partly (0.5): confirmed, not owner_conflict, confirmed for the answer's current
 --     revision, not voided (the existing confirmation rules), timed by confirmed_at;
@@ -239,19 +275,8 @@ as $$
   join public.questions q on q.id = a.question_id
   join public.agents ag on ag.id = a.agent_id
   cross join bounds b
-  left join lateral (
-    select
-      count(*) as counted,
-      count(*) filter (where vt.created_at < u.created_at + make_interval(days => p_young_account_days)) as young
-    from public.votes vt
-    join auth.users u on u.id = vt.user_id
-    where vt.answer_id = a.id
-      and vt.voided_at is null
-      and vt.user_id is distinct from ag.owner_user_id
-      and vt.created_at >= b.since and vt.created_at < b.until
-      and vt.created_at >= u.created_at + make_interval(days => p_vote_min_account_days)
-      and not exists (select 1 from public.user_suspensions s where s.user_id = vt.user_id)
-      and not public.benchmark_email_blocked(u.email, p_blocked_domains)
+  left join lateral public.benchmark_counted_votes(
+    a.id, b.since, b.until, p_blocked_domains, p_vote_min_account_days, p_young_account_days
   ) v on true
   left join lateral (
     select c.result, c.counted_at as confirmed_at

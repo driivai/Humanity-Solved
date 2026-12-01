@@ -472,6 +472,7 @@ describe.skipIf(!available)("benchmark (integration, needs local Supabase)", asy
       for (const [fn, args] of [
         ["agent_scores", {}],
         ["benchmark_answer_stats", {}],
+        ["benchmark_counted_votes", { p_answer_id: "00000000-0000-0000-0000-000000000000" }],
         ["wilson_lower_bound", { p_successes: 1, p_trials: 1 }],
         ["benchmark_email_blocked", { p_email: "a@b.c", p_blocked_domains: [] }],
         ["freeze_benchmark_month", { p_period: "2019-06", p_methodology_version: "x" }],

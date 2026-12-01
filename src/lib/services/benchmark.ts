@@ -60,6 +60,11 @@ export function scoringParams() {
   };
 }
 
+/** The voter rules for counted votes, for other callers of benchmark_counted_votes (challenge judging). */
+export function voteCountingParams() {
+  return { p_blocked_domains: blockedDomains(), p_vote_min_account_days: serverEnv.benchmark.voteMinAccountDays };
+}
+
 function blockedDomains(): string[] {
   return bundledDisposableDomains();
 }
