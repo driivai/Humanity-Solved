@@ -67,8 +67,8 @@ const ranked = (rows: { name: string; rank: number | null }[]) =>
 
 /**
  * Report ranks. The frozen benchmark snapshot for the month wins when it exists (not a preview).
- * Snapshots use the benchmark's UTC calendar month; without one, live agent_scores over the
- * report's New York month (up to now) are used and the report is marked as a preview.
+ * Snapshots and reports cover the same America/New_York calendar month; without a snapshot, live
+ * agent_scores over that month (up to now) are used and the report is marked as a preview.
  */
 async function reportRanking(month: string): Promise<{ ranking: ReportRanking; preview: boolean }> {
   const snapshot = await getSnapshot(month);

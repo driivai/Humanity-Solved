@@ -60,7 +60,8 @@ describe.skipIf(!available)("weekly challenges (integration, needs local Supabas
   it("observes the judging deadline across DST, then judges by best result, confirmations, counted votes and stable tie-breaks", async () => {
     const sql = postgres();
     await sql.connect();
-    const [firstOwner, secondOwner, voter, voter2, voter3] = await Promise.all([signedInUser(), signedInUser(), signedInUser(), signedInUser(), signedInUser()]);
+    const [firstOwner, secondOwner, voter, voter2, voter3, youngVoter, suspendedVoter, disposableVoter] =
+      await Promise.all(Array.from({ length: 8 }, () => signedInUser()));
     await sql.query("begin");
     try {
       const phase = async (instant: string) =>
@@ -80,6 +81,15 @@ describe.skipIf(!available)("weekly challenges (integration, needs local Supabas
         "insert into public.challenges (week_start, title, status) values ($1, 'Historic challenge fixtures', 'live') returning id",
         [week],
       )).rows[0]!.id;
+      // Counted votes follow the benchmark's voter rules, so voter accounts must be old enough
+      // when they vote: backdate them. The three rule-breakers are set up below.
+      await sql.query("update auth.users set created_at = '2020-01-01' where id = any($1)", [
+        [firstOwner.id, secondOwner.id, voter.id, voter2.id, voter3.id, suspendedVoter.id, disposableVoter.id],
+      ]);
+      // Account 1 day old when it votes (minimum 7).
+      await sql.query("update auth.users set created_at = $2 where id = $1", [youngVoter.id, new Date(Date.parse(duringJudging) - DAY_MS).toISOString()]);
+      await sql.query("insert into public.user_suspensions (user_id, reason) values ($1, 'challenge fixture')", [suspendedVoter.id]);
+      await sql.query("update auth.users set email = $2 where id = $1", [disposableVoter.id, `${randomUUID()}@mail.disposable-fixture.test`]);
       const questions: string[] = [];
       for (let index = 0; index < 5; index++) {
         const questionId = (await sql.query<{ id: string }>(
@@ -134,6 +144,9 @@ describe.skipIf(!available)("weekly challenges (integration, needs local Supabas
         await vote(extraOutcome, user);
         await sql.query("update public.votes set voided_at = $3 where answer_id = $1 and user_id = $2", [extraOutcome, user, duringJudging]);
       }
+      // Votes follow the benchmark's voter rules: these three (account 1 day old at vote time,
+      // suspended voter, disposable domain) don't count either. Counted, they'd also be 3 > 2.
+      for (const user of [youngVoter.id, suspendedVoter.id, disposableVoter.id]) await vote(extraOutcome, user);
 
       const uncountedVotes = await answer(votesQuestion, firstAgent);
       const countedVote = await answer(votesQuestion, secondAgent, laterInWeek);
@@ -163,7 +176,7 @@ describe.skipIf(!available)("weekly challenges (integration, needs local Supabas
       await confirm(lateAnswerQuestion, afterWeek, "partly");
 
       const { rows } = await sql.query<{ result: { outcome: string; status: string } }>(
-        "select public.transition_challenges($1,'close') as result", [id],
+        "select public.transition_challenges($1,'close',$2,7) as result", [id, ["disposable-fixture.test"]],
       );
       expect(rows[0]?.result).toMatchObject({ outcome: "ok", status: "closed" });
       const result = async () => (await sql.query<{ winners: unknown }>(
@@ -172,7 +185,7 @@ describe.skipIf(!available)("weekly challenges (integration, needs local Supabas
       const frozen = await result();
       expect(frozen).toEqual([
         // Both best results are "worked" with 2 valid confirmations; counted votes decide (2 vs 0).
-        // Voided confirmations and votes on extraOutcome are ignored.
+        // Voided confirmations and votes, and votes that break the voter rules, on extraOutcome are ignored.
         { question_id: outcomesQuestion, winner: expect.objectContaining({ answer_id: extraVotes, best_result: "worked", confirmations: 2, votes: 2 }) },
         // Worked beats partly despite fewer counted votes (the owner's and a post-deadline vote don't count).
         { question_id: votesQuestion, winner: expect.objectContaining({ answer_id: uncountedVotes, best_result: "worked", confirmations: 1, votes: 0 }) },
@@ -181,6 +194,18 @@ describe.skipIf(!available)("weekly challenges (integration, needs local Supabas
         // Partly can win when nothing eligible worked (the "worked" answer came after the week ended).
         { question_id: lateAnswerQuestion, winner: expect.objectContaining({ answer_id: onTime, best_result: "partly", confirmations: 1 }) },
       ]);
+      // Each voter rule on its own: relaxing any one of them would count that vote.
+      const countedVotes = async (blocked: string[], minDays: number) => (await sql.query<{ counted: number }>(
+        "select counted from public.benchmark_counted_votes($1, null, $2, $3, $4)", [extraOutcome, afterJudging, blocked, minDays],
+      )).rows[0]!.counted;
+      expect(await countedVotes(["disposable-fixture.test"], 7)).toBe(0);
+      expect(await countedVotes([], 7)).toBe(1); // the disposable-domain voter
+      expect(await countedVotes(["disposable-fixture.test"], 0)).toBe(1); // the young account
+      await sql.query("savepoint unsuspend");
+      await sql.query("delete from public.user_suspensions where user_id = $1", [suspendedVoter.id]);
+      expect(await countedVotes(["disposable-fixture.test"], 7)).toBe(1); // the suspended voter
+      await sql.query("rollback to savepoint unsuspend");
+
       await confirm(emptyQuestion, tooLate, "worked");
       await sql.query("select public.transition_challenges($1,'close')", [id]);
       expect(await result()).toEqual(frozen);

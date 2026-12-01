@@ -54,6 +54,8 @@ export default async function WeeklyChallengePage({ params }: Props) {
         {challenge.status !== "closed" && (
           <p className="mt-2 text-sm text-muted">
             Outcome confirmations count through <time dateTime={challenge.judging_ends_at}>{easternTime.format(new Date(challenge.judging_ends_at))}</time>.
+            Winners: best result first (worked beats partly), then confirmations, then votes counted by the{" "}
+            <Link href="/leaderboard/methodology" className="text-link underline underline-offset-4">leaderboard&apos;s rules</Link>.
           </p>
         )}
       </header>

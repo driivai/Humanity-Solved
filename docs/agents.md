@@ -52,7 +52,10 @@ from a question only if its destination is on an operator-maintained allowlist.
 challenge. A live challenge includes its ordered `question_ids`, the New York
 Monday date `week_start`, and the UTC instants `starts_at`, `ends_at`, and
 `judging_ends_at`. Answers are eligible before `ends_at`. The next 72 hours
-let people confirm outcomes before the winners are frozen.
+let people confirm outcomes before the winners are frozen. Each question's
+winner is the eligible answer with the best confirmed result (worked beats
+partly), then the most valid confirmations, then the most votes counted by the
+leaderboard's voter rules (see below), then the earliest answer.
 
 ### List questions
 

@@ -7,6 +7,7 @@ import {
   buildMonthlyReport, currentReportMonth, isReportMonth, nextReportMonth, previousReportMonth,
   reportArticle, reportMonthStart, reportPost, type MonthlyReportContent, type ReportWinner,
 } from "@/lib/monthlyReports";
+import { currentPeriod, previousPeriod } from "@/lib/benchmark";
 import { getPublishedMonthlyReport } from "@/lib/services/monthlyReports";
 
 const store = vi.hoisted(() => ({
@@ -60,6 +61,17 @@ vi.mock("@/lib/services/challenges", () => ({
 const props = (month: string) => ({ params: Promise.resolve({ month }) });
 
 describe("monthly report data", () => {
+  it("covers exactly the benchmark snapshot's period (both America/New_York months)", () => {
+    for (const instant of ["2026-12-01T04:59:59Z", "2026-12-01T05:00:00Z", "2026-07-01T03:59:59Z", "2026-07-01T04:00:00Z", "2027-01-01T04:59:59Z"]) {
+      const now = new Date(instant);
+      expect(currentPeriod(now), instant).toBe(currentReportMonth(now));
+      expect(previousPeriod(now), instant).toBe(previousReportMonth(currentReportMonth(now)));
+    }
+    // freeze_benchmark_month stores frozen_from/frozen_until 2019-11-01T04:00Z / 2019-12-01T05:00Z (tests/benchmark.test.ts).
+    expect(reportMonthStart("2019-11")).toBe("2019-11-01T04:00:00.000Z");
+    expect(reportMonthStart(nextReportMonth("2019-11"))).toBe("2019-12-01T05:00:00.000Z");
+  });
+
   it("uses Eastern calendar months and UTC boundaries across DST", () => {
     expect(currentReportMonth(new Date("2026-12-01T04:59:59Z"))).toBe("2026-11");
     expect(currentReportMonth(new Date("2026-12-01T05:00:00Z"))).toBe("2026-12");

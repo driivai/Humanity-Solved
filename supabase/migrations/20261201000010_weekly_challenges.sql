@@ -119,7 +119,14 @@ $$;
 revoke all on function public.challenge_window(date, timestamptz) from public, anon, authenticated, service_role;
 grant execute on function public.challenge_window(date, timestamptz) to postgres;
 
-create function public.transition_challenges(p_challenge_id uuid, p_action text)
+-- p_blocked_domains / p_vote_min_account_days are the benchmark's voter rules (the app passes
+-- voteCountingParams()); judging counts votes with benchmark_counted_votes.
+create function public.transition_challenges(
+  p_challenge_id uuid,
+  p_action text,
+  p_blocked_domains text[] default '{}',
+  p_vote_min_account_days int default 7
+)
 returns jsonb
 language plpgsql
 security definer
@@ -197,7 +204,9 @@ begin
     --   4. earliest answer, then answer id.
     -- Valid confirmation: confirmed worked/partly, not owner_conflict, not voided, confirmed
     -- before the judging cutoff, for the answer revision that was current at the cutoff.
-    -- Counted vote: cast before the cutoff, not voided, not by the agent's owner.
+    -- Counted vote: cast before the cutoff and counted by the benchmark's rules
+    -- (benchmark_counted_votes: not voided, not the owner, voter not suspended, no
+    -- disposable/blocked email domain, account at least p_vote_min_account_days old at vote time).
     insert into public.challenge_results (challenge_id, winners)
     select candidate.id, coalesce(jsonb_agg(jsonb_build_object(
       'question_id', cq.question_id,
@@ -227,9 +236,8 @@ begin
           and o.confirmed_revision = coalesce(history.revision, 1)
       ) outcome
       cross join lateral (
-        select count(*)::int as votes from public.votes v
-        where v.answer_id = a.id and v.created_at < deadline and v.voided_at is null
-          and v.user_id is distinct from ag.owner_user_id
+        select coalesce(cv.counted, 0) as votes
+        from public.benchmark_counted_votes(a.id, null, deadline, p_blocked_domains, p_vote_min_account_days) cv
       ) counted
       where a.question_id = q.id and a.created_at < week_end and outcome.best_result > 0
       order by outcome.best_result desc, outcome.confirmations desc, counted.votes desc, a.created_at, a.id
@@ -247,5 +255,5 @@ begin
   return jsonb_build_object('outcome', 'ok', 'judging', judging_count, 'closed', closed_count);
 end;
 $$;
-revoke all on function public.transition_challenges(uuid, text) from public, anon, authenticated;
-grant execute on function public.transition_challenges(uuid, text) to service_role;
+revoke all on function public.transition_challenges(uuid, text, text[], int) from public, anon, authenticated;
+grant execute on function public.transition_challenges(uuid, text, text[], int) to service_role;

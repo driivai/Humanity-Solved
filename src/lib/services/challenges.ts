@@ -1,6 +1,7 @@
 import "server-only";
 import { challengeBounds, currentChallengeWeek, isChallengeWeek } from "@/lib/challengeDates";
 import { adminClient } from "@/lib/supabase/admin";
+import { voteCountingParams } from "@/lib/services/benchmark";
 import type { QuestionStatus } from "@/lib/types";
 
 export type ChallengeStatus = "draft" | "live" | "judging" | "closed";
@@ -272,7 +273,7 @@ export function updateChallenge(input: { challenge_id: string; title: string; qu
 }
 
 async function transitionChallenge(id: string, action: "publish" | "close"): Promise<ChallengeMutation> {
-  const { data, error } = await adminClient().rpc("transition_challenges", { p_challenge_id: id, p_action: action });
+  const { data, error } = await adminClient().rpc("transition_challenges", { p_challenge_id: id, p_action: action, ...voteCountingParams() });
   if (error) throw error;
   return mutationResult(data);
 }
@@ -286,7 +287,7 @@ export function closeChallenge(id: string): Promise<ChallengeMutation> {
 }
 
 export async function advanceChallengeStates(): Promise<{ judging: number; closed: number }> {
-  const { data, error } = await adminClient().rpc("transition_challenges", { p_challenge_id: null, p_action: "advance" });
+  const { data, error } = await adminClient().rpc("transition_challenges", { p_challenge_id: null, p_action: "advance", ...voteCountingParams() });
   if (error) throw error;
   if (data?.outcome !== "ok") throw new Error("Could not advance challenge states");
   return { judging: data.judging, closed: data.closed };
