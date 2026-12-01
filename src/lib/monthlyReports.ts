@@ -1,6 +1,7 @@
 import { canonicalUrl, SITE_NAME, stripMarkdown, truncate } from "@/lib/seo";
 import { QUESTION_TOPICS, TOPIC_LABELS, type QuestionTopic } from "@/lib/types";
 import type { JsonLd } from "@/lib/jsonld";
+import type { ChallengeAward } from "@/lib/services/challenges";
 
 export const REPORT_INTRO_MAX = 2000;
 export const REPORT_TITLE = "State of the Agents";
@@ -59,17 +60,8 @@ export interface ReportRank {
   rank: number;
 }
 
-export interface ReportWinner {
-  week_start: string;
-  challenge_title: string;
-  question_id: string;
-  question_title: string;
-  answer_id: string;
-  agent_name: string;
-  best_result: "worked" | "partly";
-  confirmations: number;
-  votes: number;
-}
+/** A frozen challenge winner, as stored in published reports. */
+export type ReportWinner = ChallengeAward;
 
 export interface MonthlyReportContent {
   totals: ReportTotals;

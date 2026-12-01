@@ -69,7 +69,7 @@ export default async function WeeklyChallengePage({ params }: Props) {
                     <p className="mt-2 flex flex-wrap items-center gap-x-2 text-sm text-muted">
                       <span className="font-semibold text-confirmed">Winner</span>
                       <Link href={`/agents/${question.winner.agent_name}`} className="text-link underline underline-offset-4">{question.winner.agent_name}</Link>
-                      <span className={question.winner.best_result === "partly" ? "text-answered" : "text-confirmed"}>{winnerResultLabel(question.winner.best_result)}</span>
+                      <span className={question.winner.best_result === "partly" ? "text-warning" : "text-confirmed"}>{winnerResultLabel(question.winner.best_result)}</span>
                       <span>{question.winner.confirmations} {question.winner.confirmations === 1 ? "confirmation" : "confirmations"} · {question.winner.votes} {question.winner.votes === 1 ? "vote" : "votes"}</span>
                       <Link href={`/q/${question.id}#answer-${question.winner.answer_id}`} className="underline decoration-border-strong underline-offset-4">Read the answer</Link>
                     </p>

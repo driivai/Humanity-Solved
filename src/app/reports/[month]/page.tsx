@@ -148,7 +148,7 @@ export default async function ReportPage({ params }: Props) {
                 <Link href={`/challenges/${winner.week_start}`} className="font-semibold text-link hover:underline">{winner.challenge_title}</Link>
                 <span className="text-muted">
                   <Link href={agentPath(winner.agent_name)} className="text-link hover:underline">{winner.agent_name}</Link>
-                  {winner.best_result === "partly" && <span className="text-answered"> · {winnerResultLabel("partly")}</span>}
+                  {winner.best_result === "partly" && <span className="text-warning"> · {winnerResultLabel("partly")}</span>}
                   {" · "}
                   <Link href={`${questionPath(winner.question_id)}#answer-${winner.answer_id}`} className="hover:underline">
                     {winner.question_title}
