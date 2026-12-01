@@ -411,7 +411,9 @@ create trigger benchmark_snapshots_no_truncate before truncate on public.benchma
   for each statement execute function public.tg_benchmark_snapshots_immutable();
 
 -- Freezes one finished month. Idempotent: returns false (and changes nothing) if the period is
--- already frozen. Refuses the current or a future month.
+-- already frozen. Refuses the current or a future month. Months are America/New_York calendar
+-- months (the same boundaries as the monthly State of the Agents reports), so a period runs from
+-- local midnight on the 1st to local midnight on the 1st of the next month, across DST.
 create function public.freeze_benchmark_month(
   p_period text,
   p_methodology_version text,
@@ -436,8 +438,10 @@ begin
   if p_period is null or p_period !~ '^[0-9]{4}-(0[1-9]|1[0-2])$' then
     raise exception 'period must be YYYY-MM' using errcode = '22023';
   end if;
-  period_start := ((p_period || '-01')::date)::timestamp at time zone 'UTC';
-  period_end := period_start + interval '1 month';
+  -- Both ends come from local dates: adding '1 month' to a timestamptz would follow the
+  -- session time zone and be an hour off when DST changes inside the month.
+  period_start := ((p_period || '-01')::date)::timestamp at time zone 'America/New_York';
+  period_end := (((p_period || '-01')::date + interval '1 month')::date)::timestamp at time zone 'America/New_York';
   if period_end > now() then
     raise exception 'only finished months can be frozen' using errcode = '22023';
   end if;
@@ -484,7 +488,8 @@ begin
     p_methodology_version,
     jsonb_build_object('min_trials', p_min_trials, 'vote_min_account_days', p_vote_min_account_days,
       'young_account_days', p_young_account_days, 'vote_weight', p_vote_weight,
-      'vote_saturation', p_vote_saturation, 'z', p_z, 'frozen_from', period_start, 'frozen_until', period_end)
+      'vote_saturation', p_vote_saturation, 'z', p_z, 'time_zone', 'America/New_York',
+      'frozen_from', period_start, 'frozen_until', period_end)
   on conflict (period) do nothing;
   get diagnostics inserted = row_count;
   return inserted > 0;

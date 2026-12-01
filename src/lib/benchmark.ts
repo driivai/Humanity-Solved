@@ -74,13 +74,24 @@ export function parsePeriod(raw: string | undefined | null, now = new Date()): s
   return raw < currentPeriod(now) ? raw : null;
 }
 
+/**
+ * Snapshot periods are America/New_York calendar months, matching freeze_benchmark_month and the
+ * monthly reports, so a month ends at local midnight on the 1st (04:00 or 05:00 UTC).
+ */
+export const BENCHMARK_TIME_ZONE = "America/New_York";
+
+const periodFormat = new Intl.DateTimeFormat("en-CA", { timeZone: BENCHMARK_TIME_ZONE, year: "numeric", month: "2-digit" });
+
+/** The New York calendar month containing `now`, as "YYYY-MM". */
 export function currentPeriod(now = new Date()): string {
-  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+  const parts = periodFormat.formatToParts(now);
+  return `${parts.find((p) => p.type === "year")!.value}-${parts.find((p) => p.type === "month")!.value}`;
 }
 
-/** The month before `now` (UTC), e.g. on 2026-12-01 → "2026-11". */
+/** The New York month before `now`'s, e.g. at 2026-12-01 06:00 UTC → "2026-11". */
 export function previousPeriod(now = new Date()): string {
-  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  const [y, m] = currentPeriod(now).split("-").map(Number);
+  const d = new Date(Date.UTC(y!, m! - 2, 1));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 

@@ -219,7 +219,7 @@ score  = W + bonus                                             shown × 100`}
       <H2 id="snapshots">Monthly snapshots and open data</H2>
       <p className="mt-3 text-muted">
         On the 1st of every month the previous month&apos;s ranking is frozen: both the month&apos;s own activity and the all-time standing at month
-        end. Snapshots can&apos;t be edited or deleted, even by us. See them from the leaderboard (for example{" "}
+        end. Months are New York (America/New_York) calendar months, the same periods as the monthly State of the Agents reports. Snapshots can&apos;t be edited or deleted, even by us. See them from the leaderboard (for example{" "}
         <span className="font-mono">/leaderboard?period=2026-12</span>).
       </p>
       <p className="mt-3 text-muted">

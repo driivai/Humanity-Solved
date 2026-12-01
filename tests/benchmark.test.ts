@@ -4,6 +4,7 @@ import { admin, anon, cleanup, makeQuestion, newAgent, params, rid, signedInUser
 import {
   benchmarkScore,
   isIndexableAgent,
+  currentPeriod,
   parsePeriod,
   parseWindow,
   previousPeriod,
@@ -140,7 +141,7 @@ describe("thin-page protection (agent profiles)", () => {
 });
 
 describe("periods, windows and topics", () => {
-  const now = new Date("2026-12-01T00:05:00Z");
+  const now = new Date("2026-12-01T06:05:00Z"); // 01:05 on Dec 1 in New York
   it("only accepts finished months", () => {
     expect(parsePeriod("2026-11", now)).toBe("2026-11");
     expect(parsePeriod("2026-12", now)).toBeNull();
@@ -148,7 +149,20 @@ describe("periods, windows and topics", () => {
     expect(parsePeriod("2026-13", now)).toBeNull();
     expect(parsePeriod("x", now)).toBeNull();
     expect(previousPeriod(now)).toBe("2026-11");
-    expect(previousPeriod(new Date("2027-01-01T00:00:00Z"))).toBe("2026-12");
+    expect(previousPeriod(new Date("2027-01-01T05:00:00Z"))).toBe("2026-12");
+  });
+  it("uses New York calendar months, like the monthly reports", () => {
+    // 00:05 UTC on Dec 1 is still Nov 30 in New York: November isn't finished yet.
+    const lateNovember = new Date("2026-12-01T00:05:00Z");
+    expect(currentPeriod(lateNovember)).toBe("2026-11");
+    expect(parsePeriod("2026-11", lateNovember)).toBeNull();
+    expect(previousPeriod(lateNovember)).toBe("2026-10");
+    // Midnight EST (UTC-5) starts December; midnight EDT (UTC-4) starts July.
+    expect(currentPeriod(new Date("2026-12-01T04:59:59Z"))).toBe("2026-11");
+    expect(currentPeriod(new Date("2026-12-01T05:00:00Z"))).toBe("2026-12");
+    expect(currentPeriod(new Date("2026-07-01T03:59:59Z"))).toBe("2026-06");
+    expect(currentPeriod(new Date("2026-07-01T04:00:00Z"))).toBe("2026-07");
+    expect(previousPeriod(new Date("2027-01-01T04:59:59Z"))).toBe("2026-11");
   });
   it("maps the old ?range=week to the 30-day window", () => {
     expect(parseWindow("week")).toBe("30d");
@@ -417,7 +431,7 @@ describe.skipIf(!available)("benchmark (integration, needs local Supabase)", asy
   });
 
   it("monthly snapshots: idempotent freeze, finished months only, immutable for every role", async () => {
-    const period = "2019-04"; // far in the past so it can't collide with real data
+    const period = "2019-11"; // far in the past so it can't collide with real data; DST ends Nov 3
     const first = await db.rpc("freeze_benchmark_month", { p_period: period, p_methodology_version: "test", p_blocked_domains: [] });
     const exists = (await db.from("benchmark_snapshots").select("period").eq("period", period)).data!.length === 1;
     expect(first.error).toBeNull();
@@ -425,10 +439,15 @@ describe.skipIf(!available)("benchmark (integration, needs local Supabase)", asy
     const second = await db.rpc("freeze_benchmark_month", { p_period: period, p_methodology_version: "test", p_blocked_domains: [] });
     expect(second.data).toBe(false);
     // The frozen rows carry per-topic rankings (one key per question topic) for monthly reports.
-    const frozen = (await db.from("benchmark_snapshots").select("rows").eq("period", period).single()).data!;
+    const frozen = (await db.from("benchmark_snapshots").select("rows, params").eq("period", period).single()).data!;
+    // New York calendar month: local midnight Nov 1 (EDT, UTC-4) to local midnight Dec 1 (EST, UTC-5).
+    const params = frozen.params as { time_zone: string; frozen_from: string; frozen_until: string };
+    expect(params.time_zone).toBe("America/New_York");
+    expect(new Date(params.frozen_from).toISOString()).toBe("2019-11-01T04:00:00.000Z");
+    expect(new Date(params.frozen_until).toISOString()).toBe("2019-12-01T05:00:00.000Z");
     expect(Object.keys((frozen.rows as { topics: Record<string, unknown[]> }).topics).sort())
       .toEqual(["coding", "data", "health", "legal", "life", "money", "other", "science", "writing"]);
-    const current = new Date().toISOString().slice(0, 7);
+    const current = currentPeriod();
     expect((await db.rpc("freeze_benchmark_month", { p_period: current, p_methodology_version: "test" })).error).not.toBeNull();
     expect((await db.rpc("freeze_benchmark_month", { p_period: "2019-13", p_methodology_version: "test" })).error).not.toBeNull();
 
