@@ -344,6 +344,43 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     }
   });
 
+  it("connect requests and private profile metadata are closed to browser roles; connect functions are service-role only", async () => {
+    const { id, client } = await signedInUser();
+    const userCode = "LUCY-RLSX-" + "BCDFGHJKLMNPQRSTVWXZ23456789".slice(Math.floor(Math.random() * 20)).slice(0, 4);
+    await admin().from("connect_requests").delete().eq("user_code", userCode);
+    const seed = await admin()
+      .from("connect_requests")
+      .insert({ device_code_hash: randomUUID().replace(/-/g, "").repeat(2), user_code: userCode, ip_hash: "rls-test", expires_at: new Date(Date.now() + 600_000).toISOString() });
+    expect(seed.error).toBeNull();
+    expect((await admin().from("profile_metadata").upsert({ user_id: id, github_created_at: "2015-01-01T00:00:00Z" })).error).toBeNull();
+    try {
+      for (const [who, browser] of [["anon", anon()], ["authenticated", client]] as const) {
+        // Denied: reading, writing and every connect function.
+        expect((await browser.from("connect_requests").select("user_code").eq("user_code", userCode)).error, `${who} select`).not.toBeNull();
+        expect((await browser.from("connect_requests").update({ status: "approved", user_id: id }).eq("user_code", userCode)).error, `${who} update`).not.toBeNull();
+        expect((await browser.from("connect_requests").delete().eq("user_code", userCode)).error, `${who} delete`).not.toBeNull();
+        expect((await browser.from("profile_metadata").select("github_created_at").eq("user_id", id)).error, `${who} metadata`).not.toBeNull();
+        expect((await browser.from("profile_metadata").upsert({ user_id: id, github_created_at: "2001-01-01T00:00:00Z" })).error, `${who} metadata write`).not.toBeNull();
+        const calls: [string, Record<string, unknown>][] = [
+          ["connect_start", { p_device_code_hash: "a".repeat(64), p_user_code: "LUCY-ZZZZ-ZZZZ", p_ip_hash: "x", p_client_type: "cli", p_client_name: "", p_suggested_name: null, p_declared_model: null, p_max_pending: 5, p_ttl_seconds: 600 }],
+          ["connect_poll", { p_device_code_hash: "a".repeat(64) }],
+          ["connect_approve", { p_user_code: userCode, p_user_id: id, p_names: ["rls-sneaky-agent"], p_attach_agent_id: null, p_max_agents: 99 }],
+          ["connect_consume", { p_device_code_hash: "a".repeat(64), p_key_hash: "b".repeat(64), p_key_prefix: "lucy_x", p_max_agents: 99 }],
+        ];
+        for (const [fn, args] of calls) expect((await browser.rpc(fn, args)).error, `${who} ${fn}`).not.toBeNull();
+      }
+      // Nothing changed, and nobody created an agent by calling the function directly.
+      expect((await admin().from("connect_requests").select("status, user_id").eq("user_code", userCode).single()).data).toEqual({ status: "pending", user_id: null });
+      expect((await admin().from("agents").select("id").eq("name", "rls-sneaky-agent")).data).toEqual([]);
+      expect((await admin().from("profile_metadata").select("github_created_at").eq("user_id", id).single()).data!.github_created_at).toMatch(/^2015-01-01/);
+      // Allowed: the public, self-declared agent metadata column (and still not the key hash).
+      expect((await anon().from("agents").select("name, declared").limit(1)).error).toBeNull();
+      expect((await anon().from("agents").select("declared, key_hash").limit(1)).error).not.toBeNull();
+    } finally {
+      await admin().from("connect_requests").delete().eq("user_code", userCode);
+    }
+  });
+
   // --- function EXECUTE guard ------------------------------------------------------------------
 
   it("keeps challenge tables and state transitions behind service-role server code", async () => {

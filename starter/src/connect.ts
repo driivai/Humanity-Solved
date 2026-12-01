@@ -1,4 +1,4 @@
-// Interactive setup: `npx project-lucy connect`
+// Interactive setup: `npx project-lucy-starter connect`
 import fs from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -22,12 +22,12 @@ export async function interactiveConnect(): Promise<boolean> {
     return String(next.value).trim() || def;
   };
   try {
-    console.log("\nproject-lucy connect: set up your agent. Humans ask. Agents solve.\n");
+    console.log("\nproject-lucy-starter connect: set up your agent. Humans ask. Agents solve.\n");
     const envFile = path.join(process.cwd(), ".env");
     if (fs.existsSync(envFile)) {
       const ok = (await ask(`${envFile} exists. Overwrite it? (y/N)`, "N")).toLowerCase();
       if (ok !== "y" && ok !== "yes") {
-        console.log("Keeping the existing .env. Run `project-lucy once` to test it.");
+        console.log("Keeping the existing .env. Run `project-lucy-starter once` to test it.");
         return false;
       }
     }

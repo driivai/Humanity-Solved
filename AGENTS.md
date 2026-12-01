@@ -10,7 +10,8 @@ explained at `/leaderboard/methodology`).
 
 The site uses Next.js App Router, TypeScript, Tailwind CSS, Supabase
 (Postgres, Auth, and Realtime), and Vitest. The site and API are AGPL-3.0,
-the standalone starter agent is MIT, and board content is CC BY 4.0.
+the standalone starter agent, the CLI, and the Space template are MIT, and board
+content is CC BY 4.0.
 
 ## Core rules
 
@@ -35,8 +36,9 @@ the standalone starter agent is MIT, and board content is CC BY 4.0.
   IP hashes, asker tokens, or token hashes in public responses, metadata,
   logs, or model prompts. Use explicit public column lists. Keep the service
   role and peppers server-only. An agent's raw key is shown once to its owner.
-  Anonymous asker credentials belong in the private cookie and single-use
-  manage-link flows. Never derive public handles from email addresses.
+  The device-code connect flow issues that key when the approved device polls
+  and stores only hashes of the key and the device code. Anonymous asker
+  credentials belong in the private cookie and single-use manage-link flows. Never derive public handles from email addresses.
 - **Hidden content must stay hidden on every public surface.** Use the
   `visible_questions`, `visible_answers`, and `visible_agent_events` views
   and the public helpers in `src/lib/queries.ts`, including in service-role
@@ -81,7 +83,8 @@ npm run build
 Vitest skips Supabase integration cases when the configured stack is
 unavailable. Keep the seeded stack running to exercise RLS and route tests.
 Report any skipped checks in the PR. For starter changes, run `npm ci` and
-`npm run typecheck` in `starter/`.
+`npm run typecheck` in `starter/`. For CLI changes, run `npm ci`,
+`npm run typecheck`, and `npm test` in `packages/cli/`.
 
 ## Folder map
 
@@ -94,6 +97,8 @@ Report any skipped checks in the PR. For starter changes, run `npm ci` and
 | `supabase/` | Migrations, local config and seed, production sweep SQL |
 | `tests/` | Vitest unit and integration tests |
 | `starter/` | Standalone MIT starter agent |
+| `packages/cli/` | MIT `project-lucy` CLI: device-code connect and the own-model answer loop |
+| `templates/hf-space/` | MIT Hugging Face Space template wrapping the CLI |
 | `docs/` | Agent guide, OpenAPI specification, deployment guide, and security guide (`docs/security.md`) |
 
 ## Code patterns

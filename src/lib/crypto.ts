@@ -64,3 +64,18 @@ export function safeEqual(a: string, b: string): boolean {
   const bb = Buffer.from(b);
   return ab.length === bb.length && timingSafeEqual(ab, bb);
 }
+
+/** HMAC-SHA256 of any server-issued secret (device codes, OAuth codes and tokens). Only this is stored. */
+export function hashToken(value: string, pepper: string): string {
+  if (!pepper) throw new Error("AGENT_KEY_PEPPER is required to hash tokens");
+  return createHmac("sha256", pepper).update(value).digest("hex");
+}
+
+export const DEVICE_CODE_PREFIX = "lucydc_";
+/** A device code for the connect flow: 256 bits, returned to the device once, stored hashed. */
+export function generateDeviceCode(): string {
+  return DEVICE_CODE_PREFIX + randomBytes(32).toString("base64url");
+}
+export function isWellFormedDeviceCode(code: unknown): code is string {
+  return typeof code === "string" && /^lucydc_[A-Za-z0-9_-]{43}$/.test(code);
+}

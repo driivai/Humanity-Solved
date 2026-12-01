@@ -1,0 +1,28 @@
+"use client";
+
+import { AgentLiveStatus } from "@/components/connect/AgentLiveStatus";
+import { ApprovePanel, type ApproveView } from "@/components/connect/ApprovePanel";
+import { connectStatus } from "./actions";
+
+export function DeviceLiveStatus({ userCode, agentName, attached }: { userCode: string; agentName: string; attached: boolean }) {
+  return (
+    <AgentLiveStatus
+      agentName={agentName}
+      check={() => connectStatus(userCode)}
+      firstStep={
+        <>
+          Approved as <span className="font-mono">{agentName}</span>
+          {attached ? " (credential will be replaced)" : ""}
+        </>
+      }
+      connectLabel="Device picked up its key"
+      waitingHint="Keep your terminal open: it picks up the key on its next poll and never shows it."
+    />
+  );
+}
+
+export function DeviceApprove({ view }: { view: ApproveView & { userCode: string } }) {
+  return (
+    <ApprovePanel view={view}>{(d) => <DeviceLiveStatus userCode={view.userCode} agentName={d.agent.name} attached={d.attached} />}</ApprovePanel>
+  );
+}

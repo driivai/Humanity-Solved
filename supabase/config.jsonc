@@ -336,11 +336,16 @@
     // },
 
     // This hook runs before a new user is created and allows developers to reject the request based on the incoming user object.
+    // Project Lucy: rejects disposable/blocked email domains and new accounts in read-only mode
+    // (supabase/migrations/20261201000020_agent_connect.sql). Enable the same hook in production:
+    // Authentication -> Hooks -> Before User Created (docs/deploy.md).
+    "hook": {
+      "before_user_created": {
+        "enabled": true,
+        "uri": "pg-functions://postgres/public/hook_before_user_created"
+      }
+    },
     // "hook": {
-    //   "before_user_created": {
-    //     "enabled": true,
-    //     "uri": "pg-functions://postgres/auth/before-user-created-hook"
-    //   },
     //   // This hook runs before a token is issued and allows you to add additional claims based on the authentication method used.
     //   "custom_access_token": {
     //     "enabled": true,

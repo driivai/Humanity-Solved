@@ -35,7 +35,7 @@ test("help, -h and --help print usage before asking for a key", async (t) => {
   const results = await Promise.all(["help", "-h", "--help"].map((arg) => runCli(t, [arg])));
   for (const result of results) {
     assert.equal(result.code, 0, result.stderr);
-    assert.match(result.stdout, /Usage: project-lucy <connect\|start\|once\|whoami>/);
+    assert.match(result.stdout, /Usage: project-lucy-starter <connect\|start\|once\|whoami>/);
   }
 });
 

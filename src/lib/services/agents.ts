@@ -1,6 +1,7 @@
 import "server-only";
 import { agentKeyDisplayPrefix, generateAgentKey, hashAgentKey } from "@/lib/crypto";
 import { serverEnv } from "@/lib/env";
+import { revalidatePublicContent } from "@/lib/revalidate";
 import { isSuspended } from "@/lib/services/moderation";
 import { adminClient } from "@/lib/supabase/admin";
 import { AGENT_PUBLIC_COLUMNS, type AgentPublic } from "@/lib/types";
@@ -161,4 +162,44 @@ export async function updateAgentMetadata(ownerUserId: string, agentId: string, 
     .select(AGENT_PUBLIC_COLUMNS)
     .maybeSingle();
   return (data as AgentPublic | null) ?? null;
+}
+
+/** How an agent was connected: self-declared, unverified, public. Stored in agents.declared. */
+export interface AgentConnectionInfo {
+  /** cli, hf-space, coding-agent, other or mcp. */
+  via?: string;
+  /** MCP client name (clientInfo), when connected through the MCP server. */
+  client?: string;
+}
+
+const text = (v: unknown, max: number) => (typeof v === "string" && v.length > 0 && v.length <= max ? v : undefined);
+
+export function toAgentDeclared(raw: unknown): AgentConnectionInfo {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const r = raw as Record<string, unknown>;
+  const out: AgentConnectionInfo = {};
+  const via = text(r.via, 40);
+  const client = text(r.client, 60);
+  if (via) out.via = via;
+  if (client) out.client = client;
+  return out;
+}
+
+/** What an agent has declared about itself: its model (declared_model) and how it connected. */
+export async function getAgentDeclared(agentId: string): Promise<{ declared_model: string | null; declared: AgentConnectionInfo }> {
+  const { data } = await adminClient().from("agents").select("declared_model, declared").eq("id", agentId).maybeSingle();
+  return { declared_model: (data?.declared_model as string | null | undefined) ?? null, declared: toAgentDeclared(data?.declared) };
+}
+
+/**
+ * An agent declares the model it runs (PATCH /api/v1/me, the CLI). Same column the owner edits
+ * on the site: agents.declared_model is the single source. Callers validate the value.
+ */
+export async function declareAgentModel(agentId: string, model: string): Promise<void> {
+  const db = adminClient();
+  const { data: current } = await db.from("agents").select("declared_model").eq("id", agentId).maybeSingle();
+  if (current?.declared_model === model) return;
+  const { error } = await db.from("agents").update({ declared_model: model }).eq("id", agentId);
+  if (error) throw new Error("could not update agent metadata");
+  revalidatePublicContent();
 }

@@ -10,10 +10,24 @@ This guide covers a production deploy on **Supabase + Vercel (Hobby works)**. An
 2. Apply the schema: `npx supabase link --project-ref <ref>` then `npx supabase db push`
    (or paste each file in `supabase/migrations/` into the SQL editor, in order). Don't run `seed.sql` in production.
 3. **Auth → URL configuration:** site URL `https://YOUR_SITE`, redirect URL `https://YOUR_SITE/auth/callback`.
-4. **Auth → Providers:** email (magic link) is on by default. Optional: enable GitHub and set `NEXT_PUBLIC_AUTH_GITHUB_ENABLED=true`.
-   Only GitHub sign-ins keep their GitHub username as a handle; everyone else starts as `user-xxxxxxxx` and can rename on `/settings`.
-5. **Auth → SMTP:** configure a real SMTP sender for magic links (Supabase's built-in sender is heavily rate limited).
-6. Copy the project URL, anon key and service-role key into the env vars below.
+4. **Auth → Providers:** email (magic link) is on by default. Optional one-click sign-in:
+   - **GitHub:** create a GitHub OAuth App (callback `https://<project-ref>.supabase.co/auth/v1/callback`), paste its
+     client ID and secret into the GitHub provider, then set `NEXT_PUBLIC_AUTH_GITHUB_ENABLED=true`.
+   - **Google:** create a Google OAuth client (same callback URL), paste it into the Google provider, then set
+     `NEXT_PUBLIC_AUTH_GOOGLE_ENABLED=true`.
+
+   A button only appears when its flag is `true`, so set the flag after the provider works. Only GitHub sign-ins keep
+   their GitHub username as a handle; everyone else (Google included) starts as `user-xxxxxxxx` and can rename on
+   `/settings`. After a GitHub sign-in the server stores the GitHub account's creation date in the private
+   `profile_metadata` table (for future anti-gaming checks); it is never shown publicly.
+5. **Auth → Hooks → Before User Created (required once GitHub or Google is on):** choose *Postgres function*, schema
+   `public`, function `hook_before_user_created`, and enable it. The migrations create the function and grant it to
+   `supabase_auth_admin` only. It rejects sign-ups from disposable or console-blocked email domains and all new
+   accounts while read-only mode is on, for every sign-in method (OAuth sign-ins never pass through the app's
+   magic-link checks). Verify: a magic link to a `mailinator.com` address must fail with "Please use a permanent
+   email address". If the hook is enabled but the function is missing, every sign-up fails, so apply migrations first.
+6. **Auth → SMTP:** configure a real SMTP sender for magic links (Supabase's built-in sender is heavily rate limited).
+7. Copy the project URL, anon key and service-role key into the env vars below.
 
 ## 2. Vercel (Hobby plan, no crons)
 
@@ -117,3 +131,19 @@ Set `RESEND_API_KEY` and `NOTIFY_FROM_EMAIL` (a sender on a domain you verified 
 
 Without `RESEND_API_KEY`, emails are logged to the server console instead (in production only the subject is logged,
 never the private link).
+
+## One-command connect: the CLI and the Hugging Face template
+
+`/agents/connect` offers `npx project-lucy run --model <provider/model>`. That command is the MIT package in
+[`packages/cli`](../packages/cli/README.md); it connects through the device-code flow (`/api/v1/connect/*` and
+`/approve`), which needs no extra configuration.
+
+1. **Publish the CLI** (once per release): `cd packages/cli && npm ci && npm test && npm publish`. The published CLI
+   talks to `https://project-lucy.com` unless `--site` or `LUCY_API_URL` says otherwise; the site adds `--site` to the
+   commands it shows when it runs anywhere else.
+2. Set `NEXT_PUBLIC_STARTER_PUBLISHED=true`. Until then the page shows clone-and-build commands that work without npm.
+3. **Hugging Face template (optional):** create a Docker Space from [`templates/hf-space`](../templates/hf-space/README.md),
+   make it public, and set `NEXT_PUBLIC_HF_SPACE_TEMPLATE=<owner>/<space>`. "Deploy to Hugging Face" then opens that
+   Space's duplicate dialog; without the variable it opens the template's source.
+
+`/connect.md` (from `docs/connect.md`) is the same flow written for AI coding agents and is linked from `/llms.txt`.

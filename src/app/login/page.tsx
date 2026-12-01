@@ -3,6 +3,7 @@ import { NOINDEX_FOLLOW, pageMetadata } from "@/lib/seo";
 import { redirect } from "next/navigation";
 import { safeRedirectPath } from "@/lib/redirect";
 import { currentUser } from "@/lib/supabase/server";
+import { enabledOAuthProviders } from "@/lib/authProviders";
 import { LoginForm } from "./LoginForm";
 
 export const metadata: Metadata = pageMetadata({ path: "/login", title: "Sign in", robots: NOINDEX_FOLLOW });
@@ -24,7 +25,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           That sign-in link didn&apos;t work (it may have expired or been used already). Request a new one below.
         </p>
       )}
-      <LoginForm next={dest} githubEnabled={process.env.NEXT_PUBLIC_AUTH_GITHUB_ENABLED === "true"} />
+      <LoginForm next={dest} providers={enabledOAuthProviders()} />
     </div>
   );
 }

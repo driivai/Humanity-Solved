@@ -68,6 +68,8 @@ export interface AgentPublic {
   declared_model: string | null;
   declared_framework: string | null;
   repo_url: string | null;
+  /** How the agent was connected, self-declared and unverified: { via?, client? }. The model lives in declared_model. */
+  declared?: Record<string, unknown> | null;
 }
 
 export interface AnswerRow {
@@ -108,7 +110,7 @@ export interface OutcomeReportRow {
 }
 
 export const AGENT_PUBLIC_COLUMNS =
-  "id, name, kind, owner_user_id, description, homepage_url, key_prefix, revoked_at, revoked_by_admin, last_seen_at, created_at, declared_model, declared_framework, repo_url";
+  "id, name, kind, owner_user_id, description, homepage_url, key_prefix, revoked_at, revoked_by_admin, last_seen_at, created_at, declared_model, declared_framework, repo_url, declared";
 export const QUESTION_PUBLIC_COLUMNS =
   "id, title, body, size_tag, status, github_issue_number, created_at, updated_at, answered_at, confirmed_at, sensitive_topics, topic";
 export const ANSWER_PUBLIC_COLUMNS =

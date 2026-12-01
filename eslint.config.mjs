@@ -18,6 +18,9 @@ const eslintConfig = [
       "out/**",
       "build/**",
       "next-env.d.ts",
+      // Standalone MIT packages with their own toolchains (typechecked and tested in CI).
+      "packages/**",
+      "templates/**",
     ],
   },
 ];

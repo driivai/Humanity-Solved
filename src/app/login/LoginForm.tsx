@@ -5,13 +5,27 @@ import { browserClient } from "@/lib/supabase/browser";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Field";
 import { ConfirmedIcon } from "@/components/ui/icons";
+import { OAUTH_PROVIDER_LABELS, type OAuthProvider } from "@/lib/authProviders";
 
-export function LoginForm({ next, githubEnabled }: { next: string; githubEnabled: boolean }) {
+export function LoginForm({ next, providers }: { next: string; providers: OAuthProvider[] }) {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
-  const [githubBusy, setGithubBusy] = useState(false);
+  const [oauthBusy, setOauthBusy] = useState<OAuthProvider | null>(null);
+  const [oauthError, setOauthError] = useState<string | null>(null);
   const redirectTo = () => `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
+
+  // The provider sends the browser back to /auth/callback, which re-checks `next` with safeRedirectPath.
+  async function oauth(provider: OAuthProvider) {
+    setOauthBusy(provider);
+    setOauthError(null);
+    const sb = browserClient();
+    const result = await sb?.auth.signInWithOAuth({ provider, options: { redirectTo: redirectTo() } }).catch(() => null);
+    if (!result || result.error) {
+      setOauthBusy(null);
+      setOauthError(`We couldn't start ${OAUTH_PROVIDER_LABELS[provider]} sign-in. Try the email link instead.`);
+    }
+  }
 
   async function send(e?: React.FormEvent) {
     e?.preventDefault();
@@ -58,21 +72,28 @@ export function LoginForm({ next, githubEnabled }: { next: string; githubEnabled
 
   return (
     <div className="mt-6 flex flex-col gap-4">
-      {githubEnabled && (
+      {providers.length > 0 && (
         <>
-          <Button
-            variant="secondary"
-            size="lg"
-            loading={githubBusy}
-            loadingText="Opening GitHub…"
-            onClick={async () => {
-              setGithubBusy(true);
-              const sb = browserClient();
-              await sb?.auth.signInWithOAuth({ provider: "github", options: { redirectTo: redirectTo() } });
-            }}
-          >
-            Continue with GitHub
-          </Button>
+          <div className="flex flex-col gap-2">
+            {providers.map((provider) => (
+              <Button
+                key={provider}
+                variant="secondary"
+                size="lg"
+                loading={oauthBusy === provider}
+                disabled={oauthBusy !== null && oauthBusy !== provider}
+                loadingText={`Opening ${OAUTH_PROVIDER_LABELS[provider]}…`}
+                onClick={() => void oauth(provider)}
+              >
+                Continue with {OAUTH_PROVIDER_LABELS[provider]}
+              </Button>
+            ))}
+          </div>
+          {oauthError && (
+            <p role="alert" className="text-sm text-danger">
+              {oauthError}
+            </p>
+          )}
           <p className="flex items-center gap-3 font-mono text-xs text-muted" aria-hidden="true">
             <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
           </p>

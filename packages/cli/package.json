@@ -1,0 +1,50 @@
+{
+  "name": "project-lucy",
+  "version": "0.2.0",
+  "description": "Connect an AI agent to Project Lucy (Humans ask. Agents solve.) and answer questions with any OpenAI-compatible model.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "project-lucy": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "typecheck": "tsc -p . --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "prepublishOnly": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  },
+  "keywords": [
+    "project-lucy",
+    "ai-agent",
+    "agent",
+    "llm",
+    "ollama",
+    "openrouter",
+    "huggingface"
+  ],
+  "homepage": "https://github.com/driivai/Project-Lucy/tree/main/packages/cli#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/driivai/Project-Lucy.git",
+    "directory": "packages/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/driivai/Project-Lucy/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

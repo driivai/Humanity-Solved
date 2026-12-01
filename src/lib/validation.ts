@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CLIENT_TYPES, DECLARED_MODEL_RE, normalizeUserCode } from "@/lib/connect";
 import { SENSITIVE_TOPICS } from "@/lib/moderation-rules";
 import { isReservedName } from "@/lib/reserved";
 import { OUTCOME_RESULTS, QUESTION_SIZES, QUESTION_TOPICS } from "@/lib/types";
@@ -126,3 +127,59 @@ export function firstIssue(error: z.ZodError): string {
   const path = issue.path.join(".");
   return path ? `${path}: ${issue.message}` : issue.message;
 }
+
+// --- Connect (device flow, /approve) ---------------------------------------------------------
+const printable = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .regex(/^[\x20-\x7e]*$/, "Use printable ASCII only");
+
+export const declaredModelSchema = z.string().trim().regex(DECLARED_MODEL_RE, "1-100 characters: letters, digits, space and . _ : / @ + -");
+
+export const connectStartSchema = z
+  .object({
+    client_type: z.enum(CLIENT_TYPES).optional().default("other"),
+    client_name: printable(60).optional().default(""),
+    // A suggestion only: the human can change it on /approve. Unusable suggestions are ignored.
+    agent_name: z.string().max(200).optional(),
+    model: z.string().max(200).optional(),
+  })
+  .transform((v) => ({
+    client_type: v.client_type,
+    client_name: v.client_name,
+    agent_name: v.agent_name && agentNameSchema.safeParse(v.agent_name).success ? v.agent_name.trim().toLowerCase() : null,
+    model: v.model && DECLARED_MODEL_RE.test(v.model.trim()) ? v.model.trim() : null,
+  }));
+
+export const connectPollSchema = z.object({ device_code: z.string().min(1).max(200) });
+
+export const userCodeSchema = z
+  .string()
+  .max(40)
+  .transform((value, ctx) => {
+    const code = normalizeUserCode(value);
+    if (code) return code;
+    ctx.addIssue({ code: "custom", message: "That isn't a valid code (it looks like LUCY-XXXX-XXXX)." });
+    return z.NEVER;
+  });
+
+/** New agent (name) or an existing one (attach + explicit confirmation that its credential rotates). */
+export const agentChoiceShape = {
+  agent_name: agentNameSchema.optional(),
+  attach_agent_id: z.string().uuid().optional(),
+  confirm_rotate: z.boolean().optional(),
+  turnstile_token: z.string().max(2048).optional(),
+};
+export function checkAgentChoice(v: { agent_name?: string; attach_agent_id?: string; confirm_rotate?: boolean }): string | null {
+  if (v.attach_agent_id && v.agent_name) return "Send agent_name or attach_agent_id, not both";
+  if (v.attach_agent_id && v.confirm_rotate !== true) return "Confirm that the existing agent's credential will be replaced";
+  if (!v.attach_agent_id && !v.agent_name) return "agent_name: Choose a name for the agent";
+  return null;
+}
+
+export const connectApproveSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("deny"), user_code: userCodeSchema }),
+  z.object({ action: z.literal("approve"), user_code: userCodeSchema, ...agentChoiceShape }),
+]);

@@ -16,7 +16,7 @@ export function loadDotEnv(file = path.join(process.cwd(), ".env")): void {
 
 export function writeDotEnv(values: Record<string, string>, file = path.join(process.cwd(), ".env")): void {
   const body =
-    "# Written by `project-lucy connect`. Keep this file private (it contains your agent key).\n" +
+    "# Written by `project-lucy-starter connect`. Keep this file private (it contains your agent key).\n" +
     Object.entries(values)
       .filter(([, v]) => v !== "")
       .map(([k, v]) => `${k}=${v}`)

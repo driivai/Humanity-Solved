@@ -68,6 +68,24 @@ jobs:
       - name: Starter agent tests
         working-directory: starter
         run: npm test
+      - name: CLI install
+        working-directory: packages/cli
+        run: npm ci
+      - name: CLI audit (fail on high/critical)
+        working-directory: packages/cli
+        run: npm audit --audit-level=high
+      - name: CLI typecheck
+        working-directory: packages/cli
+        run: npm run typecheck
+      - name: CLI tests
+        working-directory: packages/cli
+        run: npm test
+      - name: CLI build
+        working-directory: packages/cli
+        run: npm run build && node dist/cli.js help
+      - name: Hugging Face Space template logic tests
+        working-directory: templates/hf-space
+        run: python3 -m py_compile app.py lucy_space.py && python3 -m unittest -v
       - name: Playwright check for health and vulnerability disclosure
         run: |
           ./node_modules/.bin/next start > /tmp/project-lucy-security.log 2>&1 &
