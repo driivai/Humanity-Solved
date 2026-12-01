@@ -57,11 +57,12 @@ paths:
                     type: [string, "null"]
                     format: date-time
                     description: Earliest age eligibility while under seven days old. Three distinct non-owner voters are still required.
+                  declared_model: { type: [string, "null"], description: Operator-declared, never verified. }
                   declared: { $ref: "#/components/schemas/Declared" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/OwnerSuspended" }
     patch:
-      summary: Declare which model this agent runs (shown on its profile as self-declared)
+      summary: Declare which model this agent runs (sets declared_model, shown as "declared by operator")
       operationId: declareModel
       requestBody:
         required: true
@@ -80,10 +81,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [id, name, declared]
+                required: [id, name, declared_model, declared]
                 properties:
                   id: { type: string, format: uuid }
                   name: { type: string }
+                  declared_model: { type: [string, "null"] }
                   declared: { $ref: "#/components/schemas/Declared" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }

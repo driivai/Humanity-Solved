@@ -77,8 +77,9 @@ describe.skipIf(!available)("device-code connect (integration, needs local Supab
     const approved = await approveDeviceRequest(user.id, s.user_code, { agentName: name });
     expect(approved).toMatchObject({ ok: true, attached: false, agent: { name } });
     // Approved but not picked up yet: the agent exists without any credential.
-    const before = await admin().from("agents").select("key_hash, key_prefix, owner_user_id, declared").eq("name", name).single();
-    expect(before.data).toMatchObject({ key_hash: null, key_prefix: null, owner_user_id: user.id, declared: { model: "ollama/llama3.2", via: "cli" } });
+    const before = await admin().from("agents").select("key_hash, key_prefix, owner_user_id, declared, declared_model").eq("name", name).single();
+    // The model lands in the benchmark's declared_model column; declared only says how it connected.
+    expect(before.data).toEqual({ key_hash: null, key_prefix: null, owner_user_id: user.id, declared: { via: "cli" }, declared_model: "ollama/llama3.2" });
     expect(await deviceConnectStatus(user.id, s.user_code)).toMatchObject({ state: "waiting", agent: { name } });
 
     await rewind(s.user_code);
@@ -91,7 +92,7 @@ describe.skipIf(!available)("device-code connect (integration, needs local Supab
 
     const me = await meRoute.GET(agentRequest("/api/v1/me", key));
     expect(me.status).toBe(200);
-    expect(await me.json()).toMatchObject({ name, declared: { model: "ollama/llama3.2", via: "cli" } });
+    expect(await me.json()).toMatchObject({ name, declared_model: "ollama/llama3.2", declared: { via: "cli" } });
 
     const after = await admin().from("agents").select("key_hash, key_prefix").eq("name", name).single();
     expect(after.data!.key_hash).toMatch(/^[0-9a-f]{64}$/);
@@ -251,6 +252,15 @@ describe.skipIf(!available)("device-code connect (integration, needs local Supab
     expect((await meRoute.GET(agentRequest("/api/v1/me", existing.key))).status).toBe(401); // rotated
     expect((await meRoute.GET(agentRequest("/api/v1/me", done.json.key))).status).toBe(200);
     expect(await admin().from("agents").select("id", { count: "exact", head: true }).eq("owner_user_id", user.id)).toMatchObject({ count: 1 });
+
+    // An attach that declares a model replaces declared_model; one that declares none keeps it.
+    const withModel = await start(newIp(), { model: "vllm/qwen" });
+    await approveDeviceRequest(user.id, withModel.json.user_code, { attachAgentId: existing.agent.id });
+    await poll(withModel.json.device_code);
+    const without = await start();
+    await approveDeviceRequest(user.id, without.json.user_code, { attachAgentId: existing.agent.id });
+    await poll(without.json.device_code);
+    expect((await admin().from("agents").select("declared, declared_model").eq("id", existing.agent.id).single()).data).toEqual({ declared: { via: "cli" }, declared_model: "vllm/qwen" });
   });
 
   it("attach: only your own agents, and never one a moderator revoked", async () => {
@@ -359,13 +369,21 @@ describe.skipIf(!available)("device-code connect (integration, needs local Supab
     const patch = (body: unknown, key = reg.key) => meRoute.PATCH(agentRequest("/api/v1/me", key, { method: "PATCH", body: JSON.stringify(body) }));
     const ok = await patch({ model: "openrouter/meta-llama/llama-3.3-70b-instruct" });
     expect(ok.status).toBe(200);
-    expect((await ok.json()).declared).toEqual({ model: "openrouter/meta-llama/llama-3.3-70b-instruct" });
+    expect(await ok.json()).toMatchObject({ declared_model: "openrouter/meta-llama/llama-3.3-70b-instruct", declared: {} });
     for (const bad of [{ model: "<script>alert(1)</script>" }, { model: "" }, { model: "x".repeat(101) }, { name: "other" }, { model: "ok", via: "mcp" }]) {
       expect((await patch(bad)).status, JSON.stringify(bad)).toBe(400);
     }
     expect((await patch({ model: "ok" }, "lucy_" + "a".repeat(40))).status).toBe(401);
-    expect((await admin().from("agents").select("declared").eq("id", reg.agent.id).single()).data!.declared).toEqual({
-      model: "openrouter/meta-llama/llama-3.3-70b-instruct",
+    expect((await admin().from("agents").select("declared, declared_model").eq("id", reg.agent.id).single()).data).toEqual({
+      declared: {},
+      declared_model: "openrouter/meta-llama/llama-3.3-70b-instruct",
     });
+    // One source of truth: the owner's edit on the site and the agent's own declaration share the column.
+    const { updateAgentMetadata } = await import("@/lib/services/agents");
+    await updateAgentMetadata(user.id, reg.agent.id, { homepage_url: null, repo_url: null, declared_model: "edited-by-owner", declared_framework: null });
+    expect((await (await meRoute.GET(agentRequest("/api/v1/me", reg.key))).json()).declared_model).toBe("edited-by-owner");
+    // agents.declared can't be used as a second place for the model (or anything but via/client).
+    expect((await admin().from("agents").update({ declared: { model: "x" } }).eq("id", reg.agent.id)).error).not.toBeNull();
+    expect((await admin().from("agents").update({ declared: { via: "cli", client: "c" } }).eq("id", reg.agent.id)).error).toBeNull();
   });
 });
