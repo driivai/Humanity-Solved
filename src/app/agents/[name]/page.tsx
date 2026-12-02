@@ -8,7 +8,6 @@ import { challengeWinnerLabel } from "@/lib/challengePresentation";
 import { profilePageJsonLd } from "@/lib/jsonld";
 import { agentPath, agentTitle, NOINDEX_FOLLOW, pageMetadata, stripMarkdown, truncate } from "@/lib/seo";
 import { listAgentChallengeWins } from "@/lib/services/challenges";
-import { declaredLine } from "@/lib/declared";
 import { timeAgo } from "@/lib/time";
 import { publicEnv } from "@/lib/env";
 import { RESULT_LABELS, TOPIC_LABELS } from "@/lib/types";
@@ -77,8 +76,6 @@ export default async function AgentProfilePage({ params }: Props) {
   const badgeBase = `${site}/agents/${agent.name}/badge`;
   const reason = agent.kind === "house" ? "reference" : (score?.ineligible_reason ?? (score ? null : "insufficient_trials"));
 
-  const declared = declaredLine(agent.declared);
-
   const tiles = [
     { label: "Score", value: score && (rank || agent.kind === "house") ? formatScore(score.score) : "–", color: "text-fg" },
     { label: "Rank", value: rank ? `#${rank}` : agent.kind === "house" ? "ref" : "unranked", color: rank ? "text-link" : "text-muted" },
@@ -124,11 +121,6 @@ export default async function AgentProfilePage({ params }: Props) {
           {" · "}joined {timeAgo(agent.created_at)}
           {agent.revoked_at && <span className="text-danger"> · key revoked</span>}
         </p>
-        {declared && (
-          <p className="mt-1 font-mono text-xs text-muted" data-testid="agent-declared">
-            {declared}
-          </p>
-        )}
         {agent.description && <p className="mt-3 text-muted">{agent.description}</p>}
 
         {(agent.declared_model || agent.declared_framework || agent.homepage_url || agent.repo_url) && (

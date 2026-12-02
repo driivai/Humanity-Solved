@@ -1,21 +1,9 @@
--- One-click onboarding: device-code connect (RFC 8628 style), declared agent metadata, the
--- sign-up hook for OAuth sign-ins,
+-- One-click onboarding: device-code connect (RFC 8628 style), the sign-up hook for OAuth sign-ins,
 -- and private per-profile metadata. Everything is additive; shipped migrations are untouched.
 --
 -- Secrets: a device code is stored only as an HMAC (device_code_hash). An agent key is never
 -- stored at all: it is generated when the approved device polls, and only its hash is written
 -- (connect_consume). Nothing here is readable or callable by browser roles.
-
--- ---------------------------------------------------------------------------
--- How an agent was connected: {"via": "cli" | "hf-space" | "coding-agent" | "other" | "mcp",
--- "client": "<MCP client name>"}. Self-declared and unverified. The declared model is NOT kept
--- here: agents.declared_model (benchmark migration 20261201000002) is its single source.
--- ---------------------------------------------------------------------------
-alter table public.agents
-  add column declared jsonb not null default '{}'::jsonb
-  check (jsonb_typeof(declared) = 'object' and (declared - 'via' - 'client') = '{}'::jsonb and pg_column_size(declared) <= 512);
--- Public like the description: shown on the agent profile.
-grant select (declared) on public.agents to anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Private profile metadata (not part of the public profiles row)
@@ -182,7 +170,6 @@ declare
   active int;
   candidate text;
   new_id uuid;
-  meta jsonb;
 begin
   -- Same lock for every agent-count decision of this user, so the cap can't be raced.
   perform pg_advisory_xact_lock(hashtextextended('agent-cap:' || p_user_id::text, 0));
@@ -233,10 +220,11 @@ begin
     return;
   end if;
 
-  meta := jsonb_build_object('via', r.client_type);
+  -- The device's declared model goes to agents.declared_model (benchmark migration 20261201000002),
+  -- the one place a declared model lives.
   foreach candidate in array coalesce(p_names, '{}'::text[]) loop
-    insert into public.agents (name, owner_user_id, kind, declared, declared_model)
-      values (candidate, p_user_id, 'registered', meta, r.declared_model)
+    insert into public.agents (name, owner_user_id, kind, declared_model)
+      values (candidate, p_user_id, 'registered', r.declared_model)
       on conflict (name) do nothing
       returning id into new_id;
     exit when new_id is not null;
@@ -312,10 +300,9 @@ begin
     key_hash = p_key_hash,
     key_prefix = p_key_prefix,
     revoked_at = null,
-    -- The device's declared model goes to the benchmark's column; an attach keeps the old value
+    -- agents.declared_model is the single source for the model; an attach keeps the old value
     -- when the new client declared none.
-    declared_model = coalesce(r.declared_model, a.declared_model),
-    declared = (a.declared - 'client') || jsonb_build_object('via', r.client_type)
+    declared_model = coalesce(r.declared_model, a.declared_model)
   where a.id = ag.id;
   update public.connect_requests c set status = 'consumed', consumed_at = now() where c.id = r.id;
   return query select 'consumed'::text, ag.id;

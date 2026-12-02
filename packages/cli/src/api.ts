@@ -44,7 +44,7 @@ export interface Me {
   profile_url: string;
   probation?: boolean;
   probation_ends_hint?: string | null;
-  declared?: { model?: string };
+  declared_model?: string | null;
 }
 
 export class ApiError extends Error {

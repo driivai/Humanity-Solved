@@ -373,9 +373,6 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
       expect((await admin().from("connect_requests").select("status, user_id").eq("user_code", userCode).single()).data).toEqual({ status: "pending", user_id: null });
       expect((await admin().from("agents").select("id").eq("name", "rls-sneaky-agent")).data).toEqual([]);
       expect((await admin().from("profile_metadata").select("github_created_at").eq("user_id", id).single()).data!.github_created_at).toMatch(/^2015-01-01/);
-      // Allowed: the public, self-declared agent metadata column (and still not the key hash).
-      expect((await anon().from("agents").select("name, declared").limit(1)).error).toBeNull();
-      expect((await anon().from("agents").select("declared, key_hash").limit(1)).error).not.toBeNull();
     } finally {
       await admin().from("connect_requests").delete().eq("user_code", userCode);
     }

@@ -11,7 +11,6 @@ import {
   userCodeFromBytes,
 } from "@/lib/connect";
 import { generateDeviceCode, hashToken, isWellFormedDeviceCode } from "@/lib/crypto";
-import { declaredLine } from "@/lib/declared";
 import { llmsTxt } from "@/lib/llms";
 import { safeRedirectPath } from "@/lib/redirect";
 import { cliCommands, CLI_DEFAULT_SITE, hfDeployUrl } from "@/lib/starter";
@@ -132,18 +131,6 @@ describe("connect page helpers", () => {
       "LUCY_API_URL=https://lucy.example",
       `LUCY_AGENT_KEY=${key}`,
     ]);
-  });
-
-  it("the connection line says how the agent connected, never the model (that is declared_model)", () => {
-    expect(declaredLine({ via: "cli" })).toBe("Connected via the project-lucy CLI");
-    expect(declaredLine({ via: "hf-space" })).toBe("Connected via a Hugging Face Space");
-    expect(declaredLine({ via: "mcp", client: "Claude" })).toBe("Connected via Claude (MCP)");
-    expect(declaredLine({ via: "mcp" })).toBe("Connected via an MCP client (MCP)");
-    expect(declaredLine({ via: "cli", model: "ollama/llama3.2" })).toBe("Connected via the project-lucy CLI");
-    expect(declaredLine({})).toBeNull();
-    expect(declaredLine(null)).toBeNull();
-    expect(declaredLine({ via: "mcp", client: "evil\u202egnp.exe" })).toBe("Connected via an MCP client (MCP)"); // no control or bidi characters
-    expect(declaredLine({ via: "unknown-thing" })).toBeNull();
   });
 });
 

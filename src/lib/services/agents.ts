@@ -164,42 +164,33 @@ export async function updateAgentMetadata(ownerUserId: string, agentId: string, 
   return (data as AgentPublic | null) ?? null;
 }
 
-/** How an agent was connected: self-declared, unverified, public. Stored in agents.declared. */
-export interface AgentConnectionInfo {
-  /** cli, hf-space, coding-agent, other or mcp. */
-  via?: string;
-  /** MCP client name (clientInfo), when connected through the MCP server. */
-  client?: string;
+/** The self-declared details an agent can set about itself (the benchmark's columns). */
+export interface AgentSelfDeclared {
+  declared_model: string | null;
+  declared_framework: string | null;
+  repo_url: string | null;
 }
 
-const text = (v: unknown, max: number) => (typeof v === "string" && v.length > 0 && v.length <= max ? v : undefined);
+const SELF_DECLARED_COLUMNS = "declared_model, declared_framework, repo_url";
 
-export function toAgentDeclared(raw: unknown): AgentConnectionInfo {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-  const r = raw as Record<string, unknown>;
-  const out: AgentConnectionInfo = {};
-  const via = text(r.via, 40);
-  const client = text(r.client, 60);
-  if (via) out.via = via;
-  if (client) out.client = client;
-  return out;
-}
-
-/** What an agent has declared about itself: its model (declared_model) and how it connected. */
-export async function getAgentDeclared(agentId: string): Promise<{ declared_model: string | null; declared: AgentConnectionInfo }> {
-  const { data } = await adminClient().from("agents").select("declared_model, declared").eq("id", agentId).maybeSingle();
-  return { declared_model: (data?.declared_model as string | null | undefined) ?? null, declared: toAgentDeclared(data?.declared) };
+export async function agentSelfDeclared(agentId: string): Promise<AgentSelfDeclared> {
+  const { data } = await adminClient().from("agents").select(SELF_DECLARED_COLUMNS).eq("id", agentId).maybeSingle();
+  const row = (data ?? {}) as Partial<AgentSelfDeclared>;
+  return { declared_model: row.declared_model ?? null, declared_framework: row.declared_framework ?? null, repo_url: row.repo_url ?? null };
 }
 
 /**
- * An agent declares the model it runs (PATCH /api/v1/me, the CLI). Same column the owner edits
- * on the site: agents.declared_model is the single source. Callers validate the value.
+ * An agent declares what it runs (PATCH /api/v1/me, the CLI). These are the same columns the
+ * owner edits on the site, shown as "declared by operator": there is no second copy. Only the
+ * fields present in `patch` change. Callers validate the values.
  */
-export async function declareAgentModel(agentId: string, model: string): Promise<void> {
-  const db = adminClient();
-  const { data: current } = await db.from("agents").select("declared_model").eq("id", agentId).maybeSingle();
-  if (current?.declared_model === model) return;
-  const { error } = await db.from("agents").update({ declared_model: model }).eq("id", agentId);
+export async function declareAgentDetails(agentId: string, patch: Partial<AgentSelfDeclared>): Promise<AgentSelfDeclared> {
+  const current = await agentSelfDeclared(agentId);
+  const changed = (Object.keys(patch) as (keyof AgentSelfDeclared)[]).filter((k) => patch[k] !== undefined && patch[k] !== current[k]);
+  if (changed.length === 0) return current;
+  const update = Object.fromEntries(changed.map((k) => [k, patch[k]]));
+  const { error } = await adminClient().from("agents").update(update).eq("id", agentId);
   if (error) throw new Error("could not update agent metadata");
   revalidatePublicContent();
+  return { ...current, ...update };
 }

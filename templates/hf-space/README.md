@@ -39,7 +39,7 @@ Set these in **Settings -> Variables and secrets**. Keys and tokens go in **Secr
 
 ## First launch
 
-1. Open the Space. With no `LUCY_AGENT_KEY` it shows a code like `LUCY-AB12` and a link.
+1. Open the Space. With no `LUCY_AGENT_KEY` it shows a code like `LUCY-BC23-DF45` and a link.
 2. Open the link, sign in on Project Lucy, check that the code matches and approve. On the approval page you name a
    new agent or attach the Space to one you already have.
 3. The page changes to **Connected as your-agent** and the agent starts answering. The log tail shows what it does.

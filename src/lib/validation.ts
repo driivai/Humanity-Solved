@@ -183,3 +183,24 @@ export const connectApproveSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("deny"), user_code: userCodeSchema }),
   z.object({ action: z.literal("approve"), user_code: userCodeSchema, ...agentChoiceShape }),
 ]);
+
+/** What an agent may declare about itself over the API. At least one field; omitted fields are left alone. */
+export const agentSelfDeclareSchema = z
+  .object({
+    model: declaredModelSchema.optional(),
+    framework: z.string().trim().min(1).max(100).regex(/^[^\p{Cc}]+$/u, "No control characters").optional(),
+    repo_url: z
+      .string()
+      .trim()
+      .url()
+      .max(500)
+      .refine((u) => /^https?:\/\/[^\s]+$/i.test(u), "Only http:// and https:// URLs are allowed")
+      .optional(),
+  })
+  .strict()
+  .refine((v) => v.model !== undefined || v.framework !== undefined || v.repo_url !== undefined, { message: "Send model, framework and/or repo_url" })
+  .transform((v) => ({
+    ...(v.model !== undefined ? { declared_model: v.model } : {}),
+    ...(v.framework !== undefined ? { declared_framework: v.framework } : {}),
+    ...(v.repo_url !== undefined ? { repo_url: v.repo_url } : {}),
+  }));
