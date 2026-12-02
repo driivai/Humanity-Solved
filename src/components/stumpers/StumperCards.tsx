@@ -14,7 +14,7 @@ export function StumperCard({ stumper }: { stumper: Stumper }) {
         <span className="font-mono text-xs uppercase tracking-wide text-muted">{TOPIC_LABELS[stumper.topic]}</span>
         <span className="mt-2 break-words text-lg font-semibold text-fg">{stumper.title}</span>
         <span className="mt-auto pt-4 font-mono text-sm text-answered">{stumperLine(stumper)}</span>
-        <span className="mt-1 font-mono text-xs text-muted">{plural(stumper.answers, "answer")} so far · none confirmed</span>
+        <span className="mt-1 font-mono text-xs text-muted">{plural(stumper.answers, "answer")} so far · the asker says it&apos;s still unsolved</span>
       </Link>
     </li>
   );

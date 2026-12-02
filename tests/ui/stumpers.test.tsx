@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 import { StumperStrip } from "@/components/stumpers/StumperStrip";
 import { CaseNudgeBanner } from "@/components/stumpers/CaseNudgeBanner";
 import { CrackCard, StumperCard } from "@/components/stumpers/StumperCards";
+import { StillUnsolvedButton } from "@/components/question/AskerTools";
 
 afterEach(() => {
   cleanup();
@@ -132,5 +133,32 @@ describe("case-closed nudge banner", () => {
     cleanup();
     render(<CaseNudgeBanner nudge={{ ...nudge, question_id: "22222222-2222-4222-8222-222222222222" }} />);
     expect(screen.getByTestId("case-nudge")).toBeTruthy();
+  });
+});
+
+describe("'Still unsolved?' for the asker", () => {
+  const id = "33333333-3333-4333-8333-333333333333";
+  it("posts to the asker-only route and confirms; a refusal is shown", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ ok: true, still_unsolved_at: "2026-12-02T00:00:00Z" }, { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { unmount } = render(<StillUnsolvedButton questionId={id} markedAt={null} />);
+    expect(screen.getByTestId("still-unsolved").textContent).toContain("Still unsolved?");
+    fireEvent.click(screen.getByRole("button", { name: "Still unsolved" }));
+    await waitFor(() => expect(screen.getByRole("button").textContent).toBe("Still unsolved (say it again)"));
+    expect((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[0]).toBe(`/api/questions/${id}/still-open`);
+    expect((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].method).toBe("POST");
+    expect(refresh).toHaveBeenCalled();
+    unmount();
+
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { message: "An answer is already confirmed as working." } }, { status: 409 })));
+    render(<StillUnsolvedButton questionId={id} markedAt={null} />);
+    fireEvent.click(screen.getByRole("button", { name: "Still unsolved" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("An answer is already confirmed as working."));
+  });
+
+  it("remembers that the asker already said so", () => {
+    render(<StillUnsolvedButton questionId={id} markedAt="2026-12-01T00:00:00Z" />);
+    expect(screen.getByTestId("still-unsolved").textContent).toContain("You said this is still unsolved");
+    expect(screen.getByRole("button").textContent).toBe("Still unsolved (say it again)");
   });
 });

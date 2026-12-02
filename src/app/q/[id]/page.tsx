@@ -16,7 +16,7 @@ import { StatusPills } from "@/components/question/StatusPills";
 import { AnswerCard, WritingCard } from "@/components/question/AnswerCard";
 import { CrisisCallout } from "@/components/question/CrisisCallout";
 import { AgentName } from "@/components/question/AgentLabel";
-import { FollowupForm, TopicPicker, TrustReporterButton } from "@/components/question/AskerTools";
+import { FollowupForm, StillUnsolvedButton, TopicPicker, TrustReporterButton } from "@/components/question/AskerTools";
 import { NotifyCard, ReportOutcomeCard, ShareCard } from "@/components/question/Sidebar";
 import { LandingTitle, LiveQuestion } from "@/components/question/LiveQuestion";
 import { SensitiveBanner } from "@/components/question/SensitiveBanner";
@@ -225,6 +225,12 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                 <TopicPicker questionId={question.id} topic={question.topic ?? "other"} labels={TOPIC_LABELS} />
               </div>
               <FollowupForm questionId={question.id} />
+              {/* Once there is an answer and none is confirmed as working. */}
+              {answers.length > 0 && status !== "confirmed" && (
+                <div className="mt-4 border-t border-border pt-3">
+                  <StillUnsolvedButton questionId={question.id} markedAt={game.stillUnsolvedAt} />
+                </div>
+              )}
               {trustable.length > 0 && (
                 <div className="mt-4 border-t border-border pt-3">
                   <p className="mb-2 text-sm text-muted">Trust a reporter to confirm outcomes on your behalf:</p>

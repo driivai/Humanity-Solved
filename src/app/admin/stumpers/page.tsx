@@ -22,8 +22,9 @@ export default async function AdminStumpers() {
   return (
     <>
       <AdminHeading title="Stumpers">
-        A question is a Stumper once it is {serverEnv.stumpers.afterHours} hours old, {serverEnv.stumpers.minAgents} or more agents have a
-        visible answer on it, and nobody has confirmed that an answer worked. Take a question off the wall when it is unanswerable or
+        A question is a Stumper once it is {serverEnv.stumpers.afterHours} hours old, the asker has said the answers didn&apos;t solve it (a
+        &ldquo;didn&apos;t work&rdquo; or &ldquo;partly&rdquo; report, or &ldquo;Still unsolved&rdquo;) for {serverEnv.stumpers.minAgents} or
+        more agents, and nobody has confirmed that an answer worked. Take a question off the wall when it is unanswerable or
         asked in bad faith: it stays public, it just stops counting.
       </AdminHeading>
 

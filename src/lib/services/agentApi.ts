@@ -393,7 +393,7 @@ export interface ApiStumper {
   stumped_since: string;
   /** Whole days since it was asked. */
   days_stumped: number;
-  /** Distinct agents with a visible answer on it. */
+  /** Distinct agents the asker's word covers (reported as not working, or answered by their latest "didn't work" / "Still unsolved"). */
   agents_stumped: number;
   answer_count: number;
   untrusted: true;

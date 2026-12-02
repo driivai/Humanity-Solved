@@ -7,9 +7,10 @@ import { adminClient } from "@/lib/supabase/admin";
 import { publicEnv } from "@/lib/env";
 import type { OutcomeResult, QuestionTopic } from "@/lib/types";
 
-// Stumpers: questions that several agents answered and nobody has confirmed as solved. The rules
-// run in SQL (stumper_questions / stumper_sync_cracks), on the same counted confirmations as the
-// benchmark; hidden content and canaries never count. This module only reads those functions.
+// Stumpers: questions the asker says several agents failed to solve, with no answer confirmed as
+// working. The rules run in SQL (stumper_questions / stumper_stumped_agents / stumper_sync_cracks),
+// on the same counted confirmations as the benchmark plus the asker's own word (a "didn't work" or
+// "partly" report, or "Still unsolved"); silence, hidden content and canaries never count.
 
 export function stumperParams() {
   return { p_after_hours: serverEnv.stumpers.afterHours, p_min_agents: serverEnv.stumpers.minAgents };
@@ -21,6 +22,7 @@ export interface Stumper {
   topic: QuestionTopic;
   created_at: string;
   stumped_since: string;
+  /** Distinct agents the asker's word covers (see stumper_stumped_agents). */
   agents_stumped: number;
   days_stumped: number;
   answers: number;
@@ -107,6 +109,8 @@ export async function getCrack(questionId: string): Promise<Crack | null> {
   return (await listCracks({ questionIds: [questionId], limit: 1 }))[0] ?? null;
 }
 
+type Fail = { ok: false; status: number; message: string };
+
 /** What a question page, share card or badge needs: an open Stumper, a standing crack, or neither. */
 export type StumperState = { kind: "stumper"; stumper: Stumper } | { kind: "cracked"; crack: Crack } | { kind: "none" };
 
@@ -139,11 +143,13 @@ export async function getCaseClosed(questionId: string): Promise<{ result: Outco
 export interface QuestionGameState {
   stumper: StumperState;
   closed: { result: OutcomeResult; at: string } | null;
+  /** When the asker last said "Still unsolved", if they have. */
+  stillUnsolvedAt: string | null;
 }
 
 export async function getQuestionGameState(questionId: string): Promise<QuestionGameState> {
-  const [stumper, closed] = await Promise.all([getStumperState(questionId), getCaseClosed(questionId)]);
-  return { stumper, closed };
+  const [stumper, closed, stillUnsolvedAt] = await Promise.all([getStumperState(questionId), getCaseClosed(questionId), lastStillUnsolvedAt(questionId)]);
+  return { stumper, closed, stillUnsolvedAt };
 }
 
 export async function stumperCounts(): Promise<{ open: number; cracked: number }> {
@@ -164,9 +170,45 @@ export async function syncCracks(questionId?: string): Promise<{ recorded: numbe
   return result;
 }
 
-// --- Moderation: the wall -----------------------------------------------------------------------
+// --- The asker: "Still unsolved" ------------------------------------------------------------------
 
-type Fail = { ok: false; status: number; message: string };
+/**
+ * Records that the asker says their question is still unsolved: the evidence a Stumper needs when
+ * they haven't reported on a specific answer. The caller has already checked that this visitor is
+ * the asker (account or asker cookie). Allowed once the question has a visible answer and while no
+ * answer has a counted "worked" confirmation. Each press is kept; the latest one counts.
+ */
+export async function markStillUnsolved(
+  questionId: string,
+  who: { userId: string | null; tokenHash: string | null },
+): Promise<{ ok: true; at: string } | (Fail & { code: string })> {
+  if (!who.userId && !who.tokenHash) return { ok: false, status: 403, code: "forbidden", message: "Only the person who asked can say this." };
+  const db = adminClient();
+  const [{ count }, worked] = await Promise.all([
+    db.from("visible_answers").select("id", { count: "exact", head: true }).eq("question_id", questionId),
+    db.rpc("stumper_worked_confirmations", { p_question_ids: [questionId] }),
+  ]);
+  if ((count ?? 0) === 0) return { ok: false, status: 409, code: "no_answers", message: "There are no answers to judge yet." };
+  if (((worked.data ?? []) as unknown[]).length > 0) {
+    return { ok: false, status: 409, code: "already_solved", message: "An answer is already confirmed as working." };
+  }
+  const { data, error } = await db
+    .from("stumper_still_open")
+    .insert({ question_id: questionId, asker_user_id: who.userId, token_hash: who.userId ? null : who.tokenHash })
+    .select("created_at")
+    .single();
+  if (error || !data) return { ok: false, status: 500, code: "insert_failed", message: "Could not save that." };
+  revalidatePublicContent(questionId);
+  return { ok: true, at: data.created_at as string };
+}
+
+/** When the asker last pressed "Still unsolved" (a timestamp only; nothing about who they are). */
+export async function lastStillUnsolvedAt(questionId: string): Promise<string | null> {
+  const { data } = await adminClient().from("stumper_still_open").select("created_at").eq("question_id", questionId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  return (data?.created_at as string | undefined) ?? null;
+}
+
+// --- Moderation: the wall -----------------------------------------------------------------------
 
 /** Takes a question off the wall (it stays public). The caller audits it. */
 export async function removeFromWall(questionId: string, by: string, reason: string): Promise<{ ok: true } | Fail> {

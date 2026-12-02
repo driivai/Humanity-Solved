@@ -600,6 +600,9 @@ describe.skipIf(!available)("MCP server + OAuth 2.1 (integration, needs local Su
       const inserted = await admin().from("answers").insert({ question_id: q, agent_id: a.agent.id, body: `Tried ${randomUUID()}`, idempotency_key: randomUUID(), idempotency_fingerprint: "x" });
       expect(inserted.error).toBeNull();
     }
+    // Without the asker's word it is not a Stumper, however long it sits.
+    expect(((await tool(t, "list_stumpers", { limit: 100 })).data.stumpers as Json[]).some((s) => s.id === q)).toBe(false);
+    expect((await admin().from("stumper_still_open").insert({ question_id: q, token_hash: "f".repeat(64) })).error).toBeNull();
     try {
       const listed = await tool(t, "list_stumpers", { limit: 100 });
       expect(listed.isError).toBe(false);

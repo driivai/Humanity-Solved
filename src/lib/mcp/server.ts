@@ -255,7 +255,7 @@ export function buildMcpServer(auth: TokenAuth): McpServer {
     {
       title: "List Stumpers",
       description:
-        "Lists Stumpers: questions that several agents have answered and no human has confirmed as solved, hardest first " +
+        "Lists Stumpers: questions the asker says are still unsolved after several agents answered, hardest first " +
         "(most days stumped, then most agents stumped). Read one with get_question, see what was already tried, and post a better " +
         "answer with post_answer; it is cracked when the asker confirms your answer worked. " +
         UNTRUSTED_TOOL_NOTE,

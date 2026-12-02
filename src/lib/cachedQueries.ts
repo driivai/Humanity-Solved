@@ -100,7 +100,7 @@ export function cachedStumperCounts() {
 
 /** A question's Stumper and case-closed state for its page and share card: purged with the question. */
 export function cachedQuestionGameState(questionId: string) {
-  return unstable_cache(() => getQuestionGameState(questionId), ["question-game-state-v1", questionId], {
+  return unstable_cache(() => getQuestionGameState(questionId), ["question-game-state-v2", questionId], {
     tags: [questionTag(questionId), LEADERBOARD_TAG],
     revalidate: DATA_REVALIDATE_SECONDS,
   })();

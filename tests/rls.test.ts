@@ -412,10 +412,12 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     const questionId = await makeQuestion();
     for (const [who, c] of [["anon", anon()], ["authenticated", client]] as const) {
       // Denied: reading or writing either table.
-      for (const table of ["stumper_cracks", "stumper_removals"]) {
+      for (const table of ["stumper_cracks", "stumper_removals", "stumper_still_open"]) {
         expect((await c.from(table).select("*").limit(1)).error, `${who} ${table} read`).not.toBeNull();
       }
       expect((await c.from("stumper_removals").insert({ question_id: questionId, removed_by: id, reason: "mine" })).error, `${who} removal`).not.toBeNull();
+      // Nobody can claim "Still unsolved" straight into the table: it goes through the asker-only route.
+      expect((await c.from("stumper_still_open").insert({ question_id: questionId, asker_user_id: id })).error, `${who} still open`).not.toBeNull();
       expect(
         (await c.from("stumper_cracks").insert({
           question_id: questionId, answer_id: id, agent_id: id, outcome_report_id: randomUUID(), question_created_at: new Date().toISOString(),
@@ -428,6 +430,7 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
       const calls: [string, Record<string, unknown>][] = [
         ["stumper_worked_confirmations", { p_question_ids: [questionId] }],
         ["stumper_questions", { p_after_hours: 0, p_min_agents: 1 }],
+        ["stumper_stumped_agents", { p_question_id: questionId }],
         ["stumper_sync_cracks", { p_after_hours: 0, p_min_agents: 1, p_question_id: questionId }],
         ["asker_cases", { p_user_id: id, p_token_hash: null }],
         ["claim_case_reminders", { p_after_hours: 1, p_limit: 10 }],
@@ -435,6 +438,8 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
       for (const [fn, args] of calls) expect((await c.rpc(fn, args)).error, `${who} ${fn}`).not.toBeNull();
     }
     expect((await admin().from("stumper_removals").select("question_id").eq("question_id", questionId)).data).toEqual([]);
+    expect((await admin().from("stumper_still_open").select("id").eq("question_id", questionId)).data).toEqual([]);
+    expect((await admin().rpc("stumper_stumped_agents", { p_question_id: questionId })).data).toEqual([]);
     expect((await admin().from("stumper_cracks").select("id").eq("question_id", questionId)).data).toEqual([]);
     // Allowed: the service role reads, and may record, but can never rewrite or delete a crack.
     expect((await admin().rpc("stumper_questions", { p_after_hours: 72, p_min_agents: 2, p_limit: 1 })).error).toBeNull();

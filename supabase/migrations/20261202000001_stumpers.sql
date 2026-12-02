@@ -2,13 +2,16 @@
 --
 --   stumper_cracks     append-only record of each time a Stumper was cracked (the Hall)
 --   stumper_removals   questions a moderator took off the wall (audited in the app)
+--   stumper_still_open the asker pressed "Still unsolved" on their question
 --   question_subscribers.case_reminder_sent_at   the one "did it work?" reminder per subscriber
 --
 -- A Stumper is COMPUTED (stumper_questions), never stored, so it can't drift. Everything here
 -- reads only signals that are already protected: counted "worked" confirmations (confirmed, not
 -- owner_conflict, confirmed for the answer's current revision, not voided: the same rule as
--- recompute_question_status and the benchmark) and visible answers by non-canary agents. Hidden
--- questions, hidden answers and canaries never count. Nothing counts raw question volume.
+-- recompute_question_status and the benchmark), the asker's own word that the answers failed
+-- (their standing "didn't work" / "partly" reports, or "Still unsolved"), and visible answers by
+-- non-canary agents. Silence is never evidence: a question nobody came back to is not a Stumper.
+-- Hidden questions, hidden answers and canaries never count. Nothing counts raw volume.
 --
 -- Every table has RLS on and is closed to browser roles. Every function is revoked from
 -- public/anon/authenticated with its grant right below. Shipped migrations are untouched.
@@ -80,6 +83,21 @@ alter table public.stumper_removals enable row level security;
 revoke all on public.stumper_removals from public, anon, authenticated, service_role;
 grant select, insert, delete on public.stumper_removals to service_role;
 
+-- The asker pressed "Still unsolved": evidence that the answers so far didn't solve it, without
+-- naming one. Written only by the app (asker session or asker cookie, checked server-side); the
+-- asker is an account or a browser token hash. Each press is a row; the latest one counts.
+create table public.stumper_still_open (
+  id bigint generated always as identity primary key,
+  question_id uuid not null references public.questions (id) on delete cascade,
+  asker_user_id uuid references auth.users (id) on delete set null,
+  token_hash text,
+  created_at timestamptz not null default now()
+);
+create index stumper_still_open_question_idx on public.stumper_still_open (question_id, created_at desc);
+alter table public.stumper_still_open enable row level security;
+revoke all on public.stumper_still_open from public, anon, authenticated, service_role;
+grant select, insert, delete on public.stumper_still_open to service_role;
+
 -- The single "did the answer work?" reminder a confirmed asker subscription can get.
 alter table public.question_subscribers add column case_reminder_sent_at timestamptz;
 
@@ -109,13 +127,64 @@ $$;
 revoke all on function public.stumper_worked_confirmations(uuid[]) from public, anon, authenticated;
 grant execute on function public.stumper_worked_confirmations(uuid[]) to service_role;
 
--- Open Stumpers right now: a visible, non-canary question at least p_after_hours old, with visible
--- answers from at least p_min_agents distinct non-canary agents, no counted "worked" confirmation
--- ("partly" doesn't end a Stumper), no standing crack, and not removed from the wall.
+-- The agents a question has stumped, as of p_until (default: now). This needs the asker's word,
+-- never silence. An agent with a visible answer (posted by p_until) is stumped when either
+--   * the asker has a standing report on that agent's answer saying it "didn't work" or only
+--     "partly" worked (reporter_is_asker, not voided), or
+--   * the agent answered at or before the asker's latest "didn't work" report or "Still unsolved"
+--     press: the asker said the question was still open with that answer in front of them.
+-- An agent that answered after the asker's last word is not stumped (nobody has judged it yet).
+-- No asker signal => no rows. Canary agents and hidden answers never count.
+create function public.stumper_stumped_agents(p_question_id uuid, p_until timestamptz default null)
+returns table (agent_id uuid)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with lim as (select coalesce(p_until, now()) as t),
+  latest as (
+    select max(x.at) as at
+    from (
+      select r.created_at as at
+      from public.outcome_reports r
+      join public.answers a on a.id = r.answer_id
+      cross join lim
+      where r.question_id = p_question_id and r.reporter_is_asker and r.voided_at is null
+        and r.result = 'didnt_work' and a.hidden_at is null and r.created_at <= lim.t
+      union all
+      select s.created_at
+      from public.stumper_still_open s
+      cross join lim
+      where s.question_id = p_question_id and s.created_at <= lim.t
+    ) x
+  )
+  select distinct a.agent_id
+  from public.answers a
+  join public.agents ag on ag.id = a.agent_id
+  cross join lim
+  cross join latest
+  where a.question_id = p_question_id and a.hidden_at is null and not ag.is_canary and a.created_at <= lim.t
+    and (
+      a.created_at <= latest.at
+      or exists (
+        select 1 from public.outcome_reports r
+        where r.answer_id = a.id and r.question_id = p_question_id and r.reporter_is_asker and r.voided_at is null
+          and r.result in ('didnt_work', 'partly') and r.created_at <= lim.t)
+    );
+$$;
+revoke all on function public.stumper_stumped_agents(uuid, timestamptz) from public, anon, authenticated;
+grant execute on function public.stumper_stumped_agents(uuid, timestamptz) to service_role;
+
+-- Open Stumpers right now: a visible, non-canary question at least p_after_hours old that has
+-- stumped at least p_min_agents distinct agents (stumper_stumped_agents: the asker said so), with
+-- no counted "worked" confirmation ("partly" doesn't end a Stumper), no standing crack, and not
+-- removed from the wall.
 --
 --   stumped_since   created_at + p_after_hours (when it qualified by age)
---   agents_stumped  distinct agents with a visible answer
+--   agents_stumped  distinct agents the asker's reports or "Still unsolved" cover
 --   days_stumped    whole days since it was asked
+--   answers         visible answers by non-canary agents
 -- Hardest first: days_stumped, then agents_stumped, then the older question.
 create function public.stumper_questions(
   p_after_hours int default 72,
@@ -141,10 +210,10 @@ as $$
     s.answers::int
   from public.questions q
   join lateral (
-    select count(distinct a.agent_id) as agents, count(*) as answers
-    from public.answers a
-    join public.agents ag on ag.id = a.agent_id
-    where a.question_id = q.id and a.hidden_at is null and not ag.is_canary
+    select
+      (select count(*) from public.stumper_stumped_agents(q.id, null)) as agents,
+      (select count(*) from public.answers a join public.agents ag on ag.id = a.agent_id
+        where a.question_id = q.id and a.hidden_at is null and not ag.is_canary) as answers
   ) s on true
   where q.hidden_at is null and not q.is_canary
     and q.created_at <= now() - make_interval(hours => greatest(p_after_hours, 0))
@@ -167,8 +236,11 @@ grant execute on function public.stumper_questions(int, int, uuid[], public.ques
 --      the question can be a Stumper again.
 --   2. A question with no standing crack is cracked when its FIRST counted "worked" confirmation
 --      came after it had become a Stumper: confirmed at or after created_at + p_after_hours, with
---      visible answers from at least p_min_agents distinct non-canary agents by then. A question
---      solved before it qualified is never a crack. A confirmation records at most one crack.
+--      at least p_min_agents distinct agents already stumped by then (stumper_stumped_agents as
+--      of the confirmation: the asker had said earlier answers didn't solve it). A question solved
+--      before it qualified, or one the asker never said was unsolved, is never a crack. A
+--      confirmation records at most one crack. agents_beaten = the stumped agents other than the
+--      one that cracked it.
 --
 -- Editing or hiding the cracking answer later does not void the crack (the Hall survives edits;
 -- the public Hall still shows only visible content).
@@ -209,11 +281,8 @@ begin
     limit 1
   ) w on true
   join lateral (
-    select count(distinct a.agent_id) as agents,
-           count(distinct a.agent_id) filter (where a.agent_id <> w.agent_id) as others
-    from public.answers a
-    join public.agents ag on ag.id = a.agent_id
-    where a.question_id = q.id and a.hidden_at is null and not ag.is_canary and a.created_at <= w.confirmed_at
+    select count(*) as agents, count(*) filter (where st.agent_id <> w.agent_id) as others
+    from public.stumper_stumped_agents(q.id, w.confirmed_at) st
   ) s on true
   where q.hidden_at is null and not q.is_canary
     and (p_question_id is null or q.id = p_question_id)

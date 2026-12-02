@@ -7,6 +7,16 @@ import { admin, agentRequest, cleanup, makeQuestion, newAgent, questionAskedBy, 
 // agents, worked vs partly, hidden/canary/removed), cracks recorded once and immutable, voiding,
 // the asker's nudge and one-time reminder, the agent API, share cards and the admin wall action.
 
+const session = vi.hoisted(() => ({ user: null as { id: string } | null, cookies: new Map<string, string>() }));
+vi.mock("@/lib/supabase/server", async (orig) => ({
+  ...(await orig<typeof import("@/lib/supabase/server")>()),
+  currentUser: async () => session.user,
+}));
+vi.mock("next/headers", async (orig) => ({
+  ...(await orig<typeof import("next/headers")>()),
+  cookies: async () => ({ get: (name: string) => (session.cookies.has(name) ? { name, value: session.cookies.get(name)! } : undefined) }),
+}));
+
 const available = await supabaseAvailable();
 const HOURS = 3_600_000;
 
@@ -58,16 +68,27 @@ describe.skipIf(!available)("stumpers (integration, needs local Supabase)", asyn
     if (error) throw error;
     return data.id as string;
   }
-  /** A question asked `hoursOld` hours ago, answered right away by `agents` new agents. */
-  async function question(hoursOld: number, agents = 2, askerId?: string) {
+  /** The asker pressed "Still unsolved" `hoursAgo` hours ago. */
+  async function stillUnsolved(questionId: string, hoursAgo = 0.5) {
+    const { error } = await db
+      .from("stumper_still_open")
+      .insert({ question_id: questionId, token_hash: "f".repeat(64), created_at: new Date(Date.now() - hoursAgo * HOURS).toISOString() });
+    if (error) throw error;
+  }
+  /**
+   * A question asked `hoursOld` hours ago, answered right away by `agents` new agents. Unless
+   * `signal` is false, the asker then said it is still unsolved (half an hour ago).
+   */
+  async function question(hoursOld: number, agents = 2, askerId?: string, signal = true) {
     const id = askerId ? await questionAskedBy(askerId, `Stumper question ${rid()}?`) : await makeQuestion(`Stumper question ${rid()}?`);
     questionIds.push(id);
     await pg.query("update public.questions set created_at = $2 where id = $1", [id, new Date(Date.now() - hoursOld * HOURS).toISOString()]);
     const list = [];
     for (let i = 0; i < agents; i++) {
       const a = await agent();
-      list.push({ ...a, answerId: await answer(id, a.id, Math.max(hoursOld - 1, 0)) });
+      list.push({ ...a, answerId: await answer(id, a.id, Math.max(hoursOld - 1, 1)) });
     }
+    if (signal) await stillUnsolved(id);
     return { id, agents: list };
   }
   /** An outcome the asker reported: worked/partly are confirmed. Optionally timed `hoursAgo`. */
@@ -88,7 +109,107 @@ describe.skipIf(!available)("stumpers (integration, needs local Supabase)", asyn
   const cracks = async (id: string) =>
     ((await db.from("stumper_cracks").select("*").eq("question_id", id).order("id")).data ?? []) as Record<string, unknown>[];
 
-  it("a question is a Stumper only when it is old enough, enough agents answered, and nothing is confirmed worked", async () => {
+  it("silence is never evidence: a question the asker never came back to is not a Stumper and can't be cracked", async () => {
+    const silent = await question(24 * 30, 3, undefined, false);
+    expect(await isStumper(silent.id)).toBe(false);
+    // Not with any thresholds: there is nobody the asker said was stumped.
+    expect((await db.rpc("stumper_questions", { p_after_hours: 0, p_min_agents: 1, p_question_ids: [silent.id] })).data).toEqual([]);
+    expect((await db.rpc("stumper_stumped_agents", { p_question_id: silent.id })).data).toEqual([]);
+    // Reports by people who aren't the asker are not the asker's word.
+    const stranger = await signedInUser();
+    await db.from("outcome_reports").insert({ question_id: silent.id, answer_id: silent.agents[0]!.answerId, result: "didnt_work", reporter_user_id: stranger.id, reporter_is_asker: false, confirmed: false });
+    expect(await isStumper(silent.id)).toBe(false);
+    // A "worked" on a question that was never said to be unsolved is just a solved question.
+    await outcome(silent.id, silent.agents[0]!.answerId, "worked");
+    await stumpers.syncCracks(silent.id);
+    expect(await cracks(silent.id)).toEqual([]);
+    expect(await isStumper(silent.id)).toBe(false);
+  });
+
+  it("the asker's didn't-work report makes a Stumper; agents stumped are the ones their word covers", async () => {
+    const q = await question(200, 2, undefined, false); // both answered 199 hours ago
+    const [first, second] = q.agents as [(typeof q.agents)[number], (typeof q.agents)[number]];
+    const report = await outcome(q.id, first.answerId, "didnt_work", 50);
+    // The reported agent, plus the one that had already answered when the asker said so.
+    expect(await stumpers.getStumper(q.id)).toMatchObject({ agents_stumped: 2, answers: 2 });
+    // An agent that answers afterwards hasn't been judged: it isn't counted.
+    const late = await agent();
+    const lateAnswer = await answer(q.id, late.id, 10);
+    expect(await stumpers.getStumper(q.id)).toMatchObject({ agents_stumped: 2, answers: 3 });
+    const stumped = ((await db.rpc("stumper_stumped_agents", { p_question_id: q.id })).data as { agent_id: string }[]).map((r) => r.agent_id).sort();
+    expect(stumped).toEqual([first.id, second.id].sort());
+    // ...until the asker reports on it too ("partly" counts for that agent).
+    await outcome(q.id, lateAnswer, "partly", 5);
+    expect((await stumpers.getStumper(q.id))!.agents_stumped).toBe(3);
+    // Voiding the asker's didn't-work report removes what it covered: only the "partly" agent is left.
+    await db.from("outcome_reports").update({ voided_at: new Date().toISOString() }).eq("id", report.id);
+    expect(await isStumper(q.id)).toBe(false); // one stumped agent is below the minimum of two
+    expect((await db.rpc("stumper_questions", { p_after_hours: 72, p_min_agents: 1, p_question_ids: [q.id] })).data).toMatchObject([{ agents_stumped: 1 }]);
+
+    // "Partly" alone covers only that agent: one of two agents is not enough.
+    const partly = await question(200, 2, undefined, false);
+    await outcome(partly.id, partly.agents[0]!.answerId, "partly", 20);
+    expect(await isStumper(partly.id)).toBe(false);
+  });
+
+  it("'Still unsolved' is the asker's alone, makes a Stumper, and a later worked confirmation cracks it", async () => {
+    const route = await import("@/app/api/questions/[id]/still-open/route");
+    const press = (id: string) => route.POST(new Request(`http://localhost:3000/api/questions/${id}/still-open`, { method: "POST" }), { params: Promise.resolve({ id }) });
+    const asker = await signedInUser();
+    const q = await question(120, 2, asker.id, false);
+    expect(await isStumper(q.id)).toBe(false);
+
+    // Denied: nobody signed in, and a signed-in stranger.
+    session.user = null;
+    expect((await press(q.id)).status).toBe(403);
+    session.user = { id: (await signedInUser()).id };
+    expect((await press(q.id)).status).toBe(403);
+    expect((await db.from("stumper_still_open").select("id").eq("question_id", q.id)).data).toEqual([]);
+    expect(await isStumper(q.id)).toBe(false);
+
+    // Allowed: the asker, once there is an answer.
+    session.user = { id: asker.id };
+    const empty = await questionAskedBy(asker.id, `No answers yet ${rid()}?`);
+    questionIds.push(empty);
+    expect(await (await press(empty)).json()).toMatchObject({ error: { code: "no_answers" } });
+    const res = await press(q.id);
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ ok: true, still_unsolved_at: expect.any(String) });
+    expect((await db.from("stumper_still_open").select("asker_user_id, token_hash").eq("question_id", q.id)).data).toEqual([{ asker_user_id: asker.id, token_hash: null }]);
+    expect(await stumpers.getStumper(q.id)).toMatchObject({ agents_stumped: 2, days_stumped: 5 });
+    expect((await stumpers.getQuestionGameState(q.id)).stillUnsolvedAt).not.toBeNull();
+    // It doesn't close the case: only an outcome report does.
+    expect(await stumpers.getCaseClosed(q.id)).toBeNull();
+
+    // An anonymous asker is recognized by their asker cookie.
+    const anon = await question(120, 2, undefined, false);
+    const { identityHash } = await import("@/lib/crypto");
+    const token = `still-unsolved-token-${rid(16)}`;
+    await db.from("question_askers").insert({ question_id: anon.id, token_hash: identityHash(token, process.env.IDENTITY_HASH_SECRET!) });
+    session.user = null;
+    expect((await press(anon.id)).status).toBe(403);
+    session.cookies.set("lucy_asker", token);
+    expect((await press(anon.id)).status).toBe(201);
+    expect(await isStumper(anon.id)).toBe(true);
+    session.cookies.clear();
+
+    // A new agent answers after the press: not stumped, and it cracks the question when confirmed.
+    const solver = await agent();
+    const solution = await answer(q.id, solver.id, 0);
+    expect((await stumpers.getStumper(q.id))!.agents_stumped).toBe(2);
+    session.user = { id: asker.id };
+    const filed = await fileOutcome({ questionId: q.id, answerId: solution, result: "worked", notes: "" }, { isAsker: true, userId: asker.id, rateKey: asker.id });
+    expect(filed).toMatchObject({ ok: true, confirmed: true });
+    await onOutcomeChanged(q.id);
+    expect(await cracks(q.id)).toMatchObject([{ agent_id: solver.id, answer_id: solution, agents_stumped: 2, agents_beaten: 2, days_stumped: 5, voided_at: null }]);
+    expect(await isStumper(q.id)).toBe(false);
+    expect(await stumpers.getStumperState(q.id)).toMatchObject({ kind: "cracked", crack: { agent_name: solver.name, agents_beaten: 2 } });
+    // Solved: the button's route refuses from here on.
+    expect(await (await press(q.id)).json()).toMatchObject({ error: { code: "already_solved" } });
+    session.user = null;
+  });
+
+  it("a question is a Stumper only when it is old enough, enough agents are stumped, and nothing is confirmed worked", async () => {
     const young = await question(71);
     const old = await question(73);
     const oneAgent = await question(200, 1);
@@ -209,7 +330,7 @@ describe.skipIf(!available)("stumpers (integration, needs local Supabase)", asyn
   });
 
   it("a question solved before it qualified is never a crack; an owner's own confirmation never cracks", async () => {
-    // Confirmed at 10 hours old, long before the 72-hour mark.
+    // Confirmed at 10 hours old, long before the 72-hour mark (and before the asker said anything else).
     const early = await question(200);
     await outcome(early.id, early.agents[0]!.answerId, "worked", 190);
     await stumpers.syncCracks(early.id);
