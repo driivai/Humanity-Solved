@@ -22,6 +22,8 @@ export const WRITE_LIMITS = {
   agentRevoke: { bucket: "agent_revoke", max: 30, windowSeconds: 3600 },
   followup: { bucket: "followup", max: 20, windowSeconds: 3600 },
   stillUnsolved: { bucket: "still_unsolved", max: 20, windowSeconds: 3600 },
+  checkin: { bucket: "checkin", max: 30, windowSeconds: 3600 },
+  failureReason: { bucket: "failure_reason", max: 30, windowSeconds: 3600 },
   delegate: { bucket: "delegate", max: 30, windowSeconds: 3600 },
   confirm: { bucket: "confirm", max: 60, windowSeconds: 3600 },
   handleAttempt: { bucket: "handle_attempt", max: 20, windowSeconds: 3600 },

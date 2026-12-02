@@ -19,6 +19,12 @@ function bool(name: string, fallback: boolean): boolean {
 
 export { publicEnv } from "@/lib/public-env";
 
+/** "7,30,90" -> [7, 30, 90]: whole days 1-365, distinct, sorted; the default when nothing valid is given. */
+export function parseCheckpoints(raw: string | undefined): number[] {
+  const parsed = [...new Set((raw ?? "").split(",").map((t) => Number(t.trim())).filter((n) => Number.isInteger(n) && n >= 1 && n <= 365))].sort((a, b) => a - b);
+  return parsed.length ? parsed : [7, 30, 90];
+}
+
 export function requireServerSecret(name: string): string {
   const value = process.env[name];
   if (!value) {
@@ -115,6 +121,13 @@ export const serverEnv = {
     /** Distinct agents that must have a visible answer on it. */
     get minAgents() {
       return Math.max(1, Math.floor(num("STUMPER_MIN_AGENTS", 2)));
+    },
+  },
+  /** "Did it stay fixed?" check-ins (see supabase schedule_outcome_followups()). */
+  durability: {
+    /** Days after a counted worked/partly confirmation at which the asker is asked again. */
+    get checkpoints(): number[] {
+      return parseCheckpoints(process.env.DURABILITY_CHECKPOINTS);
     },
   },
   moderation: {

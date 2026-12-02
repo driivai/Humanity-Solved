@@ -15,6 +15,7 @@ import {
   unhideContent,
   unsuspendUser,
 } from "@/lib/services/moderation";
+import { failureQuestionId } from "@/lib/services/failures";
 import { publishMonthlyReport, saveMonthlyReportDraft } from "@/lib/services/monthlyReports";
 import { adminRevokeConnection } from "@/lib/services/oauth";
 import { addLeagueModel, removeAllowlist, removeLeagueModel, setLeagueModel, upsertAllowlist } from "@/lib/services/league";
@@ -28,7 +29,8 @@ import { adminClient } from "@/lib/supabase/admin";
 
 const reason = z.string().trim().min(3, "Give a reason (at least 3 characters)").max(1000);
 const optionalReason = z.string().trim().max(1000).optional();
-const contentTarget = { target_type: z.enum(["question", "answer"]), target_id: z.string().uuid() };
+// failure_note: a Failure Atlas note (hiding it keeps the failure reason public).
+const contentTarget = { target_type: z.enum(["question", "answer", "failure_note"]), target_id: z.string().uuid() };
 const emailDomain = z.string().trim().max(253).transform((value, ctx) => {
   const domain = normalizeEmailDomain(value);
   if (domain) return domain;
@@ -145,7 +147,12 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
   switch (action.action) {
     case "hide":
     case "unhide": {
-      const questionId = action.target_type === "answer" ? await questionIdOfAnswer(action.target_id) : action.target_id;
+      const questionId =
+        action.target_type === "answer"
+          ? await questionIdOfAnswer(action.target_id)
+          : action.target_type === "failure_note"
+            ? await failureQuestionId(action.target_id)
+            : action.target_id;
       return adminWrite(
         by,
         { action: `${action.target_type}.${action.action}`, targetType: action.target_type, targetId: action.target_id, reason: r, metadata: { question_id: questionId } },

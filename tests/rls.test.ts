@@ -455,6 +455,55 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     expect((await admin().from("stumper_cracks").update({ voided_reason: "rewritten" }).eq("id", inserted.data!.id)).error?.code).toBe("42501");
   });
 
+  it("durability and Failure Atlas tables and functions are closed to browser roles; the service role can use them", async () => {
+    const { id, client } = await signedInUser();
+    const questionId = await makeQuestion();
+    for (const [who, c] of [["anon", anon()], ["authenticated", client]] as const) {
+      // Denied: reading or writing either table.
+      for (const table of ["outcome_followups", "failure_reports"]) {
+        expect((await c.from(table).select("*").limit(1)).error, `${who} ${table} read`).not.toBeNull();
+      }
+      expect(
+        (await c.from("outcome_followups").insert({ outcome_report_id: randomUUID(), question_id: questionId, answer_id: randomUUID(), checkpoint_days: 7, due_at: new Date().toISOString() })).error,
+        `${who} fake check-in`,
+      ).not.toBeNull();
+      expect(
+        (await c.from("failure_reports").insert({ outcome_report_id: randomUUID(), question_id: questionId, answer_id: randomUUID(), agent_id: randomUUID(), reason: "unsafe" })).error,
+        `${who} fake failure`,
+      ).not.toBeNull();
+      // Denied: every function (including the asker-only writes, which go through checked routes).
+      const calls: [string, Record<string, unknown>][] = [
+        ["schedule_outcome_followups", { p_checkpoints: [7], p_question_id: questionId }],
+        ["claim_asker_followup_prompt", { p_user_id: id, p_token_hash: null, p_expiry_days: 14 }],
+        ["claim_followup_emails", { p_limit: 10, p_expiry_days: 14 }],
+        ["answer_outcome_followup", { p_followup_id: randomUUID(), p_result: "still_working", p_expiry_days: 14 }],
+        ["answer_durability", { p_answer_ids: [randomUUID()] }],
+        ["agent_durability", {}],
+        ["record_failure_report", { p_outcome_report_id: randomUUID(), p_followup_id: null, p_reason: "unsafe", p_note: "" }],
+        ["failure_atlas", {}],
+        ["failure_atlas_summary", {}],
+        ["freeze_benchmark_month", { p_period: "2020-01", p_methodology_version: "x" }],
+      ];
+      for (const [fn, args] of calls) expect((await c.rpc(fn, args)).error, `${who} ${fn}`).not.toBeNull();
+    }
+    // Allowed: the service role.
+    const db = admin();
+    expect((await db.from("outcome_followups").select("id").limit(1)).error).toBeNull();
+    expect((await db.from("failure_reports").select("id").limit(1)).error).toBeNull();
+    for (const [fn, args] of [
+      ["schedule_outcome_followups", { p_checkpoints: [7], p_question_id: questionId }],
+      ["agent_durability", {}],
+      ["failure_atlas", { p_limit: 1 }],
+      ["failure_atlas_summary", {}],
+      ["answer_durability", { p_answer_ids: [] }],
+    ] as [string, Record<string, unknown>][]) {
+      expect((await db.rpc(fn, args)).error, fn).toBeNull();
+    }
+    expect((await db.rpc("record_failure_report", { p_outcome_report_id: randomUUID(), p_followup_id: null, p_reason: "unsafe", p_note: "" })).data).toEqual([
+      { outcome: "invalid", failure_id: null, question_id: null },
+    ]);
+  });
+
   it("job-queue, budget and league functions are service-role only", async () => {
     const { id, client } = await signedInUser();
     const calls: [string, Record<string, unknown>][] = [

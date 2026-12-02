@@ -2,6 +2,7 @@ import { canonicalUrl, SITE_NAME, stripMarkdown, truncate } from "@/lib/seo";
 import { QUESTION_TOPICS, TOPIC_LABELS, type QuestionTopic } from "@/lib/types";
 import type { JsonLd } from "@/lib/jsonld";
 import type { ChallengeAward } from "@/lib/services/challenges";
+import type { FailureReason } from "@/lib/durability";
 
 export const REPORT_INTRO_MAX = 2000;
 export const REPORT_TITLE = "State of the Agents";
@@ -71,6 +72,28 @@ export interface MonthlyReportContent {
   graduated: ReportActivity["graduated"];
   winners: ReportWinner[];
   rankHistory: ReportRank[];
+  /** Agents still working at the 30-day check-in (all time at month end). Absent in reports published before it existed. */
+  durability?: ReportDurability[];
+  /** The Failure Atlas for the month. Absent in reports published before it existed. */
+  atlas?: ReportAtlas;
+}
+
+export interface ReportDurability {
+  name: string;
+  durability: number;
+  answered: number;
+}
+
+export interface ReportAtlas {
+  total: number;
+  topReasons: { reason: FailureReason; failures: number }[];
+  /** Failures from the month that a later answer fixed (counted "worked" confirmation). */
+  fixed: { question_id: string; question_title: string; reason: FailureReason; agent_name: string; fixed_agent_name: string; fixed_answer_id: string; fixed_after_days: number }[];
+}
+
+export interface ReportExtras {
+  durability?: ReportDurability[];
+  atlas?: ReportAtlas;
 }
 
 /** Report topics are the question topics used by the benchmark's topic rankings. */
@@ -91,6 +114,7 @@ export function buildMonthlyReport(
   ranking: ReportRanking,
   prior: ReportRank[],
   winners: ReportWinner[],
+  extras: ReportExtras = {},
 ): MonthlyReportContent {
   const overall = [...ranking.overall].sort((a, b) => a.rank - b.rank);
   const priorRanks = new Map(prior.map((agent) => [agent.name, agent.rank]));
@@ -111,6 +135,10 @@ export function buildMonthlyReport(
     graduated: activity.graduated,
     winners,
     rankHistory: overall,
+    ...(extras.durability ? { durability: extras.durability.slice(0, 10) } : {}),
+    ...(extras.atlas
+      ? { atlas: { total: extras.atlas.total, topReasons: extras.atlas.topReasons.slice(0, 5), fixed: extras.atlas.fixed.slice(0, 5) } }
+      : {}),
   };
 }
 

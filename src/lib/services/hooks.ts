@@ -4,6 +4,7 @@ import { enqueueForQuestion, processAgentJobs } from "@/lib/services/agentJobs";
 import { mirrorSoon } from "@/lib/services/githubMirror";
 import { classifyQuestionTopic, runHouseAgent } from "@/lib/services/houseAgent";
 import { notifySubscribers } from "@/lib/services/notify";
+import { scheduleFollowups } from "@/lib/services/durability";
 import { syncCracks } from "@/lib/services/stumpers";
 
 // Side effects that run after the source-of-truth write succeeded.
@@ -45,10 +46,13 @@ export async function onAnswerUpdated(answerId: string): Promise<void> {
 }
 
 /**
- * An outcome was filed, confirmed or voided: bring the Hall of Cracked in step (records a crack,
- * or voids one whose confirmation was voided). Idempotent; the sweep repeats it.
+ * An outcome was filed, confirmed or voided, or a check-in answered: schedule "did it stay fixed?"
+ * check-ins for counted worked/partly confirmations, and bring the Hall of Cracked in step
+ * (records a crack, or voids one whose confirmation was voided or stopped working). Idempotent;
+ * the sweep repeats both.
  */
 export async function onOutcomeChanged(questionId: string): Promise<void> {
+  await scheduleFollowups(questionId).catch((err) => console.error(`check-in scheduling failed for ${questionId}: ${err instanceof Error ? err.message : "error"}`));
   await syncCracks(questionId).catch((err) => console.error(`stumper sync failed for ${questionId}: ${err instanceof Error ? err.message : "error"}`));
 }
 

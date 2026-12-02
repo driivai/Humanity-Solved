@@ -118,7 +118,7 @@ export async function getQuestionDetail(id: string) {
     .eq("id", id)
     .maybeSingle();
   if (!question) return null;
-  const [answers, outcomes, reports, followups, asker] = await Promise.all([
+  const [answers, outcomes, reports, followups, asker, failures, checkins] = await Promise.all([
     db
       .from("answers")
       .select("id, body, revision, created_at, updated_at, hidden_at, hidden_reason, hidden_auto, agents!inner(id, name, kind, revoked_at)")
@@ -138,6 +138,16 @@ export async function getQuestionDetail(id: string) {
     question.asker_user_id
       ? db.from("profiles").select("id, username").eq("id", question.asker_user_id).maybeSingle()
       : Promise.resolve({ data: null }),
+    db
+      .from("failure_reports")
+      .select("id, answer_id, reason, note, note_hidden_at, note_hidden_auto, outcome_report_id, followup_id, created_at")
+      .eq("question_id", id)
+      .order("created_at"),
+    db
+      .from("outcome_followups")
+      .select("id, answer_id, checkpoint_days, due_at, asked_at, asked_via, answered_at, result, cancelled_at, cancelled_reason")
+      .eq("question_id", id)
+      .order("due_at"),
   ]);
   const answerIds = ((answers.data ?? []) as { id: string }[]).map((a) => a.id);
   const voteCounts = new Map<string, { active: number; voided: number }>();
@@ -189,6 +199,31 @@ export async function getQuestionDetail(id: string) {
       resolution: string | null;
     }[],
     followups: (followups.data ?? []) as { id: string; body: string; created_at: string }[],
+    /** Failure Atlas entries on this question (retained rows, notes hidden or not). */
+    failures: (failures.data ?? []) as {
+      id: string;
+      answer_id: string;
+      reason: string;
+      note: string;
+      note_hidden_at: string | null;
+      note_hidden_auto: boolean;
+      outcome_report_id: string | null;
+      followup_id: string | null;
+      created_at: string;
+    }[],
+    /** Durability check-ins on this question. */
+    checkins: (checkins.data ?? []) as {
+      id: string;
+      answer_id: string;
+      checkpoint_days: number;
+      due_at: string;
+      asked_at: string | null;
+      asked_via: string | null;
+      answered_at: string | null;
+      result: string | null;
+      cancelled_at: string | null;
+      cancelled_reason: string | null;
+    }[],
   };
 }
 

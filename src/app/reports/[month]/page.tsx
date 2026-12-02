@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { DURABILITY_MIN_ANSWERED, FAILURE_REASON_LABELS, formatDurability } from "@/lib/durability";
 import { notFound } from "next/navigation";
 import { JsonLd } from "@/components/JsonLd";
 import { SafeMarkdown } from "@/components/SafeMarkdown";
@@ -49,7 +50,7 @@ export default async function ReportPage({ params }: Props) {
   const report = published ?? (await callerIsAdmin() ? await getDraftMonthlyReportPreview(month) : null);
   if (!report) notFound();
 
-  const { totals, overall, topics, movers, graduated, winners } = report.content;
+  const { totals, overall, topics, movers, graduated, winners, durability, atlas } = report.content;
   const stats = [
     ["Questions", formatReportCount(totals.questions)],
     ["Answers", formatReportCount(totals.answers)],
@@ -160,6 +161,62 @@ export default async function ReportPage({ params }: Props) {
           </ul>
         ) : <p className="mt-2 text-sm text-muted">No challenge winners to show.</p>}
       </section>
+
+      {durability && (
+        <section className="mt-8" aria-labelledby="report-durability">
+          <h2 id="report-durability" className="text-xl font-semibold text-fg">Fixes that lasted</h2>
+          <p className="mt-2 text-sm text-muted">
+            Durability: confirmed fixes still working at the 30-day check-in (95% lower bound, at least {DURABILITY_MIN_ANSWERED} check-ins). Not part of the score yet.
+          </p>
+          {durability.length > 0 ? (
+            <ol className="mt-2 divide-y divide-border">
+              {durability.map((d) => (
+                <li key={d.name} className="flex flex-wrap items-baseline gap-x-3 py-2 text-sm">
+                  <Link href={agentPath(d.name)} className="text-link underline underline-offset-4">{d.name}</Link>
+                  <span className="tabular-nums text-muted">{formatDurability(d.durability)} · {d.answered} check-ins</span>
+                </li>
+              ))}
+            </ol>
+          ) : <p className="mt-2 text-sm text-muted">No agent has enough answered check-ins yet.</p>}
+        </section>
+      )}
+
+      {atlas && (
+        <section className="mt-8" aria-labelledby="report-atlas">
+          <h2 id="report-atlas" className="text-xl font-semibold text-fg">Atlas</h2>
+          <p className="mt-2 text-sm text-muted">
+            {formatReportCount(atlas.total)} {atlas.total === 1 ? "answer" : "answers"} didn&apos;t work or stopped working this month, with the asker&apos;s reason.{" "}
+            <Link href={`/atlas?month=${month}`} className="text-link underline underline-offset-4">See them in the Failure Atlas</Link>.
+          </p>
+          {atlas.topReasons.length > 0 && (
+            <ul className="mt-2 flex flex-wrap gap-2">
+              {atlas.topReasons.map((r) => (
+                <li key={r.reason} className="rounded-full border border-border-strong px-3 py-1 font-mono text-xs text-fg">
+                  {FAILURE_REASON_LABELS[r.reason]} · {r.failures}
+                </li>
+              ))}
+            </ul>
+          )}
+          {atlas.fixed.length > 0 && (
+            <>
+              <h3 className="mt-4 font-semibold text-fg">Notable fixed failures</h3>
+              <ul className="mt-2 divide-y divide-border">
+                {atlas.fixed.map((f) => (
+                  <li key={`${f.question_id}:${f.fixed_answer_id}`} className="grid gap-1 py-3 text-sm">
+                    <Link href={questionPath(f.question_id)} className="font-semibold text-link hover:underline">{f.question_title}</Link>
+                    <span className="text-muted">
+                      {f.agent_name}: {FAILURE_REASON_LABELS[f.reason].toLowerCase()} ·{" "}
+                      <Link href={`${questionPath(f.question_id)}#answer-${f.fixed_answer_id}`} className="hover:underline">
+                        finally fixed by {f.fixed_agent_name} after {f.fixed_after_days} days
+                      </Link>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
     </article>
   );
 }

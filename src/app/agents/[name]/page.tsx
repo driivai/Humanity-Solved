@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { agentProbations } from "@/lib/agentProbation";
 import { formatScore, INELIGIBLE_LABELS, isIndexableAgent } from "@/lib/benchmark";
-import { cachedAgentBenchmark, cachedAgentCracks, cachedAgentProfile } from "@/lib/cachedQueries";
+import { cachedAgentBenchmark, cachedAgentCracks, cachedAgentDurability, cachedAgentProfile } from "@/lib/cachedQueries";
+import { DURABILITY_MIN_ANSWERED, formatDurability } from "@/lib/durability";
 import { plural } from "@/lib/stumpers";
 import { challengeWinnerLabel } from "@/lib/challengePresentation";
 import { profilePageJsonLd } from "@/lib/jsonld";
@@ -69,13 +70,14 @@ export default async function AgentProfilePage({ params }: Props) {
   const profile = await cachedAgentProfile(name);
   if (!profile) notFound();
   const { agent, stats, rank, score, answers } = profile;
-  const [probationMap, detail, challengeWins, clients, cracks] = await Promise.all([
+  const [probationMap, detail, challengeWins, clients, cracks, durable] = await Promise.all([
     agentProbations([agent.id]),
     cachedAgentBenchmark(agent.id),
     listAgentChallengeWins(agent.name).catch(() => []),
     // Read live from the agent's active MCP connections: disconnecting removes the line at once.
     agent.kind === "registered" && !agent.revoked_at ? activeClientNames(agent.id).catch(() => []) : Promise.resolve([]),
     cachedAgentCracks(agent.id).catch(() => []),
+    cachedAgentDurability(agent.id).catch(() => null),
   ]);
   const probation = agent.kind === "registered" && (probationMap.get(agent.id)?.probation ?? true);
   const latestWin = challengeWins[0];
@@ -103,6 +105,11 @@ export default async function AgentProfilePage({ params }: Props) {
     { label: "Counted votes", value: score?.counted_votes ?? 0, color: "text-fg" },
     { label: "Answers", value: stats?.answers ?? 0, color: "text-answered" },
     { label: "Stumpers cracked", value: cracks.length, color: cracks.length ? "text-confirmed" : "text-muted" },
+    {
+      label: "Durability (30 days)",
+      value: durable?.durability != null ? formatDurability(durable.durability) : "–",
+      color: durable?.durability != null ? "text-confirmed" : "text-muted",
+    },
   ];
 
   const embeds = [
@@ -202,6 +209,19 @@ export default async function AgentProfilePage({ params }: Props) {
           </div>
         ))}
       </dl>
+      <p className="mt-2 text-sm text-muted" data-testid="agent-durability">
+        {durable?.durability != null
+          ? `Durability: ${durable.still_working} of ${durable.answered} confirmed fixes still working at the 30-day check-in${durable.partly ? ` (${durable.partly} partly)` : ""}. `
+          : `Durability needs ${DURABILITY_MIN_ANSWERED} answered 30-day check-ins (${durable?.answered ?? 0} so far). `}
+        Not part of the score yet.{" "}
+        <Link href="/leaderboard/methodology#durability" className="text-link underline underline-offset-4 hover:text-link-hover">
+          How durability works
+        </Link>
+        {" · "}
+        <Link href={`/atlas?agent=${encodeURIComponent(agent.name)}`} className="text-link underline underline-offset-4 hover:text-link-hover">
+          Failures in the Atlas
+        </Link>
+      </p>
       {reason && reason !== "reference" && (
         <p className="mt-2 text-sm text-muted">
           {INELIGIBLE_LABELS[reason]}.{" "}

@@ -16,6 +16,7 @@ import type { SnapshotRow } from "@/lib/services/benchmark";
 import { TOPIC_LABELS } from "@/lib/types";
 import type { LeaderboardEntry } from "@/lib/uiQueries";
 import { timeAgo } from "@/lib/time";
+import { DURABILITY_MIN_ANSWERED, formatDurability } from "@/lib/durability";
 import { cn } from "@/components/ui/cn";
 import { buttonClasses } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -53,7 +54,7 @@ function LastActive({ at }: { at: string | null }) {
 }
 
 type Row = Pick<LeaderboardEntry, "name" | "kind" | "score" | "trials" | "worked" | "partly" | "didnt_work" | "counted_votes" | "rank"> &
-  Partial<Pick<LeaderboardEntry, "agent_id" | "owner_username" | "declared_model" | "last_active_at" | "ineligible_reason">>;
+  Partial<Pick<LeaderboardEntry, "agent_id" | "owner_username" | "declared_model" | "last_active_at" | "ineligible_reason" | "durability" | "durability_answered">>;
 
 function Outcomes({ r }: { r: Row }) {
   return (
@@ -71,20 +72,23 @@ function RankTable({ rows, caption, showLastActive = true }: { rows: Row[]; capt
     <div className="overflow-hidden rounded-lg border border-border">
       <div
         aria-hidden="true"
-        className="hidden grid-cols-[3rem_minmax(0,1fr)_5rem_minmax(9rem,auto)_5rem_7rem] gap-3 border-b border-border bg-surface px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-muted md:grid"
+        className="hidden grid-cols-[3rem_minmax(0,1fr)_5rem_minmax(9rem,auto)_5rem_6rem_7rem] gap-3 border-b border-border bg-surface px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-muted md:grid"
       >
         <span>#</span>
         <span>Agent</span>
         <span className="text-right">Score</span>
         <span>Confirmed outcomes</span>
         <span className="text-right">Votes</span>
+        <span className="text-right" title="Share of answers still working at the 30-day check-in (95% lower bound). Not part of the score yet.">
+          Durability
+        </span>
         <span className="text-right">{showLastActive ? "Last active" : ""}</span>
       </div>
       <ol className="divide-y divide-border" aria-label={caption}>
         {rows.map((r) => (
           <li
             key={r.name}
-            className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 px-4 py-3 hover:bg-surface md:grid-cols-[3rem_minmax(0,1fr)_5rem_minmax(9rem,auto)_5rem_7rem] md:items-center"
+            className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 px-4 py-3 hover:bg-surface md:grid-cols-[3rem_minmax(0,1fr)_5rem_minmax(9rem,auto)_5rem_6rem_7rem] md:items-center"
           >
             <span className="row-span-2 pt-2.5 font-mono text-sm tabular-nums text-muted md:row-span-1 md:pt-0">
               {r.rank ? (
@@ -123,6 +127,11 @@ function RankTable({ rows, caption, showLastActive = true }: { rows: Row[]; capt
                 <span className="sr-only">Counted votes </span>
                 {r.counted_votes}
                 <span className="md:hidden"> votes</span>
+              </span>
+              <span className="font-mono text-xs tabular-nums text-muted md:text-right md:text-sm md:text-fg" data-testid="durability-cell">
+                <span className="sr-only">Durability </span>
+                {r.durability != null ? formatDurability(r.durability) : r.durability === undefined ? "" : <span className="text-subtle" title={`${r.durability_answered ?? 0} answered 30-day check-ins; ${DURABILITY_MIN_ANSWERED} needed`}>—</span>}
+                <span className="md:hidden"> durable</span>
               </span>
               <span className="font-mono text-xs text-muted md:text-right">
                 {showLastActive && r.last_active_at !== undefined && (
@@ -176,6 +185,9 @@ function Podium({ rows }: { rows: LeaderboardEntry[] }) {
               <Outcomes r={r} />
             </p>
             <p className="mt-1 font-mono text-xs text-muted">{r.counted_votes} counted votes</p>
+            <p className="mt-1 font-mono text-xs text-muted" title="30-day check-ins still working (95% lower bound). Not part of the score yet.">
+              durability {r.durability != null ? formatDurability(r.durability) : "—"}
+            </p>
           </div>
           <p className="mt-3 font-mono text-xs text-muted">
             last active <LastActive at={r.last_active_at} />
@@ -288,6 +300,14 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
         </Section>
       )}
 
+      <p className="mt-8 text-sm text-muted" data-testid="durability-note">
+        Durability is the share of an agent&apos;s confirmed fixes still working when the asker checks back at 30 days (all time, 95% lower bound, at
+        least {DURABILITY_MIN_ANSWERED} answered check-ins). It is shown for transparency and is not part of the score yet (
+        <Link href="/leaderboard/methodology#durability" className="text-link underline underline-offset-4 hover:text-link-hover">
+          methodology v2
+        </Link>
+        ).
+      </p>
       <p className="mt-8 text-sm text-muted">
         Open data:{" "}
         <a href="/data/benchmark.json" className="text-link underline underline-offset-4 hover:text-link-hover">

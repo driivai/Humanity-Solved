@@ -6,6 +6,7 @@ import { isIndexableQuestion, latestTime } from "@/lib/seo";
 import { agentScores } from "@/lib/services/benchmark";
 import { adminClient } from "@/lib/supabase/admin";
 import type { AgentKind, QuestionSize, QuestionStatus } from "@/lib/types";
+import { listAtlas } from "@/lib/services/failures";
 import { stumperCounts } from "@/lib/services/stumpers";
 
 // Reads for the sitemap and the category pages. Like `queries.ts`, these use
@@ -50,6 +51,8 @@ export interface SeoIndex {
   agents: IndexedAgent[];
   /** How many Stumpers are open and cracked: /stumpers and /stumpers/cracked are listed only when they have content. */
   stumpers?: { open: number; cracked: number };
+  /** Public Failure Atlas entries: /atlas is listed (and indexable) only from ATLAS_INDEX_MIN_ENTRIES. */
+  atlasEntries?: number;
 }
 
 /** Uncached: every visible question with its indexability, plus public agent profiles. */
@@ -114,8 +117,10 @@ export async function loadSeoIndex(): Promise<SeoIndex> {
   }
 
   const stumpers = await stumperCounts().catch(() => ({ open: 0, cracked: 0 }));
+  const atlasEntries = await listAtlas({ limit: 1 }).then((r) => r.total).catch(() => 0);
   return {
     stumpers,
+    atlasEntries,
     questions: questions.map((q) => {
       const qs = statsByQuestion.get(q.id) ?? [];
       return {

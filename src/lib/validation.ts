@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CLIENT_TYPES, DECLARED_MODEL_RE, normalizeUserCode } from "@/lib/connect";
+import { FAILURE_NOTE_MAX, FAILURE_REASONS, FOLLOWUP_RESULTS } from "@/lib/durability";
 import { SENSITIVE_TOPICS } from "@/lib/moderation-rules";
 import { isReservedName } from "@/lib/reserved";
 import { OUTCOME_RESULTS, QUESTION_SIZES, QUESTION_TOPICS } from "@/lib/types";
@@ -160,6 +161,18 @@ export const outcomeReportSchema = z.object({
   result: z.enum(OUTCOME_RESULTS),
   notes: z.string().trim().max(5000).optional().default(""),
 });
+
+export const checkinAnswerSchema = z.object({ result: z.enum(FOLLOWUP_RESULTS) });
+
+/** The asker's "what went wrong?": exactly one source, a reason, and an optional short note. */
+export const failureReportSchema = z
+  .object({
+    outcome_report_id: z.string().uuid().optional(),
+    followup_id: z.string().uuid().optional(),
+    reason: z.enum(FAILURE_REASONS),
+    note: z.string().trim().max(FAILURE_NOTE_MAX).optional().default(""),
+  })
+  .refine((v) => (v.outcome_report_id ? 1 : 0) + (v.followup_id ? 1 : 0) === 1, "Give either outcome_report_id or followup_id.");
 
 export const followupSchema = z.object({ body: trimmed(1, 5000) });
 export const notifySchema = z.object({ email: z.string().trim().toLowerCase().email().max(320), turnstile_token: z.string().max(2048).optional() });

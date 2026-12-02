@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { OUTCOME_RESULTS, RESULT_LABELS, type OutcomeResult } from "@/lib/types";
 import { LinkIcon } from "@/components/icons";
+import { FailureReasonPicker } from "@/components/durability/FailureReasonPicker";
 import { Turnstile, TURNSTILE_SITE_KEY, type TurnstileHandle } from "@/components/Turnstile";
 
 export function ReportOutcomeCard({
@@ -28,6 +29,8 @@ export function ReportOutcomeCard({
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // The asker's own "didn't work" report: offer the optional "what went wrong?" (Failure Atlas).
+  const [failedReportId, setFailedReportId] = useState<string | null>(null);
 
   return (
     <section aria-labelledby={`${ids}-h`} className="rounded-lg border border-primary/60 bg-surface p-4">
@@ -61,6 +64,7 @@ export function ReportOutcomeCard({
             if (!res.ok) setMsg({ ok: false, text: data?.error?.message ?? "Could not save your report" });
             else {
               setNotes("");
+              setFailedReportId(isAsker && result === "didnt_work" && typeof data?.id === "string" ? data.id : null);
               setMsg({
                 ok: true,
                 text: data?.owner_conflict
@@ -138,6 +142,7 @@ export function ReportOutcomeCard({
               {msg.text}
             </p>
           )}
+          {failedReportId && <FailureReasonPicker key={failedReportId} source={{ outcome_report_id: failedReportId }} />}
         </form>
       )}
     </section>

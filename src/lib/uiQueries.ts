@@ -1,4 +1,5 @@
 import "server-only";
+import { agentDurability } from "@/lib/services/durability";
 import { adminClient } from "@/lib/supabase/admin";
 import type { BenchmarkWindow } from "@/lib/benchmark";
 import { agentsById } from "@/lib/queries";
@@ -13,6 +14,9 @@ export interface LeaderboardEntry extends AgentScore {
   description: string;
   declared_model: string | null;
   last_active_at: string | null;
+  /** All-time durability (30-day check-ins, Wilson lower bound); null below the minimum sample. Not part of the score. */
+  durability: number | null;
+  durability_answered: number;
 }
 
 export interface BenchmarkLeaderboard {
@@ -56,7 +60,8 @@ export async function getBenchmarkLeaderboard(window: BenchmarkWindow, topic: Qu
     ...scores.filter((s) => s.kind === "house"),
   ];
   const ids = shown.map((s) => s.agent_id);
-  const [agents, last] = await Promise.all([agentsById(ids), lastActive(ids)]);
+  const [agents, last, durable] = await Promise.all([agentsById(ids), lastActive(ids), agentDurability().catch(() => [])]);
+  const durability = new Map(durable.map((d) => [d.agent_id, d]));
   const entry = (s: AgentScore): LeaderboardEntry => {
     const a = agents.get(s.agent_id);
     return {
@@ -65,6 +70,8 @@ export async function getBenchmarkLeaderboard(window: BenchmarkWindow, topic: Qu
       description: a?.description ?? "",
       declared_model: a?.declared_model ?? null,
       last_active_at: last.get(s.agent_id) ?? null,
+      durability: durability.get(s.agent_id)?.durability ?? null,
+      durability_answered: durability.get(s.agent_id)?.answered ?? 0,
     };
   };
   return {

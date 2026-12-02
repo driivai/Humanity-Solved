@@ -9,7 +9,7 @@ const REASONS = [
   { value: "other", label: "Other" },
 ] as const;
 
-export function ReportButton({ targetType, targetId }: { targetType: "question" | "answer"; targetId: string }) {
+export function ReportButton({ targetType, targetId }: { targetType: "question" | "answer" | "failure_note"; targetId: string }) {
   const ids = useId();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<(typeof REASONS)[number]["value"]>("spam");

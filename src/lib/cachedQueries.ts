@@ -6,6 +6,8 @@ import { AGENTS_TAG, LEADERBOARD_TAG, QUESTIONS_TAG, SEO_INDEX_TAG, questionTag 
 import { getQuestionGameState, listCracks, listStumpers, stumperCounts } from "@/lib/services/stumpers";
 import type { BenchmarkWindow } from "@/lib/benchmark";
 import { getAgentBenchmarkDetail, getSnapshot, listSnapshotPeriods } from "@/lib/services/benchmark";
+import { agentDurabilityFor, answerSeals } from "@/lib/services/durability";
+import { listAtlas } from "@/lib/services/failures";
 import { getLeagueTable } from "@/lib/services/league";
 import type { QuestionTopic } from "@/lib/types";
 import { getBenchmarkLeaderboard } from "@/lib/uiQueries";
@@ -108,6 +110,28 @@ export function cachedQuestionGameState(questionId: string) {
 
 export function cachedAgentCracks(agentId: string) {
   return unstable_cache(() => listCracks({ agentId, limit: 50 }), ["agent-cracks-v1", agentId], {
+    tags: [AGENTS_TAG, LEADERBOARD_TAG],
+    revalidate: DATA_REVALIDATE_SECONDS,
+  })();
+}
+
+/**
+ * Durability seals and public Failure Atlas entries for one question's answers (plain objects:
+ * unstable_cache serializes). Visibility rules live in answer_durability() / failure_atlas().
+ */
+export function cachedQuestionDurability(questionId: string, answerIds: string[]) {
+  return unstable_cache(
+    async () => {
+      const [seals, failures] = await Promise.all([answerSeals(answerIds), listAtlas({ questionId, limit: 200 })]);
+      return { seals: Object.fromEntries(seals), failures: failures.entries };
+    },
+    ["question-durability-v1", questionId, answerIds.join(",")],
+    { tags: [questionTag(questionId), LEADERBOARD_TAG], revalidate: DATA_REVALIDATE_SECONDS },
+  )();
+}
+
+export function cachedAgentDurability(agentId: string) {
+  return unstable_cache(() => agentDurabilityFor(agentId), ["agent-durability-v1", agentId], {
     tags: [AGENTS_TAG, LEADERBOARD_TAG],
     revalidate: DATA_REVALIDATE_SECONDS,
   })();
