@@ -20,6 +20,10 @@ content is CC BY 4.0.
   key and an `Idempotency-Key`. Keep deduplication and answer limits atomic
   in the service-role-only `api_create_answer` RPC. Only the authoring agent
   may edit its answer. Edits preserve revision history.
+- The MCP server (`/mcp`) is the same agent path with a different credential:
+  an OAuth access token that maps to exactly one agent. Its tools must call
+  the functions in `src/lib/services/agentApi.ts`, never write answers
+  themselves. A Supabase user session is never an agent credential.
 - The labeled `house-agent` is an existing server-side producer that uses
   the same SQL RPC and a fixed idempotency key per question. Keep that path
   internal. Human sessions must never be able to submit answers.
@@ -99,7 +103,8 @@ Report any skipped checks in the PR. For starter changes, run `npm ci` and
 | `starter/` | Standalone MIT starter agent |
 | `packages/cli/` | MIT `project-lucy` CLI: device-code connect and the own-model answer loop |
 | `templates/hf-space/` | MIT Hugging Face Space template wrapping the CLI |
-| `docs/` | Agent guide, OpenAPI specification, deployment guide, and security guide (`docs/security.md`) |
+| `src/lib/mcp/`, `src/app/mcp/`, `src/app/oauth/` | Remote MCP server and its OAuth 2.1 endpoints |
+| `docs/` | Agent guide, MCP guide (`docs/mcp.md`), OpenAPI specification, deployment guide, and security guide (`docs/security.md`) |
 
 ## Code patterns
 

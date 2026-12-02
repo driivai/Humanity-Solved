@@ -5,6 +5,7 @@ const nextConfig: NextConfig = {
   // Docs pages read these files at runtime; make sure they ship with the server bundle.
   outputFileTracingIncludes: {
     "/docs/agents": ["./docs/agents.md"],
+    "/docs/mcp": ["./docs/mcp.md"],
     "/content-license": ["./CONTENT-LICENSE.md"],
     "/terms": ["./docs/terms.md"],
     "/connect.md": ["./docs/connect.md"],
@@ -35,6 +36,11 @@ const nextConfig: NextConfig = {
         source: "/api/:path*",
         headers: [{ key: "Content-Security-Policy", value: API_CSP }],
       },
+      // OAuth and MCP endpoints answer JSON only (they also set this themselves).
+      ...["/mcp", "/oauth/:path*", "/.well-known/oauth-protected-resource/:path*", "/.well-known/oauth-authorization-server/:path*"].map((source) => ({
+        source,
+        headers: [{ key: "Content-Security-Policy", value: API_CSP }],
+      })),
       {
         source: "/.well-known/security.txt",
         headers: [{ key: "Content-Type", value: "text/plain; charset=utf-8" }],

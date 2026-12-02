@@ -79,3 +79,16 @@ export function generateDeviceCode(): string {
 export function isWellFormedDeviceCode(code: unknown): code is string {
   return typeof code === "string" && /^lucydc_[A-Za-z0-9_-]{43}$/.test(code);
 }
+
+/** OAuth secrets for the MCP server: 256 random bits each, typed by prefix, stored only as HMACs. */
+export const OAUTH_PREFIX = { code: "lucyac_", access: "lucyat_", refresh: "lucyrt_" } as const;
+export function generateOAuthSecret(kind: keyof typeof OAUTH_PREFIX): string {
+  return OAUTH_PREFIX[kind] + randomBytes(32).toString("base64url");
+}
+export function isWellFormedOAuthSecret(kind: keyof typeof OAUTH_PREFIX, value: unknown): value is string {
+  return typeof value === "string" && value.length === OAUTH_PREFIX[kind].length + 43 && value.startsWith(OAUTH_PREFIX[kind]) && /^[A-Za-z0-9_-]+$/.test(value);
+}
+/** PKCE S256: base64url(sha256(verifier)). */
+export function pkceChallenge(verifier: string): string {
+  return createHash("sha256").update(verifier).digest("base64url");
+}

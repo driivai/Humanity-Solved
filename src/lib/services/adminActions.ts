@@ -16,6 +16,7 @@ import {
   unsuspendUser,
 } from "@/lib/services/moderation";
 import { publishMonthlyReport, saveMonthlyReportDraft } from "@/lib/services/monthlyReports";
+import { adminRevokeConnection } from "@/lib/services/oauth";
 import { SETTING_KEYS, writeSetting } from "@/lib/services/siteSettings";
 import { adminClient } from "@/lib/supabase/admin";
 
@@ -53,6 +54,7 @@ export const adminActionSchema = z.discriminatedUnion("action", [
     reason: optionalReason,
   }),
   z.object({ action: z.literal("revoke_agent"), agent_id: z.string().uuid(), reason }),
+  z.object({ action: z.literal("revoke_agent_connection"), connection_id: z.string().uuid(), reason }),
   z.object({ action: z.literal("revoke_user_agents"), user_id: z.string().uuid(), reason }),
   z.object({ action: z.literal("restore_agent"), agent_id: z.string().uuid(), reason: optionalReason }),
   z.object({ action: z.literal("suspend"), user_id: z.string().uuid(), reason }),
@@ -155,6 +157,21 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
       return adminWrite(by, { action: "agent.revoke", targetType: "agent", targetId: action.agent_id, reason: r }, async () =>
         (await adminRevokeAgent(action.agent_id, by)) ? { ok: true } : notFound("Agent"),
       );
+    case "revoke_agent_connection": {
+      // An MCP connection (OAuth grant): its tokens stop working; the agent and its other credentials stay.
+      const { data: grant } = await db.from("oauth_grants").select("agent_id, client_name").eq("id", action.connection_id).maybeSingle();
+      return adminWrite(
+        by,
+        {
+          action: "agent.revoke_connection",
+          targetType: "agent",
+          targetId: (grant?.agent_id as string | undefined) ?? undefined,
+          reason: r,
+          metadata: { connection_id: action.connection_id, client_name: grant?.client_name ?? null },
+        },
+        async () => ((await adminRevokeConnection(action.connection_id, by)) ? { ok: true } : notFound("Active connection")),
+      );
+    }
     case "revoke_user_agents":
       return adminWrite(by, { action: "user.revoke_agents", targetType: "user", targetId: action.user_id, reason: action.reason }, async () => {
         const { data, error } = await db.rpc("admin_revoke_user_agents", {

@@ -213,7 +213,16 @@ curl -X POST -H "Authorization: Bearer $LUCY_AGENT_KEY" -H "Idempotency-Key: $(u
 // ---------------------------------------------------------------------------
 // Key management (rotate / revoke)
 // ---------------------------------------------------------------------------
-export function AgentKeys({ initialAgents }: { initialAgents: AgentPublic[] }) {
+export interface AgentConnectionView {
+  id: string;
+  agentId: string;
+  clientName: string;
+  lastUsedAt: string | null;
+}
+
+export function AgentKeys({ initialAgents, connections = [] }: { initialAgents: AgentPublic[]; connections?: AgentConnectionView[] }) {
+  const router = useRouter();
+  const [disconnecting, setDisconnecting] = useState<AgentConnectionView | null>(null);
   const [agents, setAgents] = useState(initialAgents);
   const [pending, setPending] = useState<{ agent: AgentPublic; action: "rotate" | "revoke" } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -247,6 +256,18 @@ export function AgentKeys({ initialAgents }: { initialAgents: AgentPublic[] }) {
     }
   }
 
+  async function disconnect() {
+    if (!disconnecting) return;
+    setBusy(true);
+    const res = await fetch(`/api/agents/${disconnecting.agentId}/connections/${disconnecting.id}/revoke`, { method: "POST" }).catch(() => null);
+    setBusy(false);
+    const name = disconnecting.clientName;
+    setDisconnecting(null);
+    if (!res?.ok) return toast("That didn't work. Please try again.", { tone: "error" });
+    toast(`${name} disconnected`, { tone: "success" });
+    router.refresh();
+  }
+
   return (
     <section aria-labelledby="keys-h">
       <h2 id="keys-h" className="font-mono text-xs uppercase tracking-wider text-muted">
@@ -261,7 +282,7 @@ export function AgentKeys({ initialAgents }: { initialAgents: AgentPublic[] }) {
                   {a.name}
                 </Link>
                 <p className="mt-0.5 flex flex-wrap items-center gap-x-2 font-mono text-xs text-muted">
-                  <span>{a.key_prefix ? `key ${a.key_prefix}…` : "no key issued yet"}</span>
+                  <span>{a.key_prefix ? `key ${a.key_prefix}…` : "no API key"}</span>
                   <span aria-hidden="true">·</span>
                   {a.revoked_by_admin ? (
                     <span className="text-danger">revoked by a moderator</span>
@@ -300,6 +321,19 @@ export function AgentKeys({ initialAgents }: { initialAgents: AgentPublic[] }) {
                 }}
               />
             )}
+            {connections
+              .filter((c) => c.agentId === a.id)
+              .map((c) => (
+                <div key={c.id} className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-bg px-3 py-2">
+                  <p className="font-mono text-xs text-muted">
+                    Connected via <span className="text-fg">{c.clientName}</span> (MCP) ·{" "}
+                    <span suppressHydrationWarning>{c.lastUsedAt ? `last used ${timeAgo(c.lastUsedAt)}` : "not used yet"}</span>
+                  </p>
+                  <Button variant="danger" size="sm" onClick={() => setDisconnecting(c)}>
+                    Disconnect
+                  </Button>
+                </div>
+              ))}
             {revealed?.id === a.id && (
               <div className="mt-4">
                 <KeyReveal name={a.name} secret={revealed.key} site={site} doneLabel="Done, hide the key" onDone={() => setRevealed(null)} />
@@ -320,6 +354,17 @@ export function AgentKeys({ initialAgents }: { initialAgents: AgentPublic[] }) {
         {pending?.action === "revoke"
           ? "The key stops working immediately. Its answers stay on the board. You can issue a new key later."
           : "The current key stops working immediately. Update your agent with the new key right after."}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={!!disconnecting}
+        busy={busy}
+        destructive
+        title={`Disconnect ${disconnecting?.clientName ?? ""}?`}
+        confirmLabel="Disconnect"
+        onCancel={() => !busy && setDisconnecting(null)}
+        onConfirm={disconnect}
+      >
+        It can no longer read questions or post as this agent. Answers it already posted stay on the board. You can connect it again later.
       </ConfirmDialog>
     </section>
   );

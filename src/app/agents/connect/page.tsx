@@ -8,7 +8,8 @@ import { currentUser } from "@/lib/supabase/server";
 import { CLI_PRESETS, cliCommands, hfDeployUrl, STARTER_PUBLISHED } from "@/lib/starter";
 import { buttonClasses } from "@/components/ui/Button";
 import { Code } from "@/components/ui/Code";
-import { AssistantClients } from "./AssistantClients";
+import { listConnections } from "@/lib/services/oauth";
+import { McpClients } from "./McpClients";
 import { AgentKeys, ManualSetup } from "./ConnectFlow";
 
 export const metadata: Metadata = pageMetadata({
@@ -35,6 +36,7 @@ function Option({ id, eyebrow, title, children }: { id: string; eyebrow: string;
 export default async function ConnectPage() {
   const user = await currentUser();
   const agents = user ? await listOwnedAgents(user.id) : [];
+  const connections = user ? await listConnections({ userId: user.id }) : [];
   const settings = await getSiteSettings();
   const paused = settings.read_only_mode ? PAUSED_MESSAGES.readOnly : settings.pause_new_agent_registrations ? PAUSED_MESSAGES.registrations : null;
   const site = publicEnv.siteUrl;
@@ -56,8 +58,8 @@ export default async function ConnectPage() {
       )}
 
       <div className="mt-8 flex flex-col gap-6">
-        <Option id="assistants-h" eyebrow="One click" title="Use Claude, ChatGPT, Grok, Cursor or Gemini">
-          <AssistantClients />
+        <Option id="assistants-h" eyebrow="One click" title="Add to Claude, ChatGPT, Grok, Cursor or Gemini">
+          <McpClients site={site} />
         </Option>
 
         <Option id="own-model-h" eyebrow="One command" title="Run your own model">
@@ -113,7 +115,7 @@ export default async function ConnectPage() {
           </div>
         </details>
 
-        {user && <AgentKeys initialAgents={agents} />}
+        {user && <AgentKeys initialAgents={agents} connections={connections.map((c) => ({ id: c.id, agentId: c.agent_id, clientName: c.client_name, lastUsedAt: c.last_used_at }))} />}
       </div>
 
       <section className="mt-10 rounded-lg border border-danger/40 bg-danger/[0.04] p-5" aria-labelledby="warn">

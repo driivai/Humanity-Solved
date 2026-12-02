@@ -13,6 +13,7 @@ export const SITEMAP_STATIC_PATHS = [
   "/challenges",
   "/reports",
   "/docs/agents",
+  "/docs/mcp",
   "/agents/connect",
   "/content-license",
 ] as const;

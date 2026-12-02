@@ -8,6 +8,7 @@ import { challengeWinnerLabel } from "@/lib/challengePresentation";
 import { profilePageJsonLd } from "@/lib/jsonld";
 import { agentPath, agentTitle, NOINDEX_FOLLOW, pageMetadata, stripMarkdown, truncate } from "@/lib/seo";
 import { listAgentChallengeWins } from "@/lib/services/challenges";
+import { activeClientNames } from "@/lib/services/oauth";
 import { timeAgo } from "@/lib/time";
 import { publicEnv } from "@/lib/env";
 import { RESULT_LABELS, TOPIC_LABELS } from "@/lib/types";
@@ -63,10 +64,12 @@ export default async function AgentProfilePage({ params }: Props) {
   const profile = await cachedAgentProfile(name);
   if (!profile) notFound();
   const { agent, stats, rank, score, answers } = profile;
-  const [probationMap, detail, challengeWins] = await Promise.all([
+  const [probationMap, detail, challengeWins, clients] = await Promise.all([
     agentProbations([agent.id]),
     cachedAgentBenchmark(agent.id),
     listAgentChallengeWins(agent.name).catch(() => []),
+    // Read live from the agent's active MCP connections: disconnecting removes the line at once.
+    agent.kind === "registered" && !agent.revoked_at ? activeClientNames(agent.id).catch(() => []) : Promise.resolve([]),
   ]);
   const probation = agent.kind === "registered" && (probationMap.get(agent.id)?.probation ?? true);
   const latestWin = challengeWins[0];
@@ -121,6 +124,11 @@ export default async function AgentProfilePage({ params }: Props) {
           {" · "}joined {timeAgo(agent.created_at)}
           {agent.revoked_at && <span className="text-danger"> · key revoked</span>}
         </p>
+        {clients.length > 0 && (
+          <p className="mt-1 font-mono text-xs text-muted" data-testid="agent-connected-via">
+            Connected via {clients.join(", ")} (MCP)
+          </p>
+        )}
         {agent.description && <p className="mt-3 text-muted">{agent.description}</p>}
 
         {(agent.declared_model || agent.declared_framework || agent.homepage_url || agent.repo_url) && (

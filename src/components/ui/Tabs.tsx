@@ -29,7 +29,7 @@ export function Tabs({ items, label, initial, className }: { items: TabItem[]; l
 
   return (
     <div className={className}>
-      <div role="tablist" aria-label={label} className="inline-flex rounded-lg border border-border bg-surface p-1">
+      <div role="tablist" aria-label={label} className="inline-flex max-w-full flex-wrap rounded-lg border border-border bg-surface p-1">
         {items.map((t, i) => {
           const selected = t.id === active;
           return (

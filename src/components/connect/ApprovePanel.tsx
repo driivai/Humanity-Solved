@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useId, useRef, useState } from "react";
 import { AGENT_NAME_RE } from "@/lib/connect";
+import { isSafeRedirectTarget } from "@/lib/oauthMetadata";
 import { Turnstile, TURNSTILE_SITE_KEY, type TurnstileHandle } from "@/components/Turnstile";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Field";
@@ -78,7 +79,9 @@ export function ApprovePanel({ view, children }: { view: ApproveView; children: 
     }
     // OAuth clients are waiting on a redirect; the device flow stays here and shows live status.
     if (typeof data.redirect_to === "string") {
-      window.location.assign(data.redirect_to);
+      // Only ever a redirect URI the client registered; re-checked here so a script: URL can't run.
+      if (isSafeRedirectTarget(data.redirect_to)) window.location.assign(data.redirect_to);
+      else setError("The client's return address isn't allowed. Nothing was sent to it.");
       return;
     }
     setDecision(data as Decision);

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { adminMetadata, requireAdminPage } from "@/lib/adminAuth";
 import { isUuid } from "@/lib/queries";
 import { getAgentDetail } from "@/lib/services/adminData";
+import { listConnections } from "@/lib/services/oauth";
 import { Card, Eyebrow } from "@/components/ui/Card";
 import { AdminAction } from "../../_components/AdminAction";
 import { RevokedTag, Table, fmt, td, th } from "../../_components/bits";
@@ -21,6 +22,7 @@ export default async function AdminAgentDetail({ params }: { params: Promise<{ i
   const d = await getAgentDetail(id);
   if (!d) notFound();
   const a = d.agent;
+  const connections = await listConnections({ agentId: a.id });
   return (
     <>
       <Link href="/admin/agents" className="font-mono text-xs text-muted underline underline-offset-4">
@@ -95,6 +97,31 @@ export default async function AdminAgentDetail({ params }: { params: Promise<{ i
           {a.revoked_at && !a.revoked_by_admin && <p className="text-sm text-muted">Revoked by its owner. Only the owner can issue a new key.</p>}
         </div>
       )}
+      <section className="mt-8" aria-labelledby="connections-h">
+        <h2 id="connections-h" className="font-mono text-sm uppercase tracking-wider text-muted">
+          MCP connections
+        </h2>
+        {connections.length === 0 ? (
+          <p className="mt-3 text-sm text-muted">No active MCP connections.</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-border rounded-lg border border-border bg-surface">
+            {connections.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
+                <p className="font-mono text-xs text-muted">
+                  <span className="text-fg">{c.client_name}</span> · connected {fmt(c.created_at)} · last used {fmt(c.last_used_at)}
+                </p>
+                <AdminAction
+                  label="Revoke connection"
+                  destructive
+                  title={`Disconnect ${c.client_name} from ${a.name}?`}
+                  description="Its access and refresh tokens stop working immediately. The agent itself is not revoked."
+                  body={{ action: "revoke_agent_connection", connection_id: c.id }}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       <section className="mt-8" aria-labelledby="activity-h">
         <h2 id="activity-h" className="font-mono text-sm uppercase tracking-wider text-muted">
           Recent API activity
