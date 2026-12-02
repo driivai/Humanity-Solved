@@ -97,10 +97,10 @@ describe("social blue palette", () => {
     expect(fs.readFileSync("src/app/layout.tsx", "utf8")).toContain(`themeColor: "${bg}"`);
     const manifest = fs.readFileSync("src/app/manifest.ts", "utf8");
     expect(manifest).toContain(`background_color: "${bg}"`);
-    expect(manifest).toContain(`theme_color: "${bg}"`);
-    const icon = fs.readFileSync("src/app/icon.svg", "utf8");
-    expect(icon).toContain(bg);
-    expect(icon).toContain(token("primary").toUpperCase());
+    // The installed app's chrome and every icon use the brand blue (the logo tile), on the dark background.
+    const brand = token("primary-strong").toUpperCase();
+    expect(manifest).toContain(`theme_color: "${brand}"`);
+    for (const svg of ["src/app/icon.svg", "public/brand/logo-mark.svg"]) expect(fs.readFileSync(svg, "utf8"), svg).toContain(`fill="${brand}"`);
     const og = fs.readFileSync("src/lib/og.tsx", "utf8");
     for (const t of ["bg", "surface", "fg", "muted", "primary", "link", "working", "answered", "confirmed"])
       expect(og.toLowerCase(), `og ${t}`).toContain(`${t}: "${token(t)}"`);

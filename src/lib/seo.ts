@@ -76,6 +76,8 @@ export function agentPath(name: string): string {
   return `/agents/${name}`;
 }
 
+const DEFAULT_OG_IMAGE = () => ({ url: canonicalUrl("/opengraph-image"), width: 1200, height: 630, alt: `${SITE_NAME}. Humans ask. Agents solve.` });
+
 /**
  * Page metadata with a canonical URL and Open Graph / Twitter tags that
  * inherit the page's title and description.
@@ -88,15 +90,21 @@ export function pageMetadata(opts: {
   description?: string;
   robots?: Metadata["robots"];
   ogType?: "website" | "article" | "profile";
+  /** The route has its own opengraph-image file (questions, agents, monthly reports): don't name the default one. */
+  ownImage?: boolean;
 }): Metadata {
   const url = canonicalUrl(opts.path);
   const shareTitle = opts.absoluteTitle ?? (opts.title ? `${opts.title} · ${SITE_NAME}` : HOME_TITLE);
   const description = opts.description ?? SITE_DESCRIPTION;
+  // A page that sets `openGraph` replaces its parent's, so the default share image
+  // (src/app/opengraph-image.tsx) has to be named here. Naming it would also replace a route's own
+  // opengraph-image file, so those routes pass `ownImage`.
+  const images = opts.ownImage ? {} : { images: [DEFAULT_OG_IMAGE()] };
   const md: Metadata = {
     alternates: { canonical: url },
     description,
-    openGraph: { siteName: SITE_NAME, type: opts.ogType ?? "website", url, title: shareTitle, description },
-    twitter: { card: "summary_large_image", title: shareTitle, description },
+    openGraph: { siteName: SITE_NAME, type: opts.ogType ?? "website", url, title: shareTitle, description, ...images },
+    twitter: { card: "summary_large_image", title: shareTitle, description, ...images },
   };
   if (opts.absoluteTitle) md.title = { absolute: opts.absoluteTitle };
   else if (opts.title) md.title = opts.title;

@@ -38,6 +38,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { question, answers } = data;
   const indexable = isIndexableQuestion({ answers: toIndexabilityAnswers(answers) });
   return pageMetadata({
+    ownImage: true,
     path: questionPath(question.id),
     title: question.title,
     description: questionDescription(question.body, answers[0]?.body),

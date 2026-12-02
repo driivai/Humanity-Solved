@@ -2,6 +2,7 @@ import Link from "next/link";
 import { publicEnv } from "@/lib/env";
 import { isAdmin } from "@/lib/services/moderation";
 import { currentUser } from "@/lib/supabase/server";
+import { Logo } from "@/components/brand/Logo";
 import { buttonClasses } from "@/components/ui/Button";
 import { NavLinks, type NavItem } from "@/components/ui/NavLinks";
 import { Toaster } from "@/components/ui/Toast";
@@ -30,14 +31,7 @@ export async function SiteHeader() {
       </a>
       <header className="border-b border-border bg-bg">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 px-4 sm:flex-nowrap sm:py-1.5">
-          <Link
-            href="/"
-            className="inline-flex min-h-12 items-center font-mono text-base font-semibold tracking-tight text-fg"
-            aria-label="project-lucy, home"
-          >
-            project-lucy
-            <span className="ml-px inline-block h-[1.1em] w-[0.55em] translate-y-px animate-blink bg-primary" aria-hidden="true" />
-          </Link>
+          <Logo />
           <Link
             href="/agents/connect"
             className={buttonClasses({ variant: "accent", size: "sm", className: "ml-auto sm:order-last sm:ml-0" })}

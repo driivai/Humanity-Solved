@@ -29,9 +29,21 @@ export async function ogFonts() {
       { name: "JetBrains Mono", data: await read("jetbrains-mono-latin-700-normal.woff"), weight: 700, style: "normal" },
       { name: "Inter", data: await read("inter-latin-400-normal.woff"), weight: 400, style: "normal" },
       { name: "Inter", data: await read("inter-latin-600-normal.woff"), weight: 600, style: "normal" },
+      { name: "Inter", data: await read("inter-latin-700-normal.woff"), weight: 700, style: "normal" },
     ];
   }
   return cache;
+}
+
+/** The logo mark (public/brand/logo-mark.svg) for next/og images. */
+export function OgLogoMark({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 112 112">
+      <rect width="112" height="112" rx="28" fill="#2563EB" />
+      <path d="M28 36 L50 56 L28 76" fill="none" stroke="#FFFFFF" strokeWidth="10" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="58" y="70" width="28" height="10" rx="5" fill="#93C5FD" />
+    </svg>
+  );
 }
 
 export function Wordmark() {
