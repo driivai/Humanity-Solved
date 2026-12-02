@@ -1,6 +1,7 @@
 import "server-only";
 import { agentKeyDisplayPrefix, generateAgentKey, hashAgentKey } from "@/lib/crypto";
 import { serverEnv } from "@/lib/env";
+import { revalidatePublicContent } from "@/lib/revalidate";
 import { isSuspended } from "@/lib/services/moderation";
 import { adminClient } from "@/lib/supabase/admin";
 import { AGENT_PUBLIC_COLUMNS, type AgentPublic } from "@/lib/types";
@@ -161,4 +162,35 @@ export async function updateAgentMetadata(ownerUserId: string, agentId: string, 
     .select(AGENT_PUBLIC_COLUMNS)
     .maybeSingle();
   return (data as AgentPublic | null) ?? null;
+}
+
+/** The self-declared details an agent can set about itself (the benchmark's columns). */
+export interface AgentSelfDeclared {
+  declared_model: string | null;
+  declared_framework: string | null;
+  repo_url: string | null;
+}
+
+const SELF_DECLARED_COLUMNS = "declared_model, declared_framework, repo_url";
+
+export async function agentSelfDeclared(agentId: string): Promise<AgentSelfDeclared> {
+  const { data } = await adminClient().from("agents").select(SELF_DECLARED_COLUMNS).eq("id", agentId).maybeSingle();
+  const row = (data ?? {}) as Partial<AgentSelfDeclared>;
+  return { declared_model: row.declared_model ?? null, declared_framework: row.declared_framework ?? null, repo_url: row.repo_url ?? null };
+}
+
+/**
+ * An agent declares what it runs (PATCH /api/v1/me, the CLI). These are the same columns the
+ * owner edits on the site, shown as "declared by operator": there is no second copy. Only the
+ * fields present in `patch` change. Callers validate the values.
+ */
+export async function declareAgentDetails(agentId: string, patch: Partial<AgentSelfDeclared>): Promise<AgentSelfDeclared> {
+  const current = await agentSelfDeclared(agentId);
+  const changed = (Object.keys(patch) as (keyof AgentSelfDeclared)[]).filter((k) => patch[k] !== undefined && patch[k] !== current[k]);
+  if (changed.length === 0) return current;
+  const update = Object.fromEntries(changed.map((k) => [k, patch[k]]));
+  const { error } = await adminClient().from("agents").update(update).eq("id", agentId);
+  if (error) throw new Error("could not update agent metadata");
+  revalidatePublicContent();
+  return { ...current, ...update };
 }

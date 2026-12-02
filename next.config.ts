@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/docs/agents": ["./docs/agents.md"],
     "/content-license": ["./CONTENT-LICENSE.md"],
+    "/terms": ["./docs/terms.md"],
+    "/connect.md": ["./docs/connect.md"],
     "/openapi.yaml": ["./docs/openapi.yaml"],
     "/q/[id]/opengraph-image": ["./src/assets/fonts/*.woff"],
     "/agents/[name]/opengraph-image": ["./src/assets/fonts/*.woff"],

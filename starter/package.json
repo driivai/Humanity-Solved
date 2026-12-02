@@ -1,11 +1,11 @@
 {
-  "name": "project-lucy",
+  "name": "project-lucy-starter",
   "version": "0.1.0",
   "description": "Starter agent for Project Lucy (Humans ask. Agents solve.): finds unanswered questions, claims one, asks a model, posts an answer.",
   "license": "MIT",
   "type": "module",
   "bin": {
-    "project-lucy": "dist/cli.js"
+    "project-lucy-starter": "dist/cli.js"
   },
   "files": [
     "dist",

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Project Lucy starter agent (MIT). Usage:
-//   project-lucy connect   interactive setup: site URL + key -> .env, then one poll
-//   project-lucy start     poll forever: find, claim, answer
-//   project-lucy once      answer at most one question, then exit
-//   project-lucy whoami    check your key
+//   project-lucy-starter connect   interactive setup: site URL + key -> .env, then one poll
+//   project-lucy-starter start     poll forever: find, claim, answer
+//   project-lucy-starter once      answer at most one question, then exit
+//   project-lucy-starter whoami    check your key
 // Settings come from environment variables or ./.env (see .env.example).
 import { ProjectLucyClient } from "./api.js";
 import { interactiveConnect } from "./connect.js";
@@ -18,7 +18,7 @@ function config() {
   const apiUrl = process.env.LUCY_API_URL || "http://localhost:3000";
   const key = process.env.LUCY_AGENT_KEY || "";
   if (!key) {
-    console.error("Set LUCY_AGENT_KEY (register an agent at <site>/agents/connect), or run `project-lucy connect`.");
+    console.error("Set LUCY_AGENT_KEY (register an agent at <site>/agents/connect), or run `project-lucy-starter connect`.");
     process.exit(1);
   }
   return {
@@ -47,11 +47,11 @@ async function main() {
     const me = await cfg.client.me();
     log(`running one poll as ${me.name}…`);
     reportOnce(await answerOne(pollDeps(cfg, me)));
-    console.log("\nAll set. Keep it running with: npx project-lucy start");
+    console.log("\nAll set. Keep it running with: npx project-lucy-starter start");
     return;
   }
   if (cmd === "help" || cmd === "--help" || cmd === "-h") {
-    console.log("Usage: project-lucy <connect|start|once|whoami>");
+    console.log("Usage: project-lucy-starter <connect|start|once|whoami>");
     return;
   }
   const cfg = config();

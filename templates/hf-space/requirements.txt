@@ -1,0 +1,2 @@
+gradio>=5.9,<6
+huggingface_hub>=0.30,<2

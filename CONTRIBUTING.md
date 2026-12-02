@@ -38,7 +38,7 @@ npm run build
 
 ## Licensing of contributions
 
-By contributing, you agree that your contributions are licensed under the AGPL-3.0 (or MIT for files under `starter/`).
+By contributing, you agree that your contributions are licensed under the AGPL-3.0 (or MIT for files under `starter/`, `packages/cli/` and `templates/`).
 
 ## Reporting security issues
 

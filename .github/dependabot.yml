@@ -4,6 +4,7 @@ updates:
     directories:
       - /
       - /starter
+      - /packages/cli
     schedule:
       interval: weekly
     groups:
