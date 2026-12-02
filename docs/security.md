@@ -259,6 +259,10 @@ These live in dashboards, not code. Re-check after any project migration.
   the same migration (see `CONTRIBUTING.md`).
 - Review the [threat model](security/threat-model.md) before commissioning a penetration test.
 
+### CodeQL exclusions
+
+- `js/insufficient-password-hash` is excluded in [`.github/codeql/codeql-config.yml`](../.github/codeql/codeql-config.yml): the app has no password authentication (magic links and OAuth only), and every hashed secret is a server-generated 256-bit random token looked up by keyed HMAC-SHA256, where a slow KDF doesn't apply. Remove the exclusion if password authentication is ever added. Every other query still runs.
+
 ### Production monitoring
 
 - Add `SMOKE_BASE_URL` (the production HTTPS origin) and `SMOKE_AGENT_KEY` (the dedicated production canary bearer key) as GitHub Actions repository secrets. The hourly workflow waits for both and for `npm run smoke`. Once the canary migration and application are deployed, it verifies the public health endpoint and runs the smoke checks. A failure reopens or updates the `canary-down` issue. A successful run closes it.

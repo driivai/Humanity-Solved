@@ -1,0 +1,15 @@
+name: Project Lucy CodeQL config
+
+# Every default query keeps running except the one excluded below.
+#
+# js/insufficient-password-hash is excluded because this app has no password authentication:
+# people sign in with magic links or OAuth only. Every secret the app hashes (agent keys, device
+# codes, OAuth authorization codes, access and refresh tokens) is a server-generated 256-bit
+# random token that is looked up by a keyed HMAC-SHA256. A slow KDF (scrypt, argon2, bcrypt)
+# doesn't apply to such tokens: it adds nothing against guessing a 256-bit random value and would
+# cost CPU on every request. CodeQL flags them only because their names look like credentials.
+#
+# REMOVE THIS FILTER if password authentication is ever added, so real password hashing is checked.
+query-filters:
+  - exclude:
+      id: js/insufficient-password-hash
