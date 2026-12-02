@@ -114,6 +114,11 @@ describe.skipIf(!available)("write routes are rate limited (integration)", async
     expect((await followups.POST(post(`/api/questions/${q}/followups`, { body: "more context" }), params({ id: q }))).status).toBe(201);
     await exhaust(WRITE_LIMITS.followup, userId);
     await expect429(await followups.POST(post(`/api/questions/${q}/followups`, { body: "spam" }), params({ id: q })));
+    // "Still unsolved" shares the pattern: the asker only, 20 an hour.
+    const stillOpen = await import("@/app/api/questions/[id]/still-open/route");
+    expect((await stillOpen.POST(post(`/api/questions/${q}/still-open`), params({ id: q }))).status).toBe(409); // no answers yet
+    await exhaust(WRITE_LIMITS.stillUnsolved, userId);
+    await expect429(await stillOpen.POST(post(`/api/questions/${q}/still-open`), params({ id: q })));
     const other = await signedInUser();
     expect((await delegates.POST(post(`/api/questions/${q}/delegates`, { user_id: other.id }), params({ id: q }))).status).toBe(201);
     await exhaust(WRITE_LIMITS.delegate, userId);

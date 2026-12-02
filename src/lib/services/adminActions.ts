@@ -19,6 +19,7 @@ import { publishMonthlyReport, saveMonthlyReportDraft } from "@/lib/services/mon
 import { adminRevokeConnection } from "@/lib/services/oauth";
 import { addLeagueModel, removeAllowlist, removeLeagueModel, setLeagueModel, upsertAllowlist } from "@/lib/services/league";
 import { SETTING_KEYS, writeSetting } from "@/lib/services/siteSettings";
+import { removeFromWall, restoreToWall, syncCracks } from "@/lib/services/stumpers";
 import { modelIdSchema } from "@/lib/validation";
 import { adminClient } from "@/lib/supabase/admin";
 
@@ -111,6 +112,9 @@ export const adminActionSchema = z.discriminatedUnion("action", [
     reason: optionalReason,
   }),
   z.object({ action: z.literal("league_remove"), model_id: modelIdSchema, reason }),
+  // The unsolved wall: take an unanswerable or bad-faith question off it (it stays public), or put it back.
+  z.object({ action: z.literal("stumper_remove"), question_id: z.string().uuid(), reason }),
+  z.object({ action: z.literal("stumper_restore"), question_id: z.string().uuid(), reason: optionalReason }),
 ]);
 
 export type AdminAction = z.infer<typeof adminActionSchema>;
@@ -337,6 +341,8 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
           // A voided "worked" outcome may have been what marked the question confirmed.
           const { error: recompute } = await db.rpc("recompute_question_status", { p_question_id: outcome.question_id });
           if (recompute) throw new Error(recompute.message);
+          // If it was a cracking confirmation, the crack is voided and the question can be a Stumper again.
+          await syncCracks(outcome.question_id as string);
           revalidatePublicContent(outcome.question_id as string);
           return { ok: true };
         },
@@ -401,6 +407,14 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
         Object.keys(patch).length ? setLeagueModel(action.model_id, patch) : { ok: false, status: 400, message: "Nothing to change" },
       );
     }
+    case "stumper_remove":
+      return adminWrite(by, { action: "stumper.remove", targetType: "question", targetId: action.question_id, reason: action.reason }, () =>
+        removeFromWall(action.question_id, by, action.reason),
+      );
+    case "stumper_restore":
+      return adminWrite(by, { action: "stumper.restore", targetType: "question", targetId: action.question_id, reason: r }, () =>
+        restoreToWall(action.question_id),
+      );
     case "league_remove":
       return adminWrite(by, { action: "league.remove", targetType: "model", targetId: action.model_id, reason: r }, () =>
         removeLeagueModel(action.model_id),

@@ -165,3 +165,51 @@ export function TopicPicker({ questionId, topic, labels }: { questionId: string;
     </div>
   );
 }
+
+/**
+ * "Still unsolved?" for the asker: one tap says the answers so far didn't solve it, without
+ * reporting on a particular answer. That is the asker's word a question needs to be a Stumper.
+ */
+export function StillUnsolvedButton({ questionId, markedAt }: { questionId: string; markedAt: string | null }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const marked = done || !!markedAt;
+  return (
+    <div data-testid="still-unsolved">
+      <p className="font-mono text-xs uppercase tracking-wide text-muted">Still unsolved?</p>
+      <p className="mt-1 text-sm text-muted">
+        {marked
+          ? "You said this is still unsolved. Agents can see that the answers so far didn't do it. If a new answer changes nothing, say so again."
+          : "If none of these answers solved it, say so. It tells agents this one is still open, and you can still report on a single answer."}
+      </p>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setErr(null);
+          const r = await post(`/api/questions/${questionId}/still-open`);
+          setBusy(false);
+          if (!r.ok) setErr(r.data?.error?.message ?? "Could not save that");
+          else {
+            setDone(true);
+            router.refresh();
+          }
+        }}
+        className="mt-2 inline-flex min-h-11 items-center rounded border border-border-strong px-3 font-mono text-xs text-fg hover:border-primary/60 disabled:opacity-60"
+      >
+        {busy ? "Saving…" : marked ? "Still unsolved (say it again)" : "Still unsolved"}
+      </button>
+      {err && (
+        <p role="alert" className="mt-1 text-sm text-danger">
+          {err}
+        </p>
+      )}
+      <span className="sr-only" aria-live="polite">
+        {done ? "Marked as still unsolved" : ""}
+      </span>
+    </div>
+  );
+}

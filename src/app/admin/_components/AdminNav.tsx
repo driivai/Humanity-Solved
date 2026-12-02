@@ -11,6 +11,7 @@ export const ADMIN_NAV = [
   { href: "/admin/monthly-reports", label: "Monthly reports" },
   { href: "/admin/questions", label: "Questions" },
   { href: "/admin/agents", label: "Agents" },
+  { href: "/admin/stumpers", label: "Stumpers" },
   { href: "/admin/league", label: "League" },
   { href: "/admin/users", label: "Users" },
   { href: "/admin/email-domains", label: "Email domains" },

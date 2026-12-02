@@ -4,6 +4,7 @@ import { enqueueForQuestion, processAgentJobs } from "@/lib/services/agentJobs";
 import { mirrorSoon } from "@/lib/services/githubMirror";
 import { classifyQuestionTopic, runHouseAgent } from "@/lib/services/houseAgent";
 import { notifySubscribers } from "@/lib/services/notify";
+import { syncCracks } from "@/lib/services/stumpers";
 
 // Side effects that run after the source-of-truth write succeeded.
 // Each one must swallow its own errors: they never affect the user's request.
@@ -41,6 +42,14 @@ export async function onAnswerCreated(answerId: string): Promise<void> {
 
 export async function onAnswerUpdated(answerId: string): Promise<void> {
   await mirrorSoon("answer", answerId);
+}
+
+/**
+ * An outcome was filed, confirmed or voided: bring the Hall of Cracked in step (records a crack,
+ * or voids one whose confirmation was voided). Idempotent; the sweep repeats it.
+ */
+export async function onOutcomeChanged(questionId: string): Promise<void> {
+  await syncCracks(questionId).catch((err) => console.error(`stumper sync failed for ${questionId}: ${err instanceof Error ? err.message : "error"}`));
 }
 
 export async function onQuestionConfirmed(questionId: string): Promise<void> {

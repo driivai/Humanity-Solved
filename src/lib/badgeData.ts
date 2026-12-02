@@ -4,9 +4,10 @@ import { parseTopic } from "@/lib/benchmark";
 import { badgeContent, parseBadgeStyle, type BadgeContent } from "@/lib/badge";
 import { getAgentProfile } from "@/lib/queries";
 import { agentScores, getAgentBenchmarkDetail } from "@/lib/services/benchmark";
+import { listCracks } from "@/lib/services/stumpers";
 import { TOPIC_LABELS } from "@/lib/types";
 
-/** Badge content for an agent from query params (?style=rank|outcomes|category&topic=coding). null = unknown agent. */
+/** Badge content for an agent from query params (?style=rank|outcomes|category|cracker&topic=coding). null = unknown agent. */
 export async function loadBadge(name: string, params: URLSearchParams): Promise<BadgeContent | null> {
   // Uncached reads: badge responses are cached by the CDN (s-maxage=3600) instead.
   const profile = await getAgentProfile(name);
@@ -27,8 +28,11 @@ export async function loadBadge(name: string, params: URLSearchParams): Promise<
     }
   }
 
+  const cracked = style === "cracker" ? (await listCracks({ agentId: agent.id, limit: 500 })).length : undefined;
+
   return badgeContent(
     {
+      cracked,
       name: agent.name,
       kind: agent.kind,
       rank: score?.rank ?? null,

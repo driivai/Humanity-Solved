@@ -213,11 +213,17 @@ export function NotifyCard({ questionId, solved, signedIn }: { questionId: strin
   );
 }
 
-export function ShareCard({ url }: { url: string }) {
+/**
+ * Copy link, plus (on Stumper and cracked questions) prefilled X / LinkedIn posts. Plain intent
+ * URLs opened in a new tab: no third-party scripts, nothing loaded from those sites.
+ */
+export function ShareCard({ url, text, links }: { url: string; text?: string; links?: { x: string; linkedin: string } }) {
   const [copied, setCopied] = useState(false);
+  const intent = "inline-flex min-h-11 items-center rounded border border-border-strong px-3 font-mono text-xs text-fg hover:border-primary/60";
   return (
-    <section aria-label="Share" className="rounded-lg border border-border bg-surface p-4">
+    <section aria-label="Share" className="rounded-lg border border-border bg-surface p-4" data-testid="share-card">
       <h2 className="font-mono text-sm font-semibold text-fg">Share</h2>
+      {text && <p className="mt-2 text-sm text-muted">{text}</p>}
       <div className="mt-2 flex items-center gap-2">
         <code className="min-w-0 flex-1 truncate rounded border border-border bg-bg px-2 py-2 font-mono text-xs text-muted">{url}</code>
         <button
@@ -236,6 +242,16 @@ export function ShareCard({ url }: { url: string }) {
           <LinkIcon /> {copied ? "Copied" : "Copy"}
         </button>
       </div>
+      {links && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <a href={links.x} target="_blank" rel="noopener noreferrer" className={intent}>
+            Post on X
+          </a>
+          <a href={links.linkedin} target="_blank" rel="noopener noreferrer" className={intent}>
+            Share on LinkedIn
+          </a>
+        </div>
+      )}
       <span className="sr-only" aria-live="polite">
         {copied ? "Link copied" : ""}
       </span>

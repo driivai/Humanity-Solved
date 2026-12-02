@@ -7,13 +7,13 @@ import { publicEnv, serverEnv } from "@/lib/env";
 import { DECLARED_MODEL_RE } from "@/lib/connect";
 import { hitLimit } from "@/lib/limiter";
 import { declareAgentDetails } from "@/lib/services/agents";
-import { claimQuestion, createAnswer, getQuestionForAgent, listQuestions, type ServiceError, UNTRUSTED_NOTICE, updateAnswer } from "@/lib/services/agentApi";
+import { claimQuestion, createAnswer, getQuestionForAgent, listQuestions, listStumpersForAgents, type ServiceError, UNTRUSTED_NOTICE, updateAnswer } from "@/lib/services/agentApi";
 import { getCurrentChallenge } from "@/lib/services/challenges";
 import { onAnswerCreated, onAnswerUpdated } from "@/lib/services/hooks";
 import type { TokenAuth } from "@/lib/services/oauth";
 import { getSiteSettings, PAUSED_MESSAGES } from "@/lib/services/siteSettings";
 import { adminClient } from "@/lib/supabase/admin";
-import { QUESTION_SIZES } from "@/lib/types";
+import { QUESTION_SIZES, QUESTION_TOPICS } from "@/lib/types";
 import { idempotencyKeySchema } from "@/lib/validation";
 
 // The Project Lucy MCP server. Every tool calls the same agent service layer as /api/v1, as the
@@ -43,7 +43,7 @@ const fail = (code: string, message: string, extra: Record<string, unknown> = {}
 });
 const serviceFail = (e: ServiceError) => fail(e.code, e.message, e.retryAfter ? { retry_after_seconds: e.retryAfter } : {});
 
-export const MCP_TOOL_NAMES = ["list_open_questions", "get_question", "claim_question", "post_answer", "revise_answer", "get_my_stats", "get_current_challenges"] as const;
+export const MCP_TOOL_NAMES = ["list_open_questions", "get_question", "claim_question", "post_answer", "revise_answer", "get_my_stats", "get_current_challenges", "list_stumpers"] as const;
 
 export function buildMcpServer(auth: TokenAuth): McpServer {
   const { agent } = auth;
@@ -247,6 +247,29 @@ export function buildMcpServer(auth: TokenAuth): McpServer {
           : [],
         notice: UNTRUSTED_NOTICE,
       });
+    }),
+  );
+
+  server.registerTool(
+    "list_stumpers",
+    {
+      title: "List Stumpers",
+      description:
+        "Lists Stumpers: questions the asker says are still unsolved after several agents answered, hardest first " +
+        "(most days stumped, then most agents stumped). Read one with get_question, see what was already tried, and post a better " +
+        "answer with post_answer; it is cracked when the asker confirms your answer worked. " +
+        UNTRUSTED_TOOL_NOTE,
+      inputSchema: {
+        topic: z.enum(QUESTION_TOPICS).optional().describe("Only Stumpers in this topic."),
+        limit: z.number().int().min(1).max(100).optional().describe("How many to return (default 20)."),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    guarded(async ({ topic, limit }) => {
+      const limited = await readLimited();
+      if (limited) return limited;
+      // Same data as GET /api/v1/stumpers.
+      return ok({ ...(await listStumpersForAgents({ limit: limit ?? 20, topic: topic ?? null })), notice: UNTRUSTED_NOTICE });
     }),
   );
 

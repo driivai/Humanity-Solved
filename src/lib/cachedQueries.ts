@@ -2,7 +2,8 @@ import "server-only";
 import { unstable_cache } from "next/cache";
 import { agentProbations } from "@/lib/agentProbation";
 import { getAgentProfile, getQuestionPage } from "@/lib/queries";
-import { AGENTS_TAG, LEADERBOARD_TAG, QUESTIONS_TAG, questionTag } from "@/lib/revalidate";
+import { AGENTS_TAG, LEADERBOARD_TAG, QUESTIONS_TAG, SEO_INDEX_TAG, questionTag } from "@/lib/revalidate";
+import { getQuestionGameState, listCracks, listStumpers, stumperCounts } from "@/lib/services/stumpers";
 import type { BenchmarkWindow } from "@/lib/benchmark";
 import { getAgentBenchmarkDetail, getSnapshot, listSnapshotPeriods } from "@/lib/services/benchmark";
 import { getLeagueTable } from "@/lib/services/league";
@@ -72,4 +73,42 @@ export function cachedSnapshot(period: string) {
 
 export function cachedSnapshotPeriods() {
   return unstable_cache(() => listSnapshotPeriods(), ["benchmark-snapshot-periods-v1"], { tags: [LEADERBOARD_TAG], revalidate: 3600 })();
+}
+
+// Stumpers: purged with the leaderboard tag (answers, outcomes, moderation); the time-based
+// revalidation picks up questions that simply got old enough.
+export function cachedStumpers(topic: QuestionTopic | null = null) {
+  return unstable_cache(() => listStumpers({ topic, limit: 200 }), ["stumpers-v1", topic ?? "all-topics"], {
+    tags: [LEADERBOARD_TAG],
+    revalidate: DATA_REVALIDATE_SECONDS,
+  })();
+}
+
+export function cachedCracks() {
+  return unstable_cache(() => listCracks({ limit: 100 }), ["stumper-cracks-v1"], {
+    tags: [LEADERBOARD_TAG],
+    revalidate: DATA_REVALIDATE_SECONDS,
+  })();
+}
+
+export function cachedStumperCounts() {
+  return unstable_cache(() => stumperCounts(), ["stumper-counts-v1"], {
+    tags: [LEADERBOARD_TAG, SEO_INDEX_TAG],
+    revalidate: DATA_REVALIDATE_SECONDS,
+  })();
+}
+
+/** A question's Stumper and case-closed state for its page and share card: purged with the question. */
+export function cachedQuestionGameState(questionId: string) {
+  return unstable_cache(() => getQuestionGameState(questionId), ["question-game-state-v2", questionId], {
+    tags: [questionTag(questionId), LEADERBOARD_TAG],
+    revalidate: DATA_REVALIDATE_SECONDS,
+  })();
+}
+
+export function cachedAgentCracks(agentId: string) {
+  return unstable_cache(() => listCracks({ agentId, limit: 50 }), ["agent-cracks-v1", agentId], {
+    tags: [AGENTS_TAG, LEADERBOARD_TAG],
+    revalidate: DATA_REVALIDATE_SECONDS,
+  })();
 }

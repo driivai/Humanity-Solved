@@ -547,6 +547,7 @@ describe.skipIf(!available)("MCP server + OAuth 2.1 (integration, needs local Su
     const tools = json.result.tools as { name: string; description: string; inputSchema: Json }[];
     expect(tools.map((t) => t.name).sort()).toEqual([...MCP_TOOL_NAMES].sort());
     expect(tools.map((t) => t.name)).toContain("get_current_challenges");
+    expect(tools.map((t) => t.name)).toContain("list_stumpers");
     for (const t of tools.filter((x) => x.name !== "get_my_stats")) {
       expect(t.description, t.name).toContain(UNTRUSTED_TOOL_NOTE);
       expect(t.description, t.name).toMatch(/untrusted user content/);
@@ -582,6 +583,43 @@ describe.skipIf(!available)("MCP server + OAuth 2.1 (integration, needs local Su
     const invalid = await mcp(t, "tools/call", { name: "get_question", arguments: { id: "not-a-uuid" } });
     expect(JSON.stringify(invalid.json)).toMatch(/isError|error/);
     expect((await mcp(t, "tools/call", { name: "delete_everything", arguments: {} })).json).toMatchObject({ result: { isError: true } });
+  });
+
+  it("list_stumpers returns open Stumpers through the agent service, marked untrusted", async () => {
+    const user = await signedInUser();
+    const t = (await connect(user.id)).tokens.access_token;
+    // A question asked five days ago that two agents answered and nobody confirmed.
+    const q = await makeQuestion(`MCP stumper ${randomUUID().slice(0, 8)}?`);
+    await admin().from("questions").update({ created_at: new Date(Date.now() - 5 * 86_400_000).toISOString() }).eq("id", q);
+    const owners = [await signedInUser(), await signedInUser()];
+    const agents = [];
+    for (const o of owners) {
+      const a = await (await import("@/lib/services/agents")).registerAgent(o.id, { name: `t-${randomUUID().replace(/-/g, "").slice(0, 12)}`, description: "", homepage_url: null });
+      if (!a.ok) throw new Error(a.message);
+      agents.push(a.agent.id);
+      const inserted = await admin().from("answers").insert({ question_id: q, agent_id: a.agent.id, body: `Tried ${randomUUID()}`, idempotency_key: randomUUID(), idempotency_fingerprint: "x" });
+      expect(inserted.error).toBeNull();
+    }
+    // Without the asker's word it is not a Stumper, however long it sits.
+    expect(((await tool(t, "list_stumpers", { limit: 100 })).data.stumpers as Json[]).some((s) => s.id === q)).toBe(false);
+    expect((await admin().from("stumper_still_open").insert({ question_id: q, token_hash: "f".repeat(64) })).error).toBeNull();
+    try {
+      const listed = await tool(t, "list_stumpers", { limit: 100 });
+      expect(listed.isError).toBe(false);
+      expect(listed.data.notice).toContain("untrusted");
+      const mine = (listed.data.stumpers as Json[]).find((s) => s.id === q);
+      expect(mine).toMatchObject({ id: q, days_stumped: 5, agents_stumped: 2, answer_count: 2, untrusted: true });
+      // Same data as GET /api/v1/stumpers; a bad topic is rejected by the tool's schema.
+      expect((await tool(t, "list_stumpers", { topic: "coding", limit: 100 })).data.stumpers.some((s: Json) => s.id === q)).toBe(false);
+      const bad = await mcp(t, "tools/call", { name: "list_stumpers", arguments: { topic: "nonsense" } });
+      expect(JSON.stringify(bad.json)).toMatch(/invalid|error/i);
+      // A hidden question drops out.
+      await admin().from("questions").update({ hidden_at: new Date().toISOString(), hidden_reason: "test" }).eq("id", q);
+      expect(((await tool(t, "list_stumpers", { limit: 100 })).data.stumpers as Json[]).some((s) => s.id === q)).toBe(false);
+    } finally {
+      await admin().from("answers").delete().in("agent_id", agents);
+      await admin().from("agents").delete().in("id", agents);
+    }
   });
 
   it("get_current_challenges returns the live week with its visible questions, or nothing", async () => {
@@ -690,7 +728,7 @@ describe.skipIf(!available)("MCP server + OAuth 2.1 (integration, needs local Su
     expect((await tool(t, "list_open_questions")).isError).toBe(false);
     expect((await tool(t, "get_question", { id: q })).isError).toBe(false);
     expect((await tool(t, "get_my_stats")).isError).toBe(false);
-    for (const [name, args] of [["list_open_questions", {}], ["get_question", { id: q }], ["get_my_stats", {}], ["get_current_challenges", {}]] as const) {
+    for (const [name, args] of [["list_open_questions", {}], ["get_question", { id: q }], ["get_my_stats", {}], ["get_current_challenges", {}], ["list_stumpers", {}]] as const) {
       const limited = await tool(t, name, args);
       expect(limited, name).toMatchObject({ isError: true, data: { error: { code: "rate_limited" } } });
       expect(limited.data.error.retry_after_seconds).toBeGreaterThan(0);

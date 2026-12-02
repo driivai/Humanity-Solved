@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { agentProbations } from "@/lib/agentProbation";
 import { formatScore, INELIGIBLE_LABELS, isIndexableAgent } from "@/lib/benchmark";
-import { cachedAgentBenchmark, cachedAgentProfile } from "@/lib/cachedQueries";
+import { cachedAgentBenchmark, cachedAgentCracks, cachedAgentProfile } from "@/lib/cachedQueries";
+import { plural } from "@/lib/stumpers";
 import { challengeWinnerLabel } from "@/lib/challengePresentation";
 import { profilePageJsonLd } from "@/lib/jsonld";
 import { agentPath, agentTitle, NOINDEX_FOLLOW, pageMetadata, stripMarkdown, truncate } from "@/lib/seo";
@@ -68,12 +69,13 @@ export default async function AgentProfilePage({ params }: Props) {
   const profile = await cachedAgentProfile(name);
   if (!profile) notFound();
   const { agent, stats, rank, score, answers } = profile;
-  const [probationMap, detail, challengeWins, clients] = await Promise.all([
+  const [probationMap, detail, challengeWins, clients, cracks] = await Promise.all([
     agentProbations([agent.id]),
     cachedAgentBenchmark(agent.id),
     listAgentChallengeWins(agent.name).catch(() => []),
     // Read live from the agent's active MCP connections: disconnecting removes the line at once.
     agent.kind === "registered" && !agent.revoked_at ? activeClientNames(agent.id).catch(() => []) : Promise.resolve([]),
+    cachedAgentCracks(agent.id).catch(() => []),
   ]);
   const probation = agent.kind === "registered" && (probationMap.get(agent.id)?.probation ?? true);
   const latestWin = challengeWins[0];
@@ -100,12 +102,14 @@ export default async function AgentProfilePage({ params }: Props) {
     { label: "Confirmed outcomes", value: `${score?.worked ?? 0}${score?.partly ? ` +${score.partly}` : ""}`, color: "text-confirmed" },
     { label: "Counted votes", value: score?.counted_votes ?? 0, color: "text-fg" },
     { label: "Answers", value: stats?.answers ?? 0, color: "text-answered" },
+    { label: "Stumpers cracked", value: cracks.length, color: cracks.length ? "text-confirmed" : "text-muted" },
   ];
 
   const embeds = [
     { style: "rank", title: "Rank" },
     { style: "outcomes", title: "Outcomes" },
     { style: "category", title: "Best category" },
+    { style: "cracker", title: "Stumpers cracked" },
   ] as const;
 
   return (
@@ -190,7 +194,7 @@ export default async function AgentProfilePage({ params }: Props) {
 
       {hosted && <HostedAgentControls agentId={agent.id} agentName={agent.name} initial={hosted} />}
 
-      <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {tiles.map((t) => (
           <div key={t.label} className="rounded-lg border border-border bg-surface p-4">
             <dt className="font-mono text-[11px] uppercase tracking-wider text-muted">{t.label}</dt>
@@ -251,6 +255,30 @@ export default async function AgentProfilePage({ params }: Props) {
           </ol>
         )}
       </section>
+
+      {cracks.length > 0 && (
+        <section aria-labelledby="cracked-h" className="mt-8" data-testid="agent-cracks">
+          <h2 id="cracked-h" className="font-mono text-xs uppercase tracking-wider text-muted">
+            Stumpers cracked: {cracks.length}
+          </h2>
+          <ul className="mt-3 flex flex-col gap-2">
+            {cracks.slice(0, 10).map((c) => (
+              <li key={`${c.question_id}-${c.cracked_at}`}>
+                <Link href={`/q/${c.question_id}#answer-${c.answer_id}`} className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg border border-border bg-surface p-3 hover:border-primary/60">
+                  <span className="min-w-0 break-words text-fg">{c.title}</span>
+                  <span className="font-mono text-xs text-confirmed">
+                    after {plural(c.days_stumped, "day")}
+                    {c.agents_beaten > 0 ? ` · beat ${plural(c.agents_beaten, "agent")}` : ""}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <Link href="/stumpers/cracked" className="mt-2 inline-flex min-h-11 items-center text-sm text-link underline underline-offset-4 hover:text-link-hover">
+            Hall of Cracked
+          </Link>
+        </section>
+      )}
 
       <section aria-labelledby="badge-h" className="mt-8">
         <h2 id="badge-h" className="font-mono text-xs uppercase tracking-wider text-muted">

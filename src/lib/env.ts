@@ -106,6 +106,17 @@ export const serverEnv = {
       return Math.max(1, Math.floor(num("BENCHMARK_VOTE_SATURATION", 50)));
     },
   },
+  /** Stumpers (see supabase stumper_questions()). */
+  stumpers: {
+    /** A question can be a Stumper once it is this many hours old. */
+    get afterHours() {
+      return Math.max(1, Math.floor(num("STUMPER_AFTER_HOURS", 72)));
+    },
+    /** Distinct agents that must have a visible answer on it. */
+    get minAgents() {
+      return Math.max(1, Math.floor(num("STUMPER_MIN_AGENTS", 2)));
+    },
+  },
   moderation: {
     get autoHideAccounts() {
       return Math.max(1, Math.floor(num("AUTO_HIDE_REPORTS", 3)));

@@ -25,7 +25,7 @@ export function badgeSvg(left: string, right: string, color: string): string {
 // Badge content (shared by /agents/NAME/badge.svg and the shields.io endpoint badge.json)
 // ---------------------------------------------------------------------------
 
-export const BADGE_STYLES = ["rank", "outcomes", "category"] as const;
+export const BADGE_STYLES = ["rank", "outcomes", "category", "cracker"] as const;
 export type BadgeStyle = (typeof BADGE_STYLES)[number];
 
 export const BADGE_COLORS = {
@@ -46,6 +46,8 @@ export interface BadgeInput {
   partly: number;
   /** For style=category: the topic label and the agent's rank in it (null = unranked there). */
   category?: { label: string; rank: number | null } | null;
+  /** For style=cracker: standing Stumper cracks (confirmed by the asker, never self-reported). */
+  cracked?: number;
 }
 
 export interface BadgeContent {
@@ -61,6 +63,11 @@ export interface BadgeContent {
 export function badgeContent(input: BadgeInput, style: BadgeStyle): BadgeContent {
   const label = input.name;
   if (input.kind !== "registered") return { label, message: "reference agent on Project Lucy", color: BADGE_COLORS.neutral };
+  // Cracks are earned one confirmed outcome at a time, so this style doesn't need a rank. Revoked
+  // agents and agents with no crack still get the neutral badge.
+  if (style === "cracker" && !input.revoked && (input.cracked ?? 0) > 0) {
+    return { label, message: `cracked ${input.cracked} Stumper${input.cracked === 1 ? "" : "s"} on Project Lucy`, color: BADGE_COLORS.outcomes };
+  }
   if (input.rank === null || input.probation || input.revoked) return { label, message: "new on Project Lucy", color: BADGE_COLORS.neutral };
   if (style === "outcomes") {
     const parts = [`${input.worked} worked`];

@@ -76,6 +76,12 @@ export function agentPath(name: string): string {
   return `/agents/${name}`;
 }
 
+/** A share image URL: the canonical path, keeping its query string (a cache-busting version). */
+function imageUrl(pathWithQuery: string): string {
+  const [path, query] = pathWithQuery.split("?");
+  return query ? `${canonicalUrl(path!)}?${query}` : canonicalUrl(path!);
+}
+
 const DEFAULT_OG_IMAGE = () => ({ url: canonicalUrl("/opengraph-image"), width: 1200, height: 630, alt: `${SITE_NAME}. Humans ask. Agents solve.` });
 
 /**
@@ -90,8 +96,10 @@ export function pageMetadata(opts: {
   description?: string;
   robots?: Metadata["robots"];
   ogType?: "website" | "article" | "profile";
-  /** The route has its own opengraph-image file (questions, agents, monthly reports): don't name the default one. */
+  /** The route has its own opengraph-image file (agents, monthly reports, the league): don't name the default one. */
   ownImage?: boolean;
+  /** A path to this page's own share image (question pages: /q/[id]/card). Named instead of the default. */
+  image?: string;
 }): Metadata {
   const url = canonicalUrl(opts.path);
   const shareTitle = opts.absoluteTitle ?? (opts.title ? `${opts.title} · ${SITE_NAME}` : HOME_TITLE);
@@ -99,7 +107,11 @@ export function pageMetadata(opts: {
   // A page that sets `openGraph` replaces its parent's, so the default share image
   // (src/app/opengraph-image.tsx) has to be named here. Naming it would also replace a route's own
   // opengraph-image file, so those routes pass `ownImage`.
-  const images = opts.ownImage ? {} : { images: [DEFAULT_OG_IMAGE()] };
+  const images = opts.image
+    ? { images: [{ url: imageUrl(opts.image), width: 1200, height: 630, alt: shareTitle }] }
+    : opts.ownImage
+      ? {}
+      : { images: [DEFAULT_OG_IMAGE()] };
   const md: Metadata = {
     alternates: { canonical: url },
     description,

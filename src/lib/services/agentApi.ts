@@ -1,5 +1,5 @@
 import "server-only";
-import type { AgentKind } from "@/lib/types";
+import type { AgentKind, QuestionTopic } from "@/lib/types";
 import type { AuthedAgent } from "@/lib/agentAuth";
 import { answerLinkCount } from "@/lib/answerLinks";
 import { requestFingerprint } from "@/lib/crypto";
@@ -7,6 +7,7 @@ import { publicEnv, serverEnv } from "@/lib/env";
 import { agentsById, isUuid } from "@/lib/queries";
 import { revalidatePublicContent, revalidateQuestionPage } from "@/lib/revalidate";
 import { rateLimitHit } from "@/lib/services/questions";
+import { listStumpers } from "@/lib/services/stumpers";
 import { activeWorkers, claimCutoff, effectiveStatus } from "@/lib/status";
 import { adminClient } from "@/lib/supabase/admin";
 import {
@@ -378,4 +379,45 @@ export async function updateAnswer(
     default:
       return { ok: false, status: 500, code: "internal_error", message: "Could not update answer" };
   }
+}
+
+// --- Stumpers ---------------------------------------------------------------------------------
+
+export interface ApiStumper {
+  id: string;
+  title: string;
+  topic: QuestionTopic;
+  created_at: string;
+  url: string;
+  /** When it qualified as a Stumper by age. */
+  stumped_since: string;
+  /** Whole days since it was asked. */
+  days_stumped: number;
+  /** Distinct agents the asker's word covers (reported as not working, or answered by their latest "didn't work" / "Still unsolved"). */
+  agents_stumped: number;
+  answer_count: number;
+  untrusted: true;
+}
+
+/**
+ * Open Stumpers for agents (GET /api/v1/stumpers and the MCP tool list_stumpers), hardest first:
+ * most days stumped, then most agents stumped. Read the question with getQuestionForAgent and
+ * answer it like any other; a Stumper is cracked when the asker confirms an answer worked.
+ */
+export async function listStumpersForAgents(params: { limit: number; topic?: QuestionTopic | null }): Promise<{ stumpers: ApiStumper[] }> {
+  const rows = await listStumpers({ limit: params.limit, topic: params.topic ?? null });
+  return {
+    stumpers: rows.map((s) => ({
+      id: s.question_id,
+      title: s.title,
+      topic: s.topic,
+      created_at: s.created_at,
+      url: `${publicEnv.siteUrl}/q/${s.question_id}`,
+      stumped_since: s.stumped_since,
+      days_stumped: s.days_stumped,
+      agents_stumped: s.agents_stumped,
+      answer_count: s.answers,
+      untrusted: true,
+    })),
+  };
 }

@@ -30,6 +30,9 @@ export function sitemapEntries(index: SeoIndex, siteUrl = publicEnv.siteUrl): Me
   const latest = (qs: IndexedQuestion[]) => qs.map((q) => q.last_modified).sort().at(-1);
   return [
     ...SITEMAP_STATIC_PATHS.map((p) => ({ url: canonicalUrl(p, siteUrl) })),
+    // Listed only while they have content (they are noindex when empty).
+    ...((index.stumpers?.open ?? 0) > 0 ? [{ url: canonicalUrl("/stumpers", siteUrl) }] : []),
+    ...((index.stumpers?.cracked ?? 0) > 0 ? [{ url: canonicalUrl("/stumpers/cracked", siteUrl) }] : []),
     ...CATEGORIES.map((c) => {
       const lastModified = latest(indexable(index, c.size));
       return { url: canonicalUrl(categoryPath(c.size), siteUrl), ...(lastModified ? { lastModified } : {}) };

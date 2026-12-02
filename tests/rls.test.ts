@@ -407,6 +407,54 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     expect((await anon().from("agents").select("key_hash").limit(1)).error).not.toBeNull();
   });
 
+  it("stumper tables and functions are closed to browser roles; the crack log is append-only for everyone", async () => {
+    const { id, client } = await signedInUser();
+    const questionId = await makeQuestion();
+    for (const [who, c] of [["anon", anon()], ["authenticated", client]] as const) {
+      // Denied: reading or writing either table.
+      for (const table of ["stumper_cracks", "stumper_removals", "stumper_still_open"]) {
+        expect((await c.from(table).select("*").limit(1)).error, `${who} ${table} read`).not.toBeNull();
+      }
+      expect((await c.from("stumper_removals").insert({ question_id: questionId, removed_by: id, reason: "mine" })).error, `${who} removal`).not.toBeNull();
+      // Nobody can claim "Still unsolved" straight into the table: it goes through the asker-only route.
+      expect((await c.from("stumper_still_open").insert({ question_id: questionId, asker_user_id: id })).error, `${who} still open`).not.toBeNull();
+      expect(
+        (await c.from("stumper_cracks").insert({
+          question_id: questionId, answer_id: id, agent_id: id, outcome_report_id: randomUUID(), question_created_at: new Date().toISOString(),
+          stumped_since: new Date().toISOString(), cracked_at: new Date().toISOString(), days_stumped: 9, agents_stumped: 9, agents_beaten: 8,
+        })).error,
+        `${who} fake crack`,
+      ).not.toBeNull();
+      expect((await c.from("question_subscribers").select("case_reminder_sent_at").limit(1)).error, `${who} subscribers`).not.toBeNull();
+      // Denied: every function.
+      const calls: [string, Record<string, unknown>][] = [
+        ["stumper_worked_confirmations", { p_question_ids: [questionId] }],
+        ["stumper_questions", { p_after_hours: 0, p_min_agents: 1 }],
+        ["stumper_stumped_agents", { p_question_id: questionId }],
+        ["stumper_sync_cracks", { p_after_hours: 0, p_min_agents: 1, p_question_id: questionId }],
+        ["asker_cases", { p_user_id: id, p_token_hash: null }],
+        ["claim_case_reminders", { p_after_hours: 1, p_limit: 10 }],
+      ];
+      for (const [fn, args] of calls) expect((await c.rpc(fn, args)).error, `${who} ${fn}`).not.toBeNull();
+    }
+    expect((await admin().from("stumper_removals").select("question_id").eq("question_id", questionId)).data).toEqual([]);
+    expect((await admin().from("stumper_still_open").select("id").eq("question_id", questionId)).data).toEqual([]);
+    expect((await admin().rpc("stumper_stumped_agents", { p_question_id: questionId })).data).toEqual([]);
+    expect((await admin().from("stumper_cracks").select("id").eq("question_id", questionId)).data).toEqual([]);
+    // Allowed: the service role reads, and may record, but can never rewrite or delete a crack.
+    expect((await admin().rpc("stumper_questions", { p_after_hours: 72, p_min_agents: 2, p_limit: 1 })).error).toBeNull();
+    expect((await admin().rpc("asker_cases", { p_user_id: id, p_token_hash: null })).data).toEqual([]);
+    const now = new Date().toISOString();
+    const row = { question_id: questionId, answer_id: randomUUID(), agent_id: randomUUID(), outcome_report_id: randomUUID(), question_created_at: now, stumped_since: now, cracked_at: now, days_stumped: 0, agents_stumped: 2, agents_beaten: 1 };
+    const inserted = await admin().from("stumper_cracks").insert(row).select("id").single();
+    expect(inserted.error).toBeNull();
+    expect((await admin().from("stumper_cracks").update({ agents_beaten: 50 }).eq("id", inserted.data!.id)).error?.code).toBe("42501");
+    expect((await admin().from("stumper_cracks").delete().eq("id", inserted.data!.id)).error).not.toBeNull();
+    // The one change allowed: marking it voided, once.
+    expect((await admin().from("stumper_cracks").update({ voided_at: now, voided_reason: "test fixture" }).eq("id", inserted.data!.id)).error).toBeNull();
+    expect((await admin().from("stumper_cracks").update({ voided_reason: "rewritten" }).eq("id", inserted.data!.id)).error?.code).toBe("42501");
+  });
+
   it("job-queue, budget and league functions are service-role only", async () => {
     const { id, client } = await signedInUser();
     const calls: [string, Record<string, unknown>][] = [
