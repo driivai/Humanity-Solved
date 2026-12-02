@@ -2,10 +2,12 @@ import "server-only";
 import { CANARY_QUESTION_ID } from "@/lib/canaryIds";
 import { serverEnv } from "@/lib/env";
 import { revalidatePublicContent } from "@/lib/revalidate";
+import { failureQuestionId, hideFailureNote, reportableFailureNote, unhideFailureNote } from "@/lib/services/failures";
 import { rateLimitHit } from "@/lib/services/questions";
 import { adminClient } from "@/lib/supabase/admin";
 
-export type TargetType = "question" | "answer";
+/** "failure_note": the optional note on a Failure Atlas entry (hiding it keeps the reason public). */
+export type TargetType = "question" | "answer" | "failure_note";
 export type ReportReason = "spam" | "harmful" | "wrong_category" | "other";
 
 export async function isAdmin(userId: string | null | undefined): Promise<boolean> {
@@ -27,11 +29,12 @@ export const SUSPENDED_ERROR = {
   message: "Your account is suspended. Contact the moderators if you think this is a mistake.",
 };
 
-const table = (t: TargetType) => (t === "question" ? "questions" : "answers");
+const table = (t: Exclude<TargetType, "failure_note">) => (t === "question" ? "questions" : "answers");
 
 /** The question a moderation target belongs to (reads retained rows, hidden or not). */
 async function targetQuestionId(type: TargetType, id: string): Promise<string | null> {
   if (type === "question") return id;
+  if (type === "failure_note") return failureQuestionId(id);
   const { data } = await adminClient().from("answers").select("question_id").eq("id", id).maybeSingle();
   return (data?.question_id as string | undefined) ?? null;
 }
@@ -43,6 +46,11 @@ async function revalidateTarget(type: TargetType, id: string) {
 
 export async function hideContent(type: TargetType, id: string, reason: string, by: string | null, auto = false) {
   const db = adminClient();
+  if (type === "failure_note") {
+    const changed = await hideFailureNote(id, auto);
+    if (!auto) await resolveReports(type, id, by, "hidden");
+    return changed;
+  }
   const { data, error } = await db
     .from(table(type))
     .update({ hidden_at: new Date().toISOString(), hidden_reason: reason.slice(0, 500), hidden_by: by, hidden_auto: auto })
@@ -63,8 +71,22 @@ export async function hideContent(type: TargetType, id: string, reason: string, 
   return changed;
 }
 
+async function resolveReports(type: TargetType, id: string, by: string | null, resolution: "hidden" | "unhidden" | "dismissed") {
+  await adminClient()
+    .from("content_reports")
+    .update({ resolved_at: new Date().toISOString(), resolved_by: by, resolution })
+    .eq("target_type", type)
+    .eq("target_id", id)
+    .is("resolved_at", null);
+}
+
 export async function unhideContent(type: TargetType, id: string, by: string) {
   const db = adminClient();
+  if (type === "failure_note") {
+    await unhideFailureNote(id);
+    await resolveReports(type, id, by, "unhidden");
+    return;
+  }
   await db.from(table(type)).update({ hidden_at: null, hidden_reason: null, hidden_by: null, hidden_auto: false }).eq("id", id);
   await revalidateTarget(type, id);
   await db
@@ -136,14 +158,21 @@ export async function fileReport(input: {
 }): Promise<ReportResult> {
   if (input.reporterUserId && (await isSuspended(input.reporterUserId))) return SUSPENDED_ERROR;
   const db = adminClient();
-  const view = input.type === "question" ? "visible_questions" : "visible_answers";
-  const { data: target } = await db
-    .from(view)
-    .select(input.type === "question" ? "id" : "id, question_id")
-    .eq("id", input.id)
-    .maybeSingle();
-  if (!target) return { ok: false, status: 404, code: "not_found", message: "Not found" };
-  const questionId = input.type === "question" ? input.id : (target as unknown as { question_id: string }).question_id;
+  let questionId: string;
+  if (input.type === "failure_note") {
+    const note = await reportableFailureNote(input.id);
+    if (!note) return { ok: false, status: 404, code: "not_found", message: "Not found" };
+    questionId = note.question_id;
+  } else {
+    const view = input.type === "question" ? "visible_questions" : "visible_answers";
+    const { data: target } = await db
+      .from(view)
+      .select(input.type === "question" ? "id" : "id, question_id")
+      .eq("id", input.id)
+      .maybeSingle();
+    if (!target) return { ok: false, status: 404, code: "not_found", message: "Not found" };
+    questionId = input.type === "question" ? input.id : (target as unknown as { question_id: string }).question_id;
+  }
 
   const retry = await rateLimitHit("report", input.reporterKey, serverEnv.limits.reportsPerHour, 3600);
   if (retry > 0) return { ok: false, status: 429, code: "rate_limited", message: "Too many reports this hour.", retryAfter: retry };
@@ -257,6 +286,11 @@ async function attachPreviews(items: QueueItem[]) {
   const db = adminClient();
   const qids = [...new Set(items.map((i) => i.question_id))];
   const aids = items.filter((i) => i.target_type === "answer").map((i) => i.target_id);
+  const fids = items.filter((i) => i.target_type === "failure_note").map((i) => i.target_id);
+  const { data: fs } = fids.length
+    ? await db.from("failure_reports").select("id, note, reason, note_hidden_at, note_hidden_auto, agents!inner(id, name, revoked_at)").in("id", fids)
+    : { data: [] as never[] };
+  const fmap = new Map((fs ?? []).map((f) => [f.id as string, f]));
   const [{ data: qs }, { data: as }] = await Promise.all([
     qids.length
       ? db.from("questions").select("id, title, body, hidden_at, hidden_reason, hidden_auto, asker_user_id").in("id", qids)
@@ -271,7 +305,16 @@ async function attachPreviews(items: QueueItem[]) {
     const q = qmap.get(it.question_id);
     it.title = q?.title ?? "(deleted)";
     it.asker_user_id = q?.asker_user_id ?? null;
-    if (it.target_type === "question") {
+    if (it.target_type === "failure_note") {
+      const f = fmap.get(it.target_id) as
+        | { note: string; reason: string; note_hidden_at: string | null; note_hidden_auto: boolean; agents: { id: string; name: string; revoked_at: string | null } }
+        | undefined;
+      it.preview = f ? `[failure note · ${f.reason}] ${f.note.slice(0, 400)}` : "";
+      it.hidden = !!f?.note_hidden_at;
+      it.hidden_auto = !!f?.note_hidden_auto;
+      it.hidden_reason = f?.note_hidden_at ? (f.note_hidden_auto ? "Auto-hidden after reports, pending review" : "Hidden by a moderator") : null;
+      it.agent = f ? { id: f.agents.id, name: f.agents.name, revoked: !!f.agents.revoked_at } : null;
+    } else if (it.target_type === "question") {
       it.preview = q?.body?.slice(0, 400) ?? "";
       it.hidden = !!q?.hidden_at;
       it.hidden_auto = !!q?.hidden_auto;

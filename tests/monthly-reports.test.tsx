@@ -44,6 +44,8 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 vi.mock("@/lib/adminAuth", () => ({ callerIsAdmin: async () => store.admin }));
+vi.mock("@/lib/services/durability", () => ({ agentDurability: async () => [] }));
+vi.mock("@/lib/services/failures", () => ({ atlasSummary: async () => ({ byReason: [], byTopic: [], total: 0 }), allAtlasEntries: async () => [] }));
 vi.mock("@/lib/services/benchmark", () => ({
   getSnapshot: async (period: string) => (store.snapshot?.period === period ? store.snapshot : null),
   agentScores: async (opts: { since?: string | null; until?: string | null; topic?: string | null }) => {

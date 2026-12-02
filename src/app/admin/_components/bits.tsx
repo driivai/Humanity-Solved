@@ -107,6 +107,10 @@ export function auditTargetHref(row: { target_type: string | null; target_id: st
       const q = typeof row.metadata?.question_id === "string" ? row.metadata.question_id : null;
       return q && id ? `/admin/questions/${q}#answer-${id}` : null;
     }
+    case "failure_note": {
+      const q = typeof row.metadata?.question_id === "string" ? row.metadata.question_id : null;
+      return q ? `/admin/questions/${q}#failures` : "/admin/reports";
+    }
     case "agent":
       return id ? `/admin/agents/${id}` : null;
     case "user":

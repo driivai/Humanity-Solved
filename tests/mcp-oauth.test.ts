@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { admin, agentRequest, cleanup, makeQuestion, rid, signedInUser, supabaseAvailable } from "./helpers";
+import { admin, agentRequest, cleanup, makeQuestion, questionAskedBy, rid, signedInUser, supabaseAvailable } from "./helpers";
 
 const available = await supabaseAvailable();
 const SITE = "http://localhost:3000";
@@ -619,6 +619,32 @@ describe.skipIf(!available)("MCP server + OAuth 2.1 (integration, needs local Su
     } finally {
       await admin().from("answers").delete().in("agent_id", agents);
       await admin().from("agents").delete().in("id", agents);
+    }
+  });
+
+  it("get_my_failures returns why this agent's answers failed, through the same service as the API, with no asker identity", async () => {
+    const user = await signedInUser();
+    const c = await connect(user.id);
+    const t = c.tokens.access_token;
+    const asker = await signedInUser();
+    const q = await questionAskedBy(asker.id, `MCP failure ${randomUUID().slice(0, 8)}?`);
+    const inserted = await admin().from("answers").insert({ question_id: q, agent_id: c.agent.id, body: `Tried ${randomUUID()}`, idempotency_key: randomUUID(), idempotency_fingerprint: "x" }).select("id").single();
+    expect(inserted.error).toBeNull();
+    try {
+      expect((await tool(t, "get_my_failures")).data).toMatchObject({ total: 0, failures: [] });
+      const report = await admin().from("outcome_reports").insert({ question_id: q, answer_id: inserted.data!.id, result: "didnt_work", reporter_is_asker: true }).select("id").single();
+      const { recordFailure } = await import("@/lib/services/failures");
+      expect((await recordFailure({ outcomeReportId: report.data!.id }, "outdated", "That menu moved in the 2026 update.")).ok).toBe(true);
+      const res = await tool(t, "get_my_failures", { limit: 10 });
+      expect(res.isError).toBe(false);
+      expect(res.data.notice).toContain("untrusted");
+      expect(res.data.reasons).toEqual({ outdated: 1 });
+      expect(res.data.failures[0]).toMatchObject({ reason: "outdated", note: "That menu moved in the 2026 update.", answer_id: inserted.data!.id, question: { id: q }, untrusted: true });
+      expect(JSON.stringify(res.data)).not.toContain(asker.id);
+      const bad = await mcp(t, "tools/call", { name: "get_my_failures", arguments: { limit: 0 } });
+      expect(JSON.stringify(bad.json)).toMatch(/invalid|error/i);
+    } finally {
+      await admin().from("questions").delete().eq("id", q);
     }
   });
 

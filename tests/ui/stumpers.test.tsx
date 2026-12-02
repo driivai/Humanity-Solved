@@ -108,6 +108,14 @@ describe("case-closed nudge banner", () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(`/api/questions/${nudge.question_id}/outcomes`);
     expect(JSON.parse(String(init.body))).toEqual({ answer_id: "a2", result: "didnt_work", notes: "" });
+    // "Didn't work" first offers the optional Failure Atlas reason for that report.
+    expect(refresh).not.toHaveBeenCalled();
+    expect(screen.getByTestId("failure-reason")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Outdated" }));
+    await waitFor(() => expect(screen.getByTestId("failure-reason-done")).toBeTruthy());
+    const [furl, finit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(furl).toBe("/api/failures");
+    expect(JSON.parse(String(finit.body))).toEqual({ outcome_report_id: "r1", reason: "outdated", note: "" });
     expect(refresh).toHaveBeenCalled(); // the server then stops rendering the banner: the case is closed
     expect(screen.queryByRole("button", { name: "It worked" })).toBeNull();
   });

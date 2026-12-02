@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { canConfirm as canConfirmFn, checkAsker } from "@/lib/asker";
-import { cachedQuestionGameState, cachedQuestionPage } from "@/lib/cachedQueries";
+import { cachedQuestionDurability, cachedQuestionGameState, cachedQuestionPage } from "@/lib/cachedQueries";
+import { openCheckinsForQuestion } from "@/lib/services/durability";
+import type { AnswerSeal } from "@/lib/durability";
+import type { AtlasEntry } from "@/lib/services/failures";
 import { mentionsSelfHarm } from "@/lib/crisis";
 import { publicEnv } from "@/lib/env";
 import { qaPageJsonLd } from "@/lib/jsonld";
@@ -58,12 +61,15 @@ export default async function QuestionPage({ params, searchParams }: Props) {
   if (!data) notFound();
 
   const { question, answers, outcomes, followups, working, participants, status } = data;
-  const [asker, confirmAllowed, challenge, game] = await Promise.all([
+  const [asker, confirmAllowed, challenge, game, durability] = await Promise.all([
     checkAsker(question),
     canConfirmFn(question),
     getLiveChallengeForQuestion(question.id).catch(() => null),
     cachedQuestionGameState(question.id),
+    cachedQuestionDurability(question.id, answers.map((a) => a.id)).catch(() => ({ seals: {} as Record<string, AnswerSeal>, failures: [] as AtlasEntry[] })),
   ]);
+  // The asker's own open "did it stay fixed?" check-ins (shown on their answers; reading prompts nothing).
+  const checkins = asker.isAsker ? await openCheckinsForQuestion(question.id).catch(() => []) : [];
   const stumper = game.stumper.kind === "stumper" ? game.stumper.stumper : null;
   const crack = game.stumper.kind === "cracked" ? game.stumper.crack : null;
   // Any outcome from the asker closes the case, once the question has an answer.
@@ -265,6 +271,9 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                   outcomes={outcomes.filter((o) => o.answer_id === a.id)}
                   canConfirm={confirmAllowed}
                   viewerVoted={votedIds.has(a.id)}
+                  seal={durability.seals[a.id] ?? null}
+                  failures={durability.failures.filter((f) => f.answer_id === a.id)}
+                  checkins={checkins.filter((c) => c.answer_id === a.id)}
                 />
               ))}
               {answers.length === 0 && working.length === 0 && (

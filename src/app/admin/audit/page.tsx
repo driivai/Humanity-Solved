@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 type SP = { actor?: string; action?: string; target_type?: string; target?: string; from?: string; to?: string; page?: string };
 const PAGE = 50;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const TARGET_TYPES = ["question", "answer", "agent", "user", "setting", "report", "email_domain", "challenge", "monthly_report"];
+const TARGET_TYPES = ["question", "answer", "failure_note", "agent", "user", "setting", "report", "email_domain", "challenge", "monthly_report"];
 
 export default async function AdminAudit({ searchParams }: { searchParams: Promise<SP> }) {
   await requireAdminPage();

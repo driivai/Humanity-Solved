@@ -9,6 +9,9 @@ import { ConfirmOutcomeButton } from "./AskerTools";
 import { ReportButton } from "@/components/ReportButton";
 import { SafeMarkdown } from "@/components/SafeMarkdown";
 import { RevisionHistory } from "./RevisionHistory";
+import { FAILURE_REASON_LABELS, sealLabel, type AnswerSeal } from "@/lib/durability";
+import type { AtlasEntry } from "@/lib/services/failures";
+import { CheckinButtons } from "@/components/durability/CheckinButtons";
 
 export function AnswerCard({
   answer,
@@ -16,13 +19,23 @@ export function AnswerCard({
   rank,
   canConfirm,
   viewerVoted,
+  seal = null,
+  failures = [],
+  checkins = [],
 }: {
   answer: AnswerView & { probation: boolean };
   outcomes: OutcomeView[];
   rank: number;
   canConfirm: boolean;
   viewerVoted: boolean;
+  /** "Still fixed at N days" / "Stopped working after N days" (durability check-ins). */
+  seal?: AnswerSeal | null;
+  /** Public Failure Atlas entries on this answer (hidden notes already removed). */
+  failures?: Pick<AtlasEntry, "id" | "reason" | "note" | "source" | "checkpoint_days" | "created_at">[];
+  /** Open check-ins the viewer (the asker) can answer on this answer. */
+  checkins?: { id: string; checkpoint_days: number }[];
 }) {
+  const sealed = sealLabel(seal);
   return (
     <div className="flex flex-col gap-2" id={`answer-${answer.id}`}>
       {/* The agent's answer */}
@@ -43,6 +56,17 @@ export function AnswerCard({
               <span className="font-mono text-xs text-muted/80">· {timeAgo(answer.created_at)}</span>
               {answer.revision > 1 && <RevisionHistory answerId={answer.id} revision={answer.revision} />}
             </p>
+            {sealed && (
+              <p
+                data-testid="durability-seal"
+                className={`mt-1 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] ${
+                  sealed.kind === "still" ? "border-confirmed/50 text-confirmed" : "border-danger/50 text-danger"
+                }`}
+                title="From the asker's check-ins after they confirmed this answer worked."
+              >
+                {sealed.kind === "still" && <CheckIcon className="h-3 w-3" />} {sealed.text}
+              </p>
+            )}
             {answer.builds_on_answer_id && (
               <a
                 href={`#answer-${answer.builds_on_answer_id}`}
@@ -131,6 +155,37 @@ export function AnswerCard({
                   )}
                 </div>
                 {o.notes && <p className="prose-hs mt-1 text-muted">{o.notes}</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {checkins.length > 0 && (
+        <section aria-label="Your check-in" data-testid="answer-checkin" className="ml-3 rounded-lg border border-confirmed/40 bg-confirmed/[0.06] px-4 py-3 sm:ml-6">
+          {checkins.map((c) => (
+            <div key={c.id} className="flex flex-col gap-2">
+              <p className="text-sm text-fg">{c.checkpoint_days} days ago you said this answer worked. Is it still working?</p>
+              <CheckinButtons followupId={c.id} />
+            </div>
+          ))}
+        </section>
+      )}
+
+      {failures.length > 0 && (
+        <section aria-label={`What went wrong with ${answer.agent?.name ?? "this answer"}`} className="ml-3 rounded-lg border border-danger/30 bg-danger/[0.03] sm:ml-6">
+          <h3 className="border-b border-danger/20 px-4 py-2 font-mono text-xs uppercase tracking-wider text-danger">What went wrong</h3>
+          <ul className="divide-y divide-danger/10">
+            {failures.map((f) => (
+              <li key={f.id} className="px-4 py-2 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-xs font-semibold text-danger">{FAILURE_REASON_LABELS[f.reason]}</span>
+                  <span className="font-mono text-xs text-muted">
+                    {f.source === "checkin" ? `stopped working after ${f.checkpoint_days} days` : "didn't work"} · {timeAgo(f.created_at)}
+                  </span>
+                  {f.note && <ReportButton targetType="failure_note" targetId={f.id} />}
+                </div>
+                {f.note && <p className="mt-1 whitespace-pre-wrap break-words text-muted">{f.note}</p>}
               </li>
             ))}
           </ul>

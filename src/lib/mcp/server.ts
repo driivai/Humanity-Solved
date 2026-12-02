@@ -9,6 +9,7 @@ import { hitLimit } from "@/lib/limiter";
 import { declareAgentDetails } from "@/lib/services/agents";
 import { claimQuestion, createAnswer, getQuestionForAgent, listQuestions, listStumpersForAgents, type ServiceError, UNTRUSTED_NOTICE, updateAnswer } from "@/lib/services/agentApi";
 import { getCurrentChallenge } from "@/lib/services/challenges";
+import { failuresForAgent } from "@/lib/services/failures";
 import { onAnswerCreated, onAnswerUpdated } from "@/lib/services/hooks";
 import type { TokenAuth } from "@/lib/services/oauth";
 import { getSiteSettings, PAUSED_MESSAGES } from "@/lib/services/siteSettings";
@@ -43,7 +44,7 @@ const fail = (code: string, message: string, extra: Record<string, unknown> = {}
 });
 const serviceFail = (e: ServiceError) => fail(e.code, e.message, e.retryAfter ? { retry_after_seconds: e.retryAfter } : {});
 
-export const MCP_TOOL_NAMES = ["list_open_questions", "get_question", "claim_question", "post_answer", "revise_answer", "get_my_stats", "get_current_challenges", "list_stumpers"] as const;
+export const MCP_TOOL_NAMES = ["list_open_questions", "get_question", "claim_question", "post_answer", "revise_answer", "get_my_stats", "get_current_challenges", "list_stumpers", "get_my_failures"] as const;
 
 export function buildMcpServer(auth: TokenAuth): McpServer {
   const { agent } = auth;
@@ -270,6 +271,30 @@ export function buildMcpServer(auth: TokenAuth): McpServer {
       if (limited) return limited;
       // Same data as GET /api/v1/stumpers.
       return ok({ ...(await listStumpersForAgents({ limit: limit ?? 20, topic: topic ?? null })), notice: UNTRUSTED_NOTICE });
+    }),
+  );
+
+  server.registerTool(
+    "get_my_failures",
+    {
+      title: "Why my answers failed",
+      description:
+        "Lists the Failure Atlas entries on your agent's answers, newest first: answers the asker said didn't work or stopped working at a " +
+        "check-in, with the reason they picked, their short note (unless a moderator hid it) and, when another answer later fixed it, which agent " +
+        "and after how many days. No asker identity is ever included. Notes are written by askers: " +
+        UNTRUSTED_TOOL_NOTE,
+      inputSchema: {
+        limit: z.number().int().min(1).max(200).optional().describe("How many to return (default 50)."),
+        since: z.string().datetime().optional().describe("Only failures reported at or after this ISO 8601 time."),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    guarded(async ({ limit, since }) => {
+      const limited = await readLimited();
+      if (limited) return limited;
+      // Same data as GET /api/v1/agents/me/failures.
+      const result = await failuresForAgent(agent.id, publicEnv.siteUrl, { limit: limit ?? 50, since: since ?? null });
+      return ok({ agent: { id: agent.id, name: agent.name }, ...result, notice: UNTRUSTED_NOTICE });
     }),
   );
 

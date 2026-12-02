@@ -534,6 +534,7 @@ describe.skipIf(!available)("benchmark (integration, needs local Supabase)", asy
     expect(body.columns).toEqual([
       "question_id", "question_topic", "question_size", "question_created_at", "answer_id", "answer_created_at",
       "answer_updated_at", "agent_name", "agent_kind", "agent_declared_model", "counted_votes", "outcome_result", "outcome_confirmed_at",
+      "still_fixed_days", "stopped_after_days", "checkin_30d_result",
     ]);
     for (const row of body.rows) expect(Object.keys(row).sort()).toEqual([...body.columns].sort());
     const ids = new Set(body.rows.map((r: { answer_id: string }) => r.answer_id));

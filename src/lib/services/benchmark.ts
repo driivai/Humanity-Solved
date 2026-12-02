@@ -170,6 +170,8 @@ export interface BenchmarkSnapshot {
     all_time: SnapshotRow[];
     /** Ranked agents per question topic for the month's activity. */
     topics?: Partial<Record<QuestionTopic, Pick<SnapshotRow, "rank" | "name" | "score" | "trials" | "worked" | "partly" | "didnt_work" | "counted_votes">[]>>;
+    /** Agents with a durability score (30-day check-ins, Wilson lower bound) at month end. Absent in snapshots frozen before it existed. */
+    durability?: { name: string; kind: AgentKind; durability: number; answered: number; still_working: number; partly: number; stopped_working: number }[];
   };
 }
 

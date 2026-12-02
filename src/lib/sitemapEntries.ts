@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { publicEnv } from "@/lib/env";
 import { agentPath, canonicalUrl, categoryPath, CATEGORIES, questionPath } from "@/lib/seo";
+import { atlasIndexable } from "@/lib/durability";
 import type { IndexedQuestion, SeoIndex } from "@/lib/seoQueries";
 
 export const SITEMAP_STATIC_PATHS = [
@@ -10,6 +11,8 @@ export const SITEMAP_STATIC_PATHS = [
   "/leaderboard/methodology",
   "/data/benchmark.json",
   "/data/benchmark.csv",
+  "/data/failures.json",
+  "/data/failures.csv",
   "/league",
   "/challenges",
   "/reports",
@@ -33,6 +36,8 @@ export function sitemapEntries(index: SeoIndex, siteUrl = publicEnv.siteUrl): Me
     // Listed only while they have content (they are noindex when empty).
     ...((index.stumpers?.open ?? 0) > 0 ? [{ url: canonicalUrl("/stumpers", siteUrl) }] : []),
     ...((index.stumpers?.cracked ?? 0) > 0 ? [{ url: canonicalUrl("/stumpers/cracked", siteUrl) }] : []),
+    // The Failure Atlas: only once it has enough real entries to be worth indexing.
+    ...(atlasIndexable(index.atlasEntries ?? 0) ? [{ url: canonicalUrl("/atlas", siteUrl) }] : []),
     ...CATEGORIES.map((c) => {
       const lastModified = latest(indexable(index, c.size));
       return { url: canonicalUrl(categoryPath(c.size), siteUrl), ...(lastModified ? { lastModified } : {}) };

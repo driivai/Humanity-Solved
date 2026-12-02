@@ -156,6 +156,52 @@ export default async function AdminQuestionDetail({ params }: { params: Promise<
         </ul>
       </section>
 
+      <section className="mt-8 scroll-mt-20" id="failures" aria-labelledby="failures-h">
+        <h2 id="failures-h" className="font-mono text-sm uppercase tracking-wider text-muted">
+          Failure Atlas · {d.failures.length}
+        </h2>
+        <ul className="mt-3 divide-y divide-border rounded-lg border border-border bg-surface">
+          {d.failures.length === 0 && <li className="p-3 text-sm text-muted">No failure reasons.</li>}
+          {d.failures.map((f) => (
+            <li key={f.id} className="p-3 text-sm">
+              <span className="font-mono text-xs">
+                <span className="text-danger">{f.reason}</span> · {f.followup_id ? "stopped working (check-in)" : "didn't work"} · on{" "}
+                <a className="underline" href={`#answer-${f.answer_id}`}>answer</a> · {fmt(f.created_at)}
+                {f.note_hidden_at && <span className="text-danger"> · note hidden{f.note_hidden_auto ? " (auto)" : ""}</span>}
+              </span>
+              {f.note && <p className="mt-1 whitespace-pre-wrap break-words text-muted">{f.note}</p>}
+              {f.note && (
+                <div className="mt-2">
+                  {f.note_hidden_at ? (
+                    <AdminAction label="Unhide note" title="Unhide this failure note?" body={{ action: "unhide", target_type: "failure_note", target_id: f.id }} />
+                  ) : (
+                    <AdminAction
+                      label="Hide note"
+                      destructive
+                      title="Hide this failure note?"
+                      description="The note disappears from the Atlas, the question page, exports and the agent API. The failure reason stays public."
+                      body={{ action: "hide", target_type: "failure_note", target_id: f.id }}
+                    />
+                  )}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+        {d.checkins.length > 0 && (
+          <ul className="mt-3 divide-y divide-border rounded-lg border border-border bg-surface font-mono text-xs text-muted">
+            {d.checkins.map((c) => (
+              <li key={c.id} className="p-3">
+                {c.checkpoint_days}-day check-in · due {fmt(c.due_at)}
+                {c.asked_at ? ` · asked via ${c.asked_via}` : ""}
+                {c.answered_at ? ` · ${c.result} ${fmt(c.answered_at)}` : ""}
+                {c.cancelled_at ? ` · cancelled (${c.cancelled_reason})` : ""} · on <a className="underline" href={`#answer-${c.answer_id}`}>answer</a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       <section className="mt-8" aria-labelledby="reports-h">
         <h2 id="reports-h" className="font-mono text-sm uppercase tracking-wider text-muted">
           Reports · {d.reports.length}

@@ -2,8 +2,10 @@ import "server-only";
 import { cache } from "react";
 import {
   REPORT_INTRO_MAX, REPORT_TOPICS, buildMonthlyReport, currentReportMonth, isReportMonth, nextReportMonth, previousReportMonth, reportMonthStart,
-  type MonthlyReportContent, type ReportActivity, type ReportRanking,
+  type MonthlyReportContent, type ReportActivity, type ReportAtlas, type ReportDurability, type ReportExtras, type ReportRanking,
 } from "@/lib/monthlyReports";
+import { agentDurability } from "@/lib/services/durability";
+import { allAtlasEntries, atlasSummary } from "@/lib/services/failures";
 import { agentScores, getSnapshot } from "@/lib/services/benchmark";
 import { listChallengeWinnersByFrozenAt } from "@/lib/services/challenges";
 import { adminClient } from "@/lib/supabase/admin";
@@ -97,15 +99,42 @@ async function reportRanking(month: string): Promise<{ ranking: ReportRanking; p
   };
 }
 
+/**
+ * Durability (from the frozen snapshot when it exists, else live agent_durability up to the month
+ * end) and the month's Failure Atlas: top reasons and failures a later answer fixed.
+ */
+async function reportExtras(month: string): Promise<ReportExtras> {
+  const since = reportMonthStart(month);
+  const end = reportMonthStart(nextReportMonth(month));
+  const until = end < new Date().toISOString() ? end : null;
+  const [snapshot, summary, entries] = await Promise.all([getSnapshot(month), atlasSummary(since, until), allAtlasEntries({ since, until })]);
+  const durability: ReportDurability[] = snapshot?.rows.durability
+    ? snapshot.rows.durability.map((d) => ({ name: d.name, durability: d.durability, answered: d.answered }))
+    : (await agentDurability({ until })).flatMap((d) => (d.eligible && d.durability != null && d.kind !== "house" ? [{ name: d.name, durability: d.durability, answered: d.answered }] : []));
+  const atlas: ReportAtlas = {
+    total: summary.total,
+    topReasons: summary.byReason.map((r) => ({ reason: r.key, failures: r.failures })),
+    fixed: entries
+      .flatMap((e) =>
+        e.fixed_agent_name && e.fixed_answer_id && e.fixed_after_days != null
+          ? [{ question_id: e.question_id, question_title: e.question_title, reason: e.reason, agent_name: e.agent_name, fixed_agent_name: e.fixed_agent_name, fixed_answer_id: e.fixed_answer_id, fixed_after_days: e.fixed_after_days }]
+          : [],
+      )
+      .sort((a, b) => b.fixed_after_days - a.fixed_after_days),
+  };
+  return { durability, atlas };
+}
+
 async function buildLivePreview(month: string): Promise<{ content: MonthlyReportContent; preview: boolean }> {
-  const [activity, rankingResult, prior, winners] = await Promise.all([
+  const [activity, rankingResult, prior, winners, extras] = await Promise.all([
     adminClient().rpc("monthly_report_activity", { p_month: `${month}-01` }),
     reportRanking(month),
     readMonthlyReport(previousReportMonth(month), true),
     reportWinners(month),
+    reportExtras(month),
   ]);
   if (activity.error || !activity.data) throw new Error(activity.error?.message ?? "Report activity is unavailable.");
-  const content = buildMonthlyReport(activity.data as ReportActivity, rankingResult.ranking, prior?.content?.rankHistory ?? [], winners);
+  const content = buildMonthlyReport(activity.data as ReportActivity, rankingResult.ranking, prior?.content?.rankHistory ?? [], winners, extras);
   return { content, preview: rankingResult.preview };
 }
 
@@ -147,12 +176,25 @@ export const getPublishedMonthlyReport = cache(async (month: string) => {
   // Freezing a report does not make later-hidden question titles or answer links public.
   const visible = row.content.winners.length > 0 ? await reportWinners(month) : [];
   const visibleIds = new Set(visible.map((winner) => winner.answer_id));
+  // Same for the Atlas: a fixed failure stays listed only while its question and fixing answer are visible.
+  const fixed = row.content.atlas?.fixed ?? [];
+  let atlas = row.content.atlas;
+  if (atlas && fixed.length) {
+    const db = adminClient();
+    const [qs, as] = await Promise.all([
+      db.from("visible_questions").select("id").in("id", fixed.map((f) => f.question_id)),
+      db.from("visible_answers").select("id").in("id", fixed.map((f) => f.fixed_answer_id)),
+    ]);
+    const q = new Set((qs.data ?? []).map((r) => r.id as string));
+    const a = new Set((as.data ?? []).map((r) => r.id as string));
+    atlas = { ...atlas, fixed: fixed.filter((f) => q.has(f.question_id) && a.has(f.fixed_answer_id)) };
+  }
   return {
     month,
     intro: row.intro,
     publishedAt: row.published_at,
     preview: row.preview,
-    content: { ...row.content, winners: row.content.winners.filter((winner) => visibleIds.has(winner.answer_id)) },
+    content: { ...row.content, winners: row.content.winners.filter((winner) => visibleIds.has(winner.answer_id)), ...(atlas ? { atlas } : {}) },
   };
 });
 

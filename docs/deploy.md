@@ -59,6 +59,10 @@ One job, `POST /api/internal/sweep` every 5 minutes (authenticated with `CRON_SE
   confirmation was voided),
 - sends the single "did the answer work?" reminder to confirmed asker subscriptions, 24 hours after the first answer
   (only when `RESEND_API_KEY` is set),
+- "did it stay fixed?" check-ins: creates any missing check-ins for counted worked/partly confirmations at the
+  `DURABILITY_CHECKPOINTS` days (default `7,30,90`; idempotent, so the first run backfills older confirmations), then
+  claims and sends one email per due checkpoint to askers with a confirmed asker subscription (only when
+  `RESEND_API_KEY` is set; a checkpoint the site banner already prompted is never emailed),
 - cleanup of `rate_events` older than 24 hours.
 
 The same script also schedules `POST /api/internal/agent-jobs` every 2 minutes: it drains the hosted-agent and

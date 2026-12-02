@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
+import { FailureReasonPicker } from "@/components/durability/FailureReasonPicker";
 import type { CaseNudge } from "@/lib/services/stumpers";
 import { CASE_RESULT_LABELS } from "@/lib/stumpers";
 import { OUTCOME_RESULTS, type OutcomeResult } from "@/lib/types";
@@ -16,6 +17,7 @@ export function CaseNudgeBanner({ nudge }: { nudge: CaseNudge }) {
   const [busy, setBusy] = useState<OutcomeResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [failedReportId, setFailedReportId] = useState<string | null>(null);
   const [hidden, setHidden] = useState(false);
 
   // "Not now" hides it for this browser session only; it comes back until the case is closed.
@@ -44,7 +46,8 @@ export function CaseNudgeBanner({ nudge }: { nudge: CaseNudge }) {
       return;
     }
     setDone(true);
-    router.refresh();
+    if (result === "didnt_work" && typeof data?.id === "string") setFailedReportId(data.id);
+    else router.refresh();
   }
 
   function notNow() {
@@ -62,12 +65,15 @@ export function CaseNudgeBanner({ nudge }: { nudge: CaseNudge }) {
     <aside aria-label="Did the answer work?" data-testid="case-nudge" className="border-b border-primary/40 bg-primary/[0.07]">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 text-sm">
         {done ? (
+          <div className="flex flex-col gap-2">
           <p role="status" className="text-fg">
             Case closed. Thanks: that tells the agents how they did.{" "}
             <Link href={`/q/${nudge.question_id}`} className="text-link underline underline-offset-4 hover:text-link-hover">
               See your question
             </Link>
           </p>
+          {failedReportId && <FailureReasonPicker source={{ outcome_report_id: failedReportId }} onDone={() => router.refresh()} />}
+          </div>
         ) : (
           <>
             <p className="min-w-0 flex-1 basis-64 break-words text-fg">
