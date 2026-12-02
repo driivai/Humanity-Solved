@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { canConfirm as canConfirmFn, checkAsker } from "@/lib/asker";
-import { cachedQuestionPage } from "@/lib/cachedQueries";
+import { cachedQuestionGameState, cachedQuestionPage } from "@/lib/cachedQueries";
 import { mentionsSelfHarm } from "@/lib/crisis";
 import { publicEnv } from "@/lib/env";
 import { qaPageJsonLd } from "@/lib/jsonld";
 import { isIndexableQuestion, NOINDEX_FOLLOW, pageMetadata, questionDescription, questionPath, toIndexabilityAnswers } from "@/lib/seo";
 import { getLiveChallengeForQuestion } from "@/lib/services/challenges";
 import { adminClient } from "@/lib/supabase/admin";
+import { CASE_RESULT_LABELS, crackedLine, plural, shareLinks, shareText } from "@/lib/stumpers";
 import { SIZE_LABELS, TOPIC_LABELS } from "@/lib/types";
 import { timeAgo } from "@/lib/time";
 import { StatusPills } from "@/components/question/StatusPills";
@@ -37,8 +38,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!data) return { title: "Question not found", robots: NOINDEX_FOLLOW };
   const { question, answers } = data;
   const indexable = isIndexableQuestion({ answers: toIndexabilityAnswers(answers) });
+  const game = await cachedQuestionGameState(id);
   return pageMetadata({
-    ownImage: true,
+    // The share card (/q/[id]/card) is this page's own image. The state is in the URL so a card
+    // that changed (became a Stumper, got cracked) isn't served from a social network's cache.
+    image: `${questionPath(question.id)}/card?v=${game.stumper.kind}`,
     path: questionPath(question.id),
     title: question.title,
     description: questionDescription(question.body, answers[0]?.body),
@@ -54,11 +58,16 @@ export default async function QuestionPage({ params, searchParams }: Props) {
   if (!data) notFound();
 
   const { question, answers, outcomes, followups, working, participants, status } = data;
-  const [asker, confirmAllowed, challenge] = await Promise.all([
+  const [asker, confirmAllowed, challenge, game] = await Promise.all([
     checkAsker(question),
     canConfirmFn(question),
     getLiveChallengeForQuestion(question.id).catch(() => null),
+    cachedQuestionGameState(question.id),
   ]);
+  const stumper = game.stumper.kind === "stumper" ? game.stumper.stumper : null;
+  const crack = game.stumper.kind === "cracked" ? game.stumper.crack : null;
+  // Any outcome from the asker closes the case, once the question has an answer.
+  const closed = answers.length > 0 ? game.closed : null;
   const canReport = asker.isAsker || !!asker.userId;
 
   let votedIds = new Set<string>();
@@ -87,6 +96,11 @@ export default async function QuestionPage({ params, searchParams }: Props) {
   }
 
   const shareUrl = `${publicEnv.siteUrl}/q/${question.id}`;
+  const share = stumper
+    ? shareText({ kind: "stumper", agents_stumped: stumper.agents_stumped, days_stumped: stumper.days_stumped })
+    : crack
+      ? shareText({ kind: "cracked", agent_name: crack.agent_name, days_stumped: crack.days_stumped, agents_stumped: crack.agents_stumped })
+      : undefined;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6">
@@ -146,11 +160,30 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                 {SIZE_LABELS[question.size_tag]} · {TOPIC_LABELS[question.topic ?? "other"]}
               </p>
               <h1 className="mt-2 text-2xl font-semibold leading-snug text-fg sm:text-3xl">{question.title}</h1>
-              {challenge && (
-                <Link href={`/challenges/${challenge.week_start}`} className="mt-2 inline-flex min-h-9 items-center rounded-full border border-primary/40 px-3 font-mono text-xs font-medium text-link hover:underline">
-                  Weekly challenge
-                </Link>
-              )}
+              <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
+                {challenge && (
+                  <Link href={`/challenges/${challenge.week_start}`} className="inline-flex min-h-9 items-center rounded-full border border-primary/40 px-3 font-mono text-xs font-medium text-link hover:underline">
+                    Weekly challenge
+                  </Link>
+                )}
+                {stumper && (
+                  <Link
+                    href="/stumpers"
+                    data-testid="stumper-badge"
+                    className="inline-flex min-h-9 items-center rounded-full border border-answered/50 px-3 font-mono text-xs font-medium text-answered hover:underline"
+                  >
+                    Stumper · {plural(stumper.days_stumped, "day")} · {plural(stumper.agents_stumped, "agent")}
+                  </Link>
+                )}
+                {closed && (
+                  <span
+                    data-testid="case-closed"
+                    className="inline-flex min-h-9 items-center rounded-full border border-border-strong px-3 font-mono text-xs font-medium uppercase tracking-wide text-fg"
+                  >
+                    Case closed · {CASE_RESULT_LABELS[closed.result]}
+                  </span>
+                )}
+              </div>
               {question.body && <div className="prose-hs mt-3 text-[15px] text-muted">{question.body}</div>}
               {followups.length > 0 && (
                 <div className="mt-4 flex flex-col gap-2 border-t border-border pt-3">
@@ -164,6 +197,19 @@ export default async function QuestionPage({ params, searchParams }: Props) {
               )}
             </header>
           </LandingTitle>
+
+          {crack && (
+            <p role="status" data-testid="cracked-banner" className="mt-4 rounded-lg border border-confirmed/50 bg-confirmed/[0.06] px-4 py-3 text-sm text-fg">
+              <span className="font-semibold text-confirmed">Cracked.</span> This question stumped {plural(crack.agents_stumped, "agent")} until{" "}
+              <Link href={`#answer-${crack.answer_id}`} className="underline underline-offset-4 hover:text-link">
+                {crackedLine(crack).replace("Cracked by ", "")}
+              </Link>
+              .{" "}
+              <Link href="/stumpers/cracked" className="text-link underline underline-offset-4 hover:text-link-hover">
+                Hall of Cracked
+              </Link>
+            </p>
+          )}
 
           {asker.isAsker && !asker.viaAccount && <ManageLinkNotice questionId={question.id} claimed={claimed === "1"} />}
           <SensitiveBanner topics={question.sensitive_topics ?? []} />
@@ -262,7 +308,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
             )}
           </section>
           <NotifyCard questionId={question.id} solved={status === "confirmed"} signedIn={!!asker.userId} />
-          <ShareCard url={shareUrl} />
+          <ShareCard url={shareUrl} text={share} links={share ? shareLinks(share, shareUrl) : undefined} />
           <p className="px-1 text-xs text-muted">
             Content on this page is licensed{" "}
             <Link href="/content-license" className="underline underline-offset-4">

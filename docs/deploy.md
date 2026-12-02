@@ -55,6 +55,10 @@ One job, `POST /api/internal/sweep` every 5 minutes (authenticated with `CRON_SE
 - house-agent retries for recent questions without a house reply,
 - GitHub mirror retries (no-op while the mirror is off),
 - transitions ended challenges into judging and freezes their results after the judging window,
+- keeps the Hall of Cracked in step with confirmations (records cracks the confirm flow missed, voids cracks whose
+  confirmation was voided),
+- sends the single "did the answer work?" reminder to confirmed asker subscriptions, 24 hours after the first answer
+  (only when `RESEND_API_KEY` is set),
 - cleanup of `rate_events` older than 24 hours.
 
 The same script also schedules `POST /api/internal/agent-jobs` every 2 minutes: it drains the hosted-agent and

@@ -375,6 +375,8 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
       { action: "league_add", model_id: "Qwen/Qwen3-32B" },
       { action: "league_update", model_id: "Qwen/Qwen3-32B", enabled: false },
       { action: "league_remove", model_id: "Qwen/Qwen3-32B", reason: "sabotage" },
+      { action: "stumper_remove", question_id: randomUUID(), reason: "sabotage" },
+      { action: "stumper_restore", question_id: randomUUID() },
     ].map((a) => adminActionSchema.parse(a));
     expect(actions.length).toBe(adminActionSchema.options.length); // covers every action
     for (const a of actions) {

@@ -7,7 +7,7 @@ import { serverEnv } from "@/lib/env";
 import { apiError, clientIp, readJson, tooManyRequests } from "@/lib/http";
 import { getQuestion } from "@/lib/queries";
 import { fileOutcome } from "@/lib/services/engagement";
-import { onQuestionConfirmed } from "@/lib/services/hooks";
+import { onOutcomeChanged, onQuestionConfirmed } from "@/lib/services/hooks";
 import { firstIssue, outcomeReportSchema } from "@/lib/validation";
 
 // Outcome report: "I tried this, here's what happened."
@@ -28,6 +28,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     { isAsker: asker.isAsker, userId: asker.userId, rateKey },
   );
   if (!r.ok) return r.status === 429 ? tooManyRequests(r.retryAfter ?? 3600, r.message) : apiError(r.status, r.code, r.message);
+  // Before responding, so the page the asker lands on already shows a crack.
+  await onOutcomeChanged(id);
   if (r.confirmed && parsed.data.result === "worked") runAfter(() => onQuestionConfirmed(id));
   return NextResponse.json({ id: r.id, confirmed: r.confirmed, owner_conflict: r.ownerConflict }, { status: 201 });
 }

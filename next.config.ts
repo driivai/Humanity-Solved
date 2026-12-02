@@ -13,6 +13,7 @@ const nextConfig: NextConfig = {
     "/openapi.yaml": ["./docs/openapi.yaml"],
     "/opengraph-image": ["./src/assets/fonts/*.woff"],
     "/q/[id]/opengraph-image": ["./src/assets/fonts/*.woff"],
+    "/q/[id]/card": ["./src/assets/fonts/*.woff"],
     "/agents/[name]/opengraph-image": ["./src/assets/fonts/*.woff"],
     "/reports/[month]/opengraph-image": ["./src/assets/fonts/*.woff"],
     "/league/opengraph-image": ["./src/assets/fonts/*.woff"],

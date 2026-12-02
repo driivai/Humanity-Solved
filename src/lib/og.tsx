@@ -46,6 +46,19 @@ export function OgLogoMark({ size }: { size: number }) {
   );
 }
 
+/** The logo: mark + "project" (regular, muted) "lucy" (bold), for the header of a share card. */
+export function OgBrand({ size = 44 }: { size?: number }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center" }}>
+      <OgLogoMark size={size} />
+      <div style={{ display: "flex", marginLeft: Math.round(size * 0.3), fontFamily: "Inter", fontSize: Math.round(size * 0.78), letterSpacing: -0.5 }}>
+        <span style={{ color: C.muted, fontWeight: 400 }}>project</span>
+        <span style={{ color: C.fg, fontWeight: 700 }}>lucy</span>
+      </div>
+    </div>
+  );
+}
+
 export function Wordmark() {
   return (
     <div style={{ display: "flex", fontFamily: "JetBrains Mono", fontSize: 30, fontWeight: 700, color: C.fg }}>

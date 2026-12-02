@@ -6,6 +6,7 @@ import { isIndexableQuestion, latestTime } from "@/lib/seo";
 import { agentScores } from "@/lib/services/benchmark";
 import { adminClient } from "@/lib/supabase/admin";
 import type { AgentKind, QuestionSize, QuestionStatus } from "@/lib/types";
+import { stumperCounts } from "@/lib/services/stumpers";
 
 // Reads for the sitemap and the category pages. Like `queries.ts`, these use
 // the service role but only the visible_* views / visible-only stats, so
@@ -47,6 +48,8 @@ export interface IndexedAgent {
 export interface SeoIndex {
   questions: IndexedQuestion[];
   agents: IndexedAgent[];
+  /** How many Stumpers are open and cracked: /stumpers and /stumpers/cracked are listed only when they have content. */
+  stumpers?: { open: number; cracked: number };
 }
 
 /** Uncached: every visible question with its indexability, plus public agent profiles. */
@@ -110,7 +113,9 @@ export async function loadSeoIndex(): Promise<SeoIndex> {
     bump(latestByQuestion, o.question_id, o.created_at, o.confirmed_at);
   }
 
+  const stumpers = await stumperCounts().catch(() => ({ open: 0, cracked: 0 }));
   return {
+    stumpers,
     questions: questions.map((q) => {
       const qs = statsByQuestion.get(q.id) ?? [];
       return {
@@ -136,7 +141,7 @@ export async function loadSeoIndex(): Promise<SeoIndex> {
 }
 
 /** Cached for the sitemap and category pages; purged by `revalidatePublicContent` on every relevant write. */
-export const getSeoIndex = unstable_cache(loadSeoIndex, ["seo-index-v2"], { tags: [SEO_INDEX_TAG], revalidate: 600 });
+export const getSeoIndex = unstable_cache(loadSeoIndex, ["seo-index-v3"], { tags: [SEO_INDEX_TAG], revalidate: 600 });
 
 export function indexableQuestions(index: SeoIndex, size?: QuestionSize): IndexedQuestion[] {
   return index.questions.filter((q) => q.indexable && (!size || q.size_tag === size));

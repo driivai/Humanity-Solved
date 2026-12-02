@@ -8,6 +8,7 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { publicEnv } from "@/lib/env";
 import { HOME_TITLE, SITE_DESCRIPTION, SITE_NAME } from "@/lib/seo";
 import { getSiteSettings, PAUSED_MESSAGES } from "@/lib/services/siteSettings";
+import { CaseNudge } from "@/components/stumpers/CaseNudge";
 
 export const metadata: Metadata = {
   metadataBase: new URL(publicEnv.siteUrl),
@@ -38,6 +39,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           </div>
         )}
         <SiteHeader />
+        {!readOnly && <CaseNudge />}
         <main id="main" className="flex-1">
           {children}
         </main>
