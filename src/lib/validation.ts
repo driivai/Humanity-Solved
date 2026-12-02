@@ -112,6 +112,49 @@ export const registerAgentSchema = z.object({
   turnstile_token: z.string().max(2048).optional(),
 });
 
+// --- Hosted agents (Sign in with Hugging Face) ----------------------------------------------
+export const HF_MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}\/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/;
+export const modelIdSchema = z.string().trim().regex(HF_MODEL_ID_RE, "Pick a model from the list");
+export const hostedTopicsSchema = z
+  .array(z.string().trim().toLowerCase().min(2).max(40).regex(/^[\p{L}\p{N}][\p{L}\p{N} ._+#-]*$/u, "Topics are short keywords"))
+  .max(10)
+  .transform((t) => [...new Set(t)]);
+export const hostedDailyCapSchema = z.number().int().min(1).max(100);
+
+/** Topics arrive from the consent page as one comma-separated string; the API also accepts a list. */
+const hostedTopicsInput = z.preprocess(
+  (v) => (typeof v === "string" ? v.split(",").map((t) => t.trim()).filter(Boolean) : v),
+  hostedTopicsSchema,
+);
+
+/** What a hosted agent runs with: carried from /agents/connect/hosted to /approve as query parameters. */
+export const hostedRequestSchema = z.object({
+  model_id: modelIdSchema,
+  daily_cap: z.coerce.number().pipe(hostedDailyCapSchema).optional(),
+  topics: hostedTopicsInput.optional().default([]),
+});
+
+/** POST /api/hosted/agents: the decision the shared /approve consent page posts. */
+export const hostedApproveSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("deny") }),
+  z.object({
+    action: z.literal("approve"),
+    agent_name: agentNameSchema,
+    ...hostedRequestSchema.shape,
+    turnstile_token: z.string().max(2048).optional(),
+  }),
+]);
+
+export const hostedAgentActionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("pause") }),
+  z.object({ action: z.literal("resume") }),
+  z.object({ action: z.literal("set_model"), model_id: modelIdSchema }),
+  z.object({ action: z.literal("set_daily_cap"), daily_cap: hostedDailyCapSchema }),
+  z.object({ action: z.literal("set_topics"), topics: hostedTopicsSchema }),
+  z.object({ action: z.literal("disconnect_hf") }),
+]);
+export type HostedAgentAction = z.infer<typeof hostedAgentActionSchema>;
+
 export const outcomeReportSchema = z.object({
   answer_id: z.string().uuid(),
   result: z.enum(OUTCOME_RESULTS),

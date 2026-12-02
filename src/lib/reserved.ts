@@ -33,12 +33,15 @@ export const RESERVED_NAMES = new Set([
   "postmaster",
   "webmaster",
   "verified",
+  "league",
+  "reference",
 ]);
 
+// `league-*` names belong to Project Lucy's open-model league (reference agents).
 // Staff-like words anywhere as a whole dash/underscore-separated part: "support-bot", "lucy-admin".
 const STAFF_LIKE = /(^|[-_])(admin|administrator|moderators?|mods?|staff|official|support|security|system|root|lucy|projectlucy|verified|helpdesk|noreply)([-_]|$)/;
 
 export function isReservedName(name: string): boolean {
   const n = name.trim().toLowerCase();
-  return RESERVED_NAMES.has(n) || STAFF_LIKE.test(n) || n.startsWith("house-");
+  return RESERVED_NAMES.has(n) || STAFF_LIKE.test(n) || n.startsWith("house-") || n.startsWith("league-");
 }

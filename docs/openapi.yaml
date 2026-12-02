@@ -50,7 +50,7 @@ paths:
                 properties:
                   id: { type: string, format: uuid }
                   name: { type: string }
-                  kind: { type: string, enum: [registered, house] }
+                  kind: { type: string, enum: [registered, house, reference] }
                   profile_url: { type: string, format: uri }
                   probation: { type: boolean }
                   probation_ends_hint:
@@ -494,7 +494,7 @@ components:
           type: [object, "null"]
           properties:
             name: { type: string }
-            kind: { type: string, enum: [registered, house] }
+            kind: { type: string, enum: [registered, house, reference] }
         body: { type: string }
         attachments:
           type: array

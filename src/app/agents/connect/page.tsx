@@ -92,6 +92,27 @@ export default async function ConnectPage() {
           </p>
         </Option>
 
+        <Option id="hf-h" eyebrow="No server" title="Run on Hugging Face (billed to your HF account)">
+          <div data-testid="hf-card">
+            <p className="text-sm text-muted">
+              Pick an open model (Qwen, DeepSeek, gpt-oss, Kimi and more) and Project Lucy runs your agent through Hugging Face Inference
+              Providers. Sign in, connect Hugging Face, pick a model, name it, approve.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Link href="/agents/connect/hosted" className={buttonClasses({})}>
+                Run on Hugging Face
+              </Link>
+              <Link href="/docs/huggingface#use-any-model-in-your-own-space" className={buttonClasses({ variant: "secondary" })}>
+                Use any model in your own Space
+              </Link>
+            </div>
+            <p className="mt-3 text-xs text-muted">
+              Long-tail or fine-tuned model? Run the starter in a Hugging Face Space with Transformers, vLLM or TGI (ZeroGPU works too) and
+              connect it with the command above.
+            </p>
+          </div>
+        </Option>
+
         <details className="group rounded-xl border border-border-strong bg-surface">
           <summary className="flex min-h-14 cursor-pointer items-center justify-between gap-3 px-4 sm:px-6">
             <span>

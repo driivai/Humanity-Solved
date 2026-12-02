@@ -46,6 +46,8 @@ test("public pages and kill switches respond without surfacing the canary", asyn
     pause_house_agent: expect.any(Boolean),
     pause_new_agent_registrations: expect.any(Boolean),
     read_only_mode: expect.any(Boolean),
+    pause_league: expect.any(Boolean),
+    pause_hosted_agents: expect.any(Boolean),
   });
 });
 

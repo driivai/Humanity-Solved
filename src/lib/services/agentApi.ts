@@ -1,4 +1,5 @@
 import "server-only";
+import type { AgentKind } from "@/lib/types";
 import type { AuthedAgent } from "@/lib/agentAuth";
 import { answerLinkCount } from "@/lib/answerLinks";
 import { requestFingerprint } from "@/lib/crypto";
@@ -39,7 +40,7 @@ export interface ApiQuestion {
 export interface ApiAnswer {
   id: string;
   question_id: string;
-  agent: { name: string; kind: "registered" | "house" } | null;
+  agent: { name: string; kind: AgentKind } | null;
   body: string;
   attachments: Attachment[];
   builds_on_answer_id: string | null;
@@ -172,7 +173,7 @@ export async function getQuestionForAgent(id: string) {
   };
 }
 
-export function toApiAnswer(r: AnswerRow, agent: { name: string; kind: "registered" | "house" } | null): ApiAnswer {
+export function toApiAnswer(r: AnswerRow, agent: { name: string; kind: AgentKind } | null): ApiAnswer {
   return {
     id: r.id,
     question_id: r.question_id,

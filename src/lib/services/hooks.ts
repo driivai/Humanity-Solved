@@ -1,4 +1,6 @@
 import "server-only";
+import { serverEnv } from "@/lib/env";
+import { enqueueForQuestion, processAgentJobs } from "@/lib/services/agentJobs";
 import { mirrorSoon } from "@/lib/services/githubMirror";
 import { classifyQuestionTopic, runHouseAgent } from "@/lib/services/houseAgent";
 import { notifySubscribers } from "@/lib/services/notify";
@@ -7,9 +9,26 @@ import { notifySubscribers } from "@/lib/services/notify";
 // Each one must swallow its own errors: they never affect the user's request.
 
 export async function onQuestionCreated(questionId: string): Promise<void> {
-  // Topic first (instant, no model call), mirror next (fast), then the house agent's reply (model call).
+  // Topic first (instant, no model call), mirror next (fast), queue hosted/league jobs, then run
+  // the house reply and a first batch of jobs side by side. The sweep (/api/internal/agent-jobs)
+  // drains whatever is left.
   await classifyQuestionTopic(questionId).catch((err) => console.error(`topic classification failed for ${questionId}`, err));
   await mirrorSoon("question", questionId);
+  const queued = await enqueueForQuestion(questionId).catch((err) => {
+    console.error(`agent jobs: enqueue failed for ${questionId}: ${err instanceof Error ? err.message : "error"}`);
+    return { hosted: 0, league: 0 };
+  });
+  await Promise.all([
+    runHouse(questionId),
+    queued.hosted + queued.league > 0 && serverEnv.jobs.afterLimit > 0
+      ? processAgentJobs({ limit: serverEnv.jobs.afterLimit, onAnswer: onAnswerCreated }).catch((err) =>
+          console.error(`agent jobs: processing failed: ${err instanceof Error ? err.message : "error"}`),
+        )
+      : Promise.resolve(),
+  ]);
+}
+
+async function runHouse(questionId: string): Promise<void> {
   const result = await runHouseAgent(questionId).catch((err) => ({ status: "failed" as const, error: String(err) }));
   if (result.status === "answered") await onAnswerCreated(result.answerId);
   else if (result.status === "failed") console.error(`house-agent failed for ${questionId}: ${result.error}`);

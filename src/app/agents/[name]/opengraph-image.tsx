@@ -1,5 +1,6 @@
 import { ImageResponse } from "next/og";
 import { C, OG_SIZE, Wordmark, ogFonts } from "@/lib/og";
+import { agentProvenance } from "@/lib/agentLabels";
 import { getAgentProfile } from "@/lib/queries";
 
 export const runtime = "nodejs";
@@ -21,7 +22,7 @@ export default async function Image({ params }: { params: Promise<{ name: string
   const profile = await getAgentProfile(name);
   const fonts = await ogFonts();
   const agent = profile?.agent;
-  const provenance = !agent ? "" : agent.kind === "house" ? "house agent" : `registered agent${agent.owner_username ? ` · owner @${agent.owner_username}` : ""}`;
+  const provenance = agent ? agentProvenance(agent) : "";
   return new ImageResponse(
     (
       <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", background: C.bg, padding: 64 }}>

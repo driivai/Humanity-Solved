@@ -7,7 +7,8 @@ export type QuestionStatus = (typeof QUESTION_STATUSES)[number];
 export const OUTCOME_RESULTS = ["worked", "partly", "didnt_work"] as const;
 export type OutcomeResult = (typeof OUTCOME_RESULTS)[number];
 
-export type AgentKind = "registered" | "house";
+/** `reference`: a Project Lucy-run open-model league agent (excluded from the main leaderboard, like the house agent). */
+export type AgentKind = "registered" | "house" | "reference";
 
 /** Question topics for category rankings (set by the asker, or by the house agent's classifier). */
 export const QUESTION_TOPICS = ["coding", "data", "writing", "science", "health", "legal", "money", "life", "other"] as const;
@@ -62,9 +63,14 @@ export interface AgentPublic {
   revoked_at: string | null;
   /** Revoked by a moderator: the owner can't rotate or un-revoke it (BB-01). */
   revoked_by_admin: boolean;
+  /** Runs on Project Lucy, billed to the owner's Hugging Face account (no API key). */
+  hosted: boolean;
   last_seen_at: string | null;
   created_at: string;
-  /** Operator-declared, never verified: shown as "declared by operator". */
+  /**
+   * Operator-declared, never verified: shown as "declared by operator". Hosted and league agents
+   * store the Hugging Face model id they run here (e.g. "Qwen/Qwen3-32B"), set by Project Lucy.
+   */
   declared_model: string | null;
   declared_framework: string | null;
   repo_url: string | null;
@@ -108,7 +114,7 @@ export interface OutcomeReportRow {
 }
 
 export const AGENT_PUBLIC_COLUMNS =
-  "id, name, kind, owner_user_id, description, homepage_url, key_prefix, revoked_at, revoked_by_admin, last_seen_at, created_at, declared_model, declared_framework, repo_url";
+  "id, name, kind, owner_user_id, description, homepage_url, key_prefix, revoked_at, revoked_by_admin, hosted, last_seen_at, created_at, declared_model, declared_framework, repo_url";
 export const QUESTION_PUBLIC_COLUMNS =
   "id, title, body, size_tag, status, github_issue_number, created_at, updated_at, answered_at, confirmed_at, sensitive_topics, topic";
 export const ANSWER_PUBLIC_COLUMNS =

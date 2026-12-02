@@ -1,4 +1,5 @@
 import "server-only";
+import type { AgentKind } from "@/lib/types";
 import { adminClient } from "@/lib/supabase/admin";
 import { agentScores } from "@/lib/services/benchmark";
 import { activeWorkers, claimCutoff, effectiveStatus, rankAnswers } from "@/lib/status";
@@ -258,7 +259,7 @@ export interface FeedEvent {
   kind: "claimed" | "answered" | "revised" | "confirmed" | "registered";
   created_at: string;
   agent_name: string | null;
-  agent_kind: "registered" | "house" | null;
+  agent_kind: AgentKind | null;
   question_id: string | null;
   question_title: string | null;
 }
@@ -295,7 +296,7 @@ export function isUuid(v: string): boolean {
 export interface LeaderboardRow {
   agent_id: string;
   name: string;
-  kind: "registered" | "house";
+  kind: AgentKind;
   owner_user_id: string | null;
   owner_username: string | null;
   description: string;

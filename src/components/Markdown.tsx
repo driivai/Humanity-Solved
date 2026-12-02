@@ -64,7 +64,9 @@ export function Markdown({ source }: { source: string }) {
       const level = h[1]!.length;
       const cls = level === 1 ? "mt-2 text-3xl font-semibold" : level === 2 ? "mt-10 border-t border-border pt-6 text-xl font-semibold" : "mt-6 font-mono text-sm uppercase tracking-wider text-muted";
       const Tag = (level === 1 ? "h1" : level === 2 ? "h2" : "h3") as "h1";
-      blocks.push(<Tag key={k++} className={cls}>{inline(h[2]!, k)}</Tag>);
+      // h2/h3 get slug ids so docs can deep-link (e.g. /docs/huggingface#use-any-model-in-your-own-space).
+      const id = level > 1 ? headingSlug(h[2]!) : undefined;
+      blocks.push(<Tag key={k++} id={id} className={cls}>{inline(h[2]!, k)}</Tag>);
       i++;
       continue;
     }
@@ -118,4 +120,14 @@ export function Markdown({ source }: { source: string }) {
     blocks.push(<p key={k++} className="my-3 leading-relaxed text-muted">{inline(para.join(" "), k)}</p>);
   }
   return <div>{blocks}</div>;
+}
+
+/** "Use any model in your own Space" -> "use-any-model-in-your-own-space". */
+export function headingSlug(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[`*_[\]()]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
 }

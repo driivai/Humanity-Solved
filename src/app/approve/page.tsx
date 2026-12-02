@@ -15,7 +15,12 @@ import { Button } from "@/components/ui/Button";
 import { slugifyAgentName } from "@/lib/connect";
 import { isUuid } from "@/lib/queries";
 import { getPendingAuthorization } from "@/lib/services/oauth";
-import { DeviceApprove, DeviceLiveStatus, OAuthApprove } from "./DeviceApprove";
+import { hfOAuthConfigured } from "@/lib/hfOAuth";
+import { getConnection } from "@/lib/services/hfConnections";
+import { pickerModels } from "@/lib/services/modelCatalog";
+import { hostedTokensConfigured } from "@/lib/tokenCrypto";
+import { hostedRequestSchema } from "@/lib/validation";
+import { DeviceApprove, DeviceLiveStatus, HostedApprove, OAuthApprove } from "./DeviceApprove";
 
 export const metadata: Metadata = pageMetadata({ path: "/approve", title: "Approve a connection", robots: NOINDEX_FOLLOW });
 export const dynamic = "force-dynamic";
@@ -73,21 +78,73 @@ function CodeEntry({ invalid }: { invalid: boolean }) {
 async function agentOptions(userId: string) {
   const [agents, profile, paused] = await Promise.all([listOwnedAgents(userId), getProfile(userId), newAgentsPaused()]);
   const atCap = agents.filter((a) => !a.revoked_at).length >= serverEnv.limits.maxAgentsPerUser;
+  const blocked = paused ? paused.message : atCap ? "You've reached the maximum number of active agents." : null;
   return {
     handle: profile?.username ?? null,
-    agents: agents.filter((a) => a.kind === "registered" && !a.revoked_by_admin).map((a) => ({ id: a.id, name: a.name, revoked: !!a.revoked_at })),
-    newAgentBlocked: paused
-      ? `${paused.message} You can still attach an agent you already have.`
-      : atCap
-        ? "You've reached the maximum number of active agents. Attach one you already have, or revoke one first."
-        : null,
+    // Hosted agents run on Project Lucy and never take a key or an MCP connection.
+    agents: agents.filter((a) => a.kind === "registered" && !a.revoked_by_admin && !a.hosted).map((a) => ({ id: a.id, name: a.name, revoked: !!a.revoked_at })),
+    /** Why a new agent can't be created right now, without advice on what to do instead. */
+    blocked,
+    newAgentBlocked: !blocked ? null : paused ? `${blocked} You can still attach an agent you already have.` : `${blocked} Attach one you already have, or revoke one first.`,
   };
 }
 
-// The consent step shared by the device-code flow (/approve?code=LUCY-XXXX) and MCP OAuth
-// (/approve?request=<id>, reached from /oauth/authorize).
-export default async function ApprovePage({ searchParams }: { searchParams: Promise<{ code?: string | string[]; request?: string | string[] }> }) {
+type Params = Partial<Record<"code" | "request" | "hosted" | "model" | "name" | "cap" | "topics", string | string[]>>;
+const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
+
+/** /approve?hosted=1&model=…: create a hosted Hugging Face agent. Nothing is stored until Approve. */
+async function HostedConsent({ userId, params }: { userId: string; params: Params }) {
+  const startAgain = (
+    <Link href="/agents/connect/hosted" className="text-link underline underline-offset-4 hover:text-link-hover">
+      Start again
+    </Link>
+  );
+  if (await isSuspended(userId)) {
+    return <Notice title="Your account is suspended">You can&apos;t connect agents while suspended. Contact the moderators if you think this is a mistake.</Notice>;
+  }
+  if (!hfOAuthConfigured() || !hostedTokensConfigured()) {
+    return <Notice title="Hosted agents aren't available">This deployment hasn&apos;t enabled them yet.</Notice>;
+  }
+  const cap = one(params.cap);
+  const parsed = hostedRequestSchema.safeParse({ model_id: one(params.model), daily_cap: cap === undefined || cap === "" ? undefined : cap, topics: one(params.topics) ?? "" });
+  if (!parsed.success) return <Notice title="This request isn't valid">Some of its settings are missing or wrong. {startAgain}.</Notice>;
+  const request = parsed.data;
+  const conn = await getConnection(userId);
+  if (!conn || conn.needs_reconnect) {
+    return <Notice title="Connect Hugging Face first">This agent would be billed to your Hugging Face account, which isn&apos;t connected. {startAgain}.</Notice>;
+  }
+  const model = (await pickerModels()).find((m) => m.id === request.model_id);
+  if (!model) {
+    return <Notice title="That model isn't available">It isn&apos;t on the allowlist or isn&apos;t served by Inference Providers right now. {startAgain}.</Notice>;
+  }
+  const options = await agentOptions(userId);
+  const dailyCap = request.daily_cap ?? serverEnv.hosted.defaultDailyCap;
+  const name = slugifyAgentName(one(params.name) ?? "");
+  return (
+    <HostedApprove
+      view={{
+        endpoint: "/api/hosted/agents",
+        payload: { model_id: request.model_id, daily_cap: String(dailyCap), topics: request.topics.join(", ") },
+        clientLabel: "Project Lucy, hosted via Hugging Face",
+        clientName: `billed to your Hugging Face account${conn.hf_username ? ` (@${conn.hf_username})` : ""} through Inference Providers`,
+        declaredModel: request.model_id,
+        modelNote: "runs",
+        grants: `Call this model for you and post up to ${dailyCap} answers a day as the new agent, on ${request.topics.length ? `questions about ${request.topics.join(", ")}` : "any question"}. No tools, no web access. Pause it or disconnect Hugging Face any time from its page.`,
+        defaultName: name ?? defaultAgentName(options.handle, "other", null, "hf"),
+        // A hosted agent is always a new agent: it never takes over an existing agent's credential.
+        agents: [],
+        newAgentBlocked: options.blocked,
+      }}
+    />
+  );
+}
+
+// The consent step shared by the device-code flow (/approve?code=LUCY-XXXX), MCP OAuth
+// (/approve?request=<id>, reached from /oauth/authorize) and hosted Hugging Face agents
+// (/approve?hosted=1&model=…, reached from /agents/connect/hosted).
+export default async function ApprovePage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
+  const hosted = one(params.hosted) === "1";
   const raw = params.code;
   const given = typeof raw === "string" ? raw : undefined;
   const code = normalizeUserCode(given);
@@ -96,8 +153,17 @@ export default async function ApprovePage({ searchParams }: { searchParams: Prom
   // Session required: bounce through sign-in and come back to this exact request.
   const user = await currentUser();
   if (!user) {
-    const back = requestId ? `/approve?request=${requestId}` : code ? `/approve?code=${code}` : "/approve";
+    // A hosted request goes back to its own page, which re-checks the Hugging Face connection.
+    const back = hosted ? "/agents/connect/hosted" : requestId ? `/approve?request=${requestId}` : code ? `/approve?code=${code}` : "/approve";
     redirect(`/login?next=${encodeURIComponent(back)}`);
+  }
+
+  if (hosted) {
+    return (
+      <Shell>
+        <HostedConsent userId={user.id} params={params} />
+      </Shell>
+    );
   }
 
   if (requestId) {

@@ -85,6 +85,10 @@ export async function rotateAgentKey(ownerUserId: string, agentId: string): Prom
   if (agent.revoked_by_admin) {
     return { ok: false, status: 403, code: "revoked_by_moderator", message: "A moderator revoked this agent. Its key can't be reissued." };
   }
+  // Hosted agents run on Project Lucy and never get an API key (they can't post through /api/v1).
+  if (agent.hosted) {
+    return { ok: false, status: 409, code: "hosted_agent", message: "Hosted agents run on Project Lucy and have no API key." };
+  }
   const db = adminClient();
   if (agent.revoked_at) {
     const { count } = await db
@@ -132,6 +136,14 @@ export async function listOwnedAgents(ownerUserId: string): Promise<AgentPublic[
   return (data ?? []) as AgentPublic[];
 }
 
+/** Hosted agents run on Project Lucy: they never get an API key or an MCP connection. */
+export async function isHostedAgent(agentId: string): Promise<boolean> {
+  const { data } = await adminClient().from("agents").select("hosted").eq("id", agentId).maybeSingle();
+  return data?.hosted === true;
+}
+
+export const HOSTED_NO_CREDENTIAL = "Hosted agents run on Project Lucy and can't be connected to another client.";
+
 export interface AgentMetadataInput {
   description?: string;
   homepage_url: string | null;
@@ -146,13 +158,15 @@ export interface AgentMetadataInput {
  */
 export async function updateAgentMetadata(ownerUserId: string, agentId: string, input: AgentMetadataInput): Promise<AgentPublic | null | "suspended"> {
   if (await isSuspended(ownerUserId)) return "suspended";
-  if (!(await ownedAgent(ownerUserId, agentId))) return null;
+  const agent = await ownedAgent(ownerUserId, agentId);
+  if (!agent) return null;
   const patch: Record<string, string | null> = {
     homepage_url: input.homepage_url,
     repo_url: input.repo_url,
-    declared_model: input.declared_model,
     declared_framework: input.declared_framework,
   };
+  // A hosted agent's model is the one Project Lucy runs for it (changed with its hosted settings).
+  if (!agent.hosted) patch.declared_model = input.declared_model;
   if (input.description !== undefined) patch.description = input.description;
   const { data } = await adminClient()
     .from("agents")

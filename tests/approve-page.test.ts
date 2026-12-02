@@ -15,8 +15,25 @@ vi.mock("@/lib/services/moderation", () => ({ isSuspended: async () => false }))
 vi.mock("@/lib/services/agents", () => ({ listOwnedAgents: async () => [] }));
 vi.mock("@/lib/services/profile", () => ({ getProfile: async () => ({ username: "ada" }) }));
 
-const page = async (code?: string, request?: string) =>
-  (await import("@/app/approve/page")).default({ searchParams: Promise.resolve({ ...(code === undefined ? {} : { code }), ...(request === undefined ? {} : { request }) }) });
+const hosted = vi.hoisted(() => ({ getConnection: vi.fn(), pickerModels: vi.fn(), configured: true }));
+vi.mock("@/lib/services/hfConnections", () => ({ getConnection: hosted.getConnection }));
+vi.mock("@/lib/services/modelCatalog", () => ({ pickerModels: hosted.pickerModels }));
+vi.mock("@/lib/hfOAuth", () => ({ hfOAuthConfigured: () => hosted.configured }));
+vi.mock("@/lib/tokenCrypto", () => ({ hostedTokensConfigured: () => hosted.configured }));
+
+const page = async (code?: string, request?: string, extra: Record<string, string> = {}) =>
+  (await import("@/app/approve/page")).default({
+    searchParams: Promise.resolve({ ...(code === undefined ? {} : { code }), ...(request === undefined ? {} : { request }), ...extra }),
+  });
+/** The props of the first element of the given component in a rendered tree. */
+function findProps(node: unknown, name: string): Record<string, unknown> | null {
+  if (!node || typeof node !== "object") return null;
+  if (Array.isArray(node)) return node.map((n) => findProps(n, name)).find(Boolean) ?? null;
+  const el = node as { type?: unknown; props?: Record<string, unknown> };
+  const type = el.type as { name?: string } | string | undefined;
+  if (typeof type === "function" && (type as { name?: string }).name === name) return el.props ?? {};
+  return findProps(el.props?.children, name);
+}
 const redirectTarget = async (p: Promise<unknown>) => {
   try {
     await p;
@@ -70,5 +87,48 @@ describe("/approve", () => {
     mocks.deviceConnectStatus.mockResolvedValue(null);
     await page("lucy bcdf ghjk");
     expect(mocks.getPendingRequest).toHaveBeenCalledExactlyOnceWith("LUCY-BCDF-GHJK");
+  });
+
+  it("hosted requests need a session, a Hugging Face connection and an allowlisted model before any consent is shown", async () => {
+    const query = { hosted: "1", model: "Qwen/Qwen3-32B", name: "my-qwen", cap: "7", topics: "bikes,tires" };
+    const render = async (extra: Record<string, string> = query) => {
+      const shell = (await page(undefined, undefined, extra)) as { props: { children: { type: (p: unknown) => Promise<unknown>; props: unknown } } };
+      const inner = shell.props.children;
+      return inner.type(inner.props);
+    };
+    hosted.configured = true;
+    // Signed out: back to the hosted page (which re-checks the connection), nothing looked up.
+    mocks.currentUser.mockResolvedValue(null);
+    expect(await redirectTarget(page(undefined, undefined, query))).toBe(`/login?next=${encodeURIComponent("/agents/connect/hosted")}`);
+    expect(hosted.getConnection).not.toHaveBeenCalled();
+
+    mocks.currentUser.mockResolvedValue({ id: "user-1" });
+    // Denied: bad parameters, no connection, a model that isn't offered.
+    hosted.getConnection.mockResolvedValue({ id: "c1", hf_username: "hfuser", needs_reconnect: false });
+    hosted.pickerModels.mockResolvedValue([{ id: "Qwen/Qwen3-32B" }]);
+    expect(findProps(await render({ ...query, model: "../../etc" }), "HostedApprove")).toBeNull();
+    expect(findProps(await render({ ...query, cap: "500" }), "HostedApprove")).toBeNull();
+    expect(findProps(await render({ ...query, model: "other/unlisted" }), "HostedApprove")).toBeNull();
+    hosted.getConnection.mockResolvedValue(null);
+    expect(findProps(await render(), "HostedApprove")).toBeNull();
+    hosted.getConnection.mockResolvedValue({ id: "c1", hf_username: "hfuser", needs_reconnect: true });
+    expect(findProps(await render(), "HostedApprove")).toBeNull();
+
+    // Allowed: the consent panel posts to the hosted endpoint, offers no existing agent to take over.
+    hosted.getConnection.mockResolvedValue({ id: "c1", hf_username: "hfuser", needs_reconnect: false });
+    const props = findProps(await render(), "HostedApprove") as { view: Record<string, unknown> };
+    expect(props.view).toMatchObject({
+      endpoint: "/api/hosted/agents",
+      payload: { model_id: "Qwen/Qwen3-32B", daily_cap: "7", topics: "bikes, tires" },
+      declaredModel: "Qwen/Qwen3-32B",
+      defaultName: "my-qwen",
+      agents: [],
+      newAgentBlocked: null,
+    });
+    expect(String(props.view.clientName)).toContain("@hfuser");
+    expect(String(props.view.grants)).toContain("up to 7 answers a day");
+    // The device-code and MCP paths were never consulted.
+    expect(mocks.getPendingRequest).not.toHaveBeenCalled();
+    expect(mocks.getPendingAuthorization).not.toHaveBeenCalled();
   });
 });

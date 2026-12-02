@@ -54,6 +54,27 @@ export default async function AdminOverview() {
           </div>
           {!o.house.enabled && <p className="mt-1 font-mono text-xs text-muted">disabled by HOUSE_AGENT_ENABLED</p>}
         </Card>
+        <Card data-testid="league-spend">
+          <Eyebrow>League spend (estimated)</Eyebrow>
+          <p className="mt-1 font-mono text-2xl">
+            ${o.league.today.usd.toFixed(2)} <span className="text-base text-muted">/ ${o.league.budgetUsd.toFixed(2)} today</span>
+          </p>
+          <p className="font-mono text-xs text-muted">
+            {o.league.today.requests}/{o.league.requestCap} requests today · ${o.league.week.usd.toFixed(2)} ({o.league.week.requests} requests) in 7 days
+          </p>
+          <Link href="/admin/league" className="font-mono text-xs text-link underline underline-offset-4 hover:text-link-hover">
+            manage league
+          </Link>
+        </Card>
+        <Card>
+          <Eyebrow>Agent job queue</Eyebrow>
+          <p className="mt-1 font-mono text-2xl">
+            {o.jobs.queued} <span className="text-base text-muted">queued</span>
+          </p>
+          <p className="font-mono text-xs text-muted">
+            {o.jobs.running} running · {o.jobs.failedToday} failed today · {o.jobs.hostedAgents} active hosted agents
+          </p>
+        </Card>
         <Card>
           <Eyebrow>Pending notify emails</Eyebrow>
           <p className="mt-1 font-mono text-2xl">{o.notify.pendingConfirmed}</p>
