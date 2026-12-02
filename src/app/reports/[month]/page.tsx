@@ -22,6 +22,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const report = await getPublishedMonthlyReport(month);
   if (!report) return { title: "Report preview", robots: NOINDEX_NOFOLLOW };
   return pageMetadata({
+    ownImage: true,
     path: reportPath(month),
     title: reportTitle(month),
     description: reportDescription(report.intro),

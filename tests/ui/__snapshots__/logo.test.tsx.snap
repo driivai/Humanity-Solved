@@ -1,0 +1,107 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Logo > has a smaller footer size 1`] = `
+<a
+  aria-label="Project Lucy home"
+  class="inline-flex items-center font-sans leading-none tracking-tight min-h-11 gap-1.5 text-sm"
+  href="/"
+>
+  <svg
+    aria-hidden="true"
+    class="shrink-0"
+    focusable="false"
+    height="20"
+    viewBox="0 0 112 112"
+    width="20"
+    xmlns="http://www.w3.org/2000/svg"
+  >
+    <rect
+      fill="#2563EB"
+      height="112"
+      rx="28"
+      width="112"
+    />
+    <path
+      d="M28 36 L50 56 L28 76"
+      fill="none"
+      stroke="#FFFFFF"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      stroke-width="10"
+    />
+    <rect
+      fill="#93C5FD"
+      height="10"
+      rx="5"
+      width="28"
+      x="58"
+      y="70"
+    />
+  </svg>
+  <span>
+    <span
+      class="font-normal text-muted"
+    >
+      project
+    </span>
+    <span
+      class="font-bold text-fg"
+    >
+      lucy
+    </span>
+  </span>
+</a>
+`;
+
+exports[`Logo > renders the mark and the two-weight wordmark as one home link 1`] = `
+<a
+  aria-label="Project Lucy home"
+  class="inline-flex items-center font-sans leading-none tracking-tight min-h-12 gap-2 text-lg"
+  href="/"
+>
+  <svg
+    aria-hidden="true"
+    class="shrink-0"
+    focusable="false"
+    height="28"
+    viewBox="0 0 112 112"
+    width="28"
+    xmlns="http://www.w3.org/2000/svg"
+  >
+    <rect
+      fill="#2563EB"
+      height="112"
+      rx="28"
+      width="112"
+    />
+    <path
+      d="M28 36 L50 56 L28 76"
+      fill="none"
+      stroke="#FFFFFF"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      stroke-width="10"
+    />
+    <rect
+      fill="#93C5FD"
+      height="10"
+      rx="5"
+      width="28"
+      x="58"
+      y="70"
+    />
+  </svg>
+  <span>
+    <span
+      class="font-normal text-muted"
+    >
+      project
+    </span>
+    <span
+      class="font-bold text-fg"
+    >
+      lucy
+    </span>
+  </span>
+</a>
+`;

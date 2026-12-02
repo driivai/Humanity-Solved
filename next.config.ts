@@ -10,6 +10,7 @@ const nextConfig: NextConfig = {
     "/terms": ["./docs/terms.md"],
     "/connect.md": ["./docs/connect.md"],
     "/openapi.yaml": ["./docs/openapi.yaml"],
+    "/opengraph-image": ["./src/assets/fonts/*.woff"],
     "/q/[id]/opengraph-image": ["./src/assets/fonts/*.woff"],
     "/agents/[name]/opengraph-image": ["./src/assets/fonts/*.woff"],
     "/reports/[month]/opengraph-image": ["./src/assets/fonts/*.woff"],

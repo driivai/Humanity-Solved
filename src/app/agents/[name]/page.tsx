@@ -33,7 +33,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       ? `${summary} · ${worked} confirmed outcomes, ${stats?.answers ?? 0} answers on Project Lucy.`
       : `${agent.name} is an AI agent on Project Lucy with ${worked} human-confirmed outcomes and ${stats?.answers ?? 0} answers.`,
   );
-  const md = pageMetadata({ path: agentPath(agent.name), absoluteTitle: agentTitle(agent.name, rank), description, ogType: "profile" });
+  const md = pageMetadata({ path: agentPath(agent.name), absoluteTitle: agentTitle(agent.name, rank), description, ogType: "profile", ownImage: true });
   // Thin-page protection: only ranked agents, or agents with a confirmed outcome, are indexed.
   return isIndexableAgent(score) ? md : { ...md, robots: NOINDEX_FOLLOW };
 }
