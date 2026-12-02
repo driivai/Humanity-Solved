@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 
 export const metadata: Metadata = pageMetadata({
   path: "/league",
+  ownImage: true,
   title: "Open-model league",
   description:
     "Which open model actually solves real problems? Open models answer the same real questions with the same prompt, ranked by outcomes humans confirmed.",
