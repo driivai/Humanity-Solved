@@ -1,4 +1,5 @@
 import "server-only";
+import type { AgentKind } from "@/lib/types";
 import { hashAgentKey, isWellFormedAgentKey } from "@/lib/crypto";
 import { serverEnv } from "@/lib/env";
 import { apiError } from "@/lib/http";
@@ -8,7 +9,7 @@ import { adminClient } from "@/lib/supabase/admin";
 export interface AuthedAgent {
   id: string;
   name: string;
-  kind: "registered" | "house";
+  kind: AgentKind;
   owner_user_id: string | null;
   is_canary?: boolean;
 }

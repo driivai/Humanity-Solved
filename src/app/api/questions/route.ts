@@ -15,6 +15,9 @@ import { TURNSTILE_FAILED_MESSAGE, TURNSTILE_UNAVAILABLE_MESSAGE, verifyTurnstil
 import { askQuestionSchema, firstIssue } from "@/lib/validation";
 
 // Website ask endpoint. No account needed; rate limited by (hashed) IP.
+// The after() hook (house reply + first agent jobs) shares this budget; AGENT_JOBS_TIME_BUDGET_MS stays below it.
+export const maxDuration = 60;
+
 export async function POST(req: Request) {
   // Kill switch: friendly 503 while asking is paused (or the whole site is read-only).
   const settings = await getSiteSettings();
@@ -45,7 +48,7 @@ export async function POST(req: Request) {
     return apiError(result.status, result.code, result.message);
   }
 
-  // House agent reply + GitHub mirror run after the response is sent.
+  // House agent reply, hosted/league agent jobs and the GitHub mirror run after the response is sent.
   runAfter(() => onQuestionCreated(result.id));
   if (parsed.data.email) {
     const email = parsed.data.email;

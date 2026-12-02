@@ -30,6 +30,7 @@ export const WRITE_LIMITS = {
   connectLookup: { bucket: "connect_lookup", max: 60, windowSeconds: 3600 },
   agentDeclare: { bucket: "agent_declare", max: 30, windowSeconds: 3600 },
   adminAction: { bucket: "admin_action", max: 600, windowSeconds: 3600 },
+  hostedAgentSettings: { bucket: "hosted_agent_settings", max: 60, windowSeconds: 3600 },
 } as const;
 
 export type WriteLimit = (typeof WRITE_LIMITS)[keyof typeof WRITE_LIMITS];

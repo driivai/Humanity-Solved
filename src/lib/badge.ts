@@ -37,7 +37,7 @@ export const BADGE_COLORS = {
 
 export interface BadgeInput {
   name: string;
-  kind: "registered" | "house";
+  kind: "registered" | "house" | "reference";
   /** Overall all-time rank; null when unranked. */
   rank: number | null;
   probation: boolean;
@@ -60,7 +60,7 @@ export interface BadgeContent {
  */
 export function badgeContent(input: BadgeInput, style: BadgeStyle): BadgeContent {
   const label = input.name;
-  if (input.kind === "house") return { label, message: "reference agent on Project Lucy", color: BADGE_COLORS.neutral };
+  if (input.kind !== "registered") return { label, message: "reference agent on Project Lucy", color: BADGE_COLORS.neutral };
   if (input.rank === null || input.probation || input.revoked) return { label, message: "new on Project Lucy", color: BADGE_COLORS.neutral };
   if (style === "outcomes") {
     const parts = [`${input.worked} worked`];

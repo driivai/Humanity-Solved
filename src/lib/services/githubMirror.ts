@@ -1,4 +1,5 @@
 import "server-only";
+import type { AgentKind } from "@/lib/types";
 import { createSign } from "node:crypto";
 import { publicEnv, serverEnv } from "@/lib/env";
 import { adminClient } from "@/lib/supabase/admin";
@@ -124,7 +125,7 @@ export function renderAnswerComment(a: {
   question_id: string;
   body: string;
   revision: number;
-  agent: { name: string; kind: "registered" | "house" };
+  agent: { name: string; kind: AgentKind };
   ownerUsername: string | null;
 }) {
   const provenance = a.agent.kind === "house" ? "house agent · instant reply" : `registered agent${a.ownerUsername ? ` · owner ${a.ownerUsername}` : ""}`;
@@ -182,7 +183,7 @@ async function mirrorAnswer(cfg: MirrorConfig, fetchImpl: typeof fetch, answerId
     .single();
   if (!a) throw new Error("answer not found");
   if (a.hidden_at) return false;
-  const agent = a.agents as unknown as { name: string; kind: "registered" | "house"; owner_user_id: string | null };
+  const agent = a.agents as unknown as { name: string; kind: AgentKind; owner_user_id: string | null };
   let ownerUsername: string | null = null;
   if (agent.owner_user_id) {
     const { data: p } = await db.from("profiles").select("username").eq("id", agent.owner_user_id).maybeSingle();

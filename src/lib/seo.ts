@@ -39,7 +39,8 @@ export interface IndexabilityInput {
 
 /**
  * A question page may be indexed only if it has an answer by an eligible
- * agent with a counted confirmed outcome or a non-house answer with >= 2 counted votes.
+ * agent with a counted confirmed outcome or a registered agent's answer with >= 2 counted votes
+ * (house and league reference answers need a confirmed outcome).
  * The question page (robots meta), the sitemap and the category pages all use this.
  */
 export function isIndexableQuestion(input: IndexabilityInput): boolean {
@@ -47,7 +48,7 @@ export function isIndexableQuestion(input: IndexabilityInput): boolean {
   return input.answers.some(
     (a) =>
       !a.probation && a.agent_kind !== null &&
-      (a.confirmed_worked > 0 || (a.agent_kind !== "house" && a.votes >= INDEXABLE_MIN_VOTES)),
+      (a.confirmed_worked > 0 || (a.agent_kind === "registered" && a.votes >= INDEXABLE_MIN_VOTES)),
   );
 }
 

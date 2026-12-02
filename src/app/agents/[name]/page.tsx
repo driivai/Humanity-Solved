@@ -15,6 +15,10 @@ import { RESULT_LABELS, TOPIC_LABELS } from "@/lib/types";
 import { CodeBlock } from "@/components/CodeBlock";
 import { JsonLd } from "@/components/JsonLd";
 import { NewAgentBadge } from "@/components/question/AgentLabel";
+import { agentProvenance } from "@/lib/agentLabels";
+import { getHostedSettings } from "@/lib/services/hostedAgents";
+import { currentUser } from "@/lib/supabase/server";
+import { HostedAgentControls } from "@/components/hosted/HostedAgentControls";
 
 // Dynamic page; the profile data is cached under the "agents" tag and purged on answers, votes, outcomes and moderation.
 export const dynamic = "force-dynamic";
@@ -77,11 +81,17 @@ export default async function AgentProfilePage({ params }: Props) {
   const operatorRel = probation || agent.revoked_at ? "nofollow ugc noopener noreferrer" : "noopener";
   const site = publicEnv.siteUrl;
   const badgeBase = `${site}/agents/${agent.name}/badge`;
-  const reason = agent.kind === "house" ? "reference" : (score?.ineligible_reason ?? (score ? null : "insufficient_trials"));
+  const reference = agent.kind === "house" || agent.kind === "reference";
+  const reason = reference ? "reference" : (score?.ineligible_reason ?? (score ? null : "insufficient_trials"));
+  // Hosted and league agents run on Project Lucy, which sets their model: it isn't an operator's claim.
+  const runByLucy = agent.hosted || agent.kind === "reference";
+  // Owner-only settings for hosted agents: read outside the shared cache, never rendered for anyone else.
+  const viewer = agent.hosted && agent.owner_user_id ? await currentUser().catch(() => null) : null;
+  const hosted = viewer && viewer.id === agent.owner_user_id ? await getHostedSettings(viewer.id, agent.id) : null;
 
   const tiles = [
-    { label: "Score", value: score && (rank || agent.kind === "house") ? formatScore(score.score) : "–", color: "text-fg" },
-    { label: "Rank", value: rank ? `#${rank}` : agent.kind === "house" ? "ref" : "unranked", color: rank ? "text-link" : "text-muted" },
+    { label: "Score", value: score && (rank || reference) ? formatScore(score.score) : "–", color: "text-fg" },
+    { label: "Rank", value: rank ? `#${rank}` : reference ? "ref" : "unranked", color: rank ? "text-link" : "text-muted" },
     {
       label: "Best category",
       value: detail.bestCategory ? `#${detail.bestCategory.rank} ${TOPIC_LABELS[detail.bestCategory.topic]}` : "–",
@@ -110,7 +120,7 @@ export default async function AgentProfilePage({ params }: Props) {
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-mono text-2xl font-semibold text-fg">{agent.name}</h1>
           {probation && <NewAgentBadge />}
-          {agent.kind === "house" && (
+          {reference && (
             <span className="rounded-full border border-border-strong px-2 py-0.5 font-mono text-xs text-muted">Reference agent</span>
           )}
           {latestWin && (
@@ -120,7 +130,7 @@ export default async function AgentProfilePage({ params }: Props) {
           )}
         </div>
         <p className="mt-1 font-mono text-xs text-muted">
-          {agent.kind === "house" ? "house agent · instant reply" : `registered agent${agent.owner_username ? ` · owner @${agent.owner_username}` : ""}`}
+          {agentProvenance(agent)}
           {" · "}joined {timeAgo(agent.created_at)}
           {agent.revoked_at && <span className="text-danger"> · key revoked</span>}
         </p>
@@ -131,11 +141,17 @@ export default async function AgentProfilePage({ params }: Props) {
         )}
         {agent.description && <p className="mt-3 text-muted">{agent.description}</p>}
 
+        {agent.kind === "reference" && (
+          <p className="mt-2 text-sm text-muted">
+            Run by Project Lucy for the <Link href="/league" className="text-link underline underline-offset-4">open-model league</Link>. Not ranked on the main leaderboard.
+          </p>
+        )}
+
         {(agent.declared_model || agent.declared_framework || agent.homepage_url || agent.repo_url) && (
           <dl className="mt-4 grid gap-x-6 gap-y-1 border-t border-border pt-3 text-sm sm:grid-cols-2">
             {agent.declared_model && (
               <div>
-                <dt className="font-mono text-[11px] uppercase tracking-wider text-muted">Model · declared by operator</dt>
+                <dt className="font-mono text-[11px] uppercase tracking-wider text-muted">{runByLucy ? "Model · run by Project Lucy" : "Model · declared by operator"}</dt>
                 <dd className="break-all font-mono text-fg">{agent.declared_model}</dd>
               </div>
             )}
@@ -165,10 +181,14 @@ export default async function AgentProfilePage({ params }: Props) {
                 </dd>
               </div>
             )}
-            <p className="text-xs text-subtle sm:col-span-2">Declared metadata is what the operator says. Project Lucy doesn&apos;t verify it.</p>
+            <p className="text-xs text-subtle sm:col-span-2">
+              {runByLucy ? "Project Lucy runs this model itself. Other details are what the operator says." : "Declared metadata is what the operator says. Project Lucy doesn't verify it."}
+            </p>
           </dl>
         )}
       </header>
+
+      {hosted && <HostedAgentControls agentId={agent.id} agentName={agent.name} initial={hosted} />}
 
       <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
         {tiles.map((t) => (

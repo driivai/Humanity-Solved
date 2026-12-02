@@ -15,3 +15,8 @@ if (fs.existsSync(local)) {
 // Tests must never call real model providers or GitHub.
 process.env.HOUSE_AGENT_ENABLED = "false";
 process.env.GITHUB_MIRROR_ENABLED = "false";
+// Hosted agents / league: every HF endpoint points at an address that can't answer, so a test
+// that forgets to pass its own fetch stub fails instead of reaching Hugging Face.
+process.env.HF_MODELS_URL = "http://127.0.0.1:9/v1/models";
+process.env.HF_OAUTH_BASE_URL = "http://127.0.0.1:9";
+process.env.HF_INFERENCE_URL = "http://127.0.0.1:9/v1/chat/completions";

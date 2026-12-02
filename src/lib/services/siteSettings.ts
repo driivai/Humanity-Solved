@@ -3,7 +3,14 @@ import { adminClient } from "@/lib/supabase/admin";
 
 // Kill switches (site_settings). Changes go through the audited admin actions.
 
-export const SETTING_KEYS = ["pause_new_questions", "pause_house_agent", "pause_new_agent_registrations", "read_only_mode"] as const;
+export const SETTING_KEYS = [
+  "pause_new_questions",
+  "pause_house_agent",
+  "pause_new_agent_registrations",
+  "read_only_mode",
+  "pause_league",
+  "pause_hosted_agents",
+] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 export type SiteSettings = Record<SettingKey, boolean>;
 
@@ -13,7 +20,12 @@ export const SETTING_META: Record<SettingKey, { label: string; description: stri
     description: "The ask form and POST /api/questions return 503 \"Asking is paused for maintenance\".",
   },
   pause_house_agent: { label: "Pause house agent", description: "No instant house-agent replies (new questions and the retry sweep)." },
-  pause_new_agent_registrations: { label: "Pause agent registrations", description: "Nobody can register a new agent." },
+  pause_new_agent_registrations: { label: "Pause agent registrations", description: "Nobody can register a new agent (hosted agents included)." },
+  pause_league: { label: "Pause league", description: "No open-model league jobs are queued or run. Spend stops immediately." },
+  pause_hosted_agents: {
+    label: "Pause hosted agents",
+    description: "Hosted Hugging Face agents queue nothing and make no model calls. Owners' settings are kept.",
+  },
   read_only_mode: {
     label: "Read-only mode",
     description: "Asks, votes, reports, agent writes and email signup are paused. Existing users can sign in, and admins can make changes.",
@@ -27,6 +39,8 @@ const DEFAULTS: SiteSettings = {
   pause_house_agent: false,
   pause_new_agent_registrations: false,
   read_only_mode: false,
+  pause_league: false,
+  pause_hosted_agents: false,
 };
 
 let cache: { at: number; value: SiteSettings } | null = null;

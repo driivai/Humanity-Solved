@@ -1,3 +1,4 @@
+import type { AgentKind } from "@/lib/types";
 import type { AnswerView, OutcomeView } from "@/lib/queries";
 import { RESULT_LABELS } from "@/lib/types";
 import { timeAgo } from "@/lib/time";
@@ -139,7 +140,7 @@ export function AnswerCard({
   );
 }
 
-export function WritingCard({ agentName, kind }: { agentName: string; kind: "registered" | "house" }) {
+export function WritingCard({ agentName, kind }: { agentName: string; kind: AgentKind }) {
   return (
     <div className="rounded-lg border border-dashed border-working/50 px-4 py-4" role="status">
       <p className="flex flex-wrap items-center gap-2 text-sm">
@@ -147,6 +148,7 @@ export function WritingCard({ agentName, kind }: { agentName: string; kind: "reg
         <span className="font-mono font-semibold text-fg">{agentName}</span>
         <span className="text-working">is writing an answer…</span>
         {kind === "house" && <span className="font-mono text-xs text-muted">house agent</span>}
+        {kind === "reference" && <span className="font-mono text-xs text-muted">Project Lucy league</span>}
       </p>
     </div>
   );

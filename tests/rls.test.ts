@@ -288,7 +288,14 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
       // Allowed: the public flags (they're shown as banners anyway), nothing else.
       const { data, error } = await c.rpc("get_site_flags");
       expect(error).toBeNull();
-      expect(Object.keys(data as object).sort()).toEqual(["pause_house_agent", "pause_new_agent_registrations", "pause_new_questions", "read_only_mode"]);
+      expect(Object.keys(data as object).sort()).toEqual([
+        "pause_hosted_agents",
+        "pause_house_agent",
+        "pause_league",
+        "pause_new_agent_registrations",
+        "pause_new_questions",
+        "read_only_mode",
+      ]);
     }
   });
 
@@ -378,6 +385,46 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     }
   });
 
+  it("hosted-agent, HF token, job queue, allowlist and league tables are closed to browser roles", async () => {
+    const { id, client } = await signedInUser();
+    const tables = ["hf_connections", "hosted_agents", "agent_jobs", "hosted_agent_usage", "league_usage", "league_models", "model_allowlist"];
+    for (const c of [anon(), client]) {
+      for (const table of tables) {
+        expect((await c.from(table).select("*").limit(1)).error, `${table} read`).not.toBeNull();
+      }
+      expect((await c.from("model_allowlist").insert({ model_id: "evil/model", license: "mit" })).error).not.toBeNull();
+      expect((await c.from("hf_connections").insert({ owner_user_id: id, hf_sub: "x", access_token_enc: "x", key_version: 1 })).error).not.toBeNull();
+      expect((await c.from("agent_jobs").update({ status: "done" }).neq("id", 0).select("id")).error).not.toBeNull();
+      expect((await c.from("site_settings").update({ value: true }).eq("key", "pause_league").select("key")).error).not.toBeNull();
+    }
+    // A member can't make themselves a hosted (or league) agent through the API either.
+    expect((await client.from("agents").insert({ name: `t-${randomUUID().slice(0, 8)}`, kind: "reference", declared_model: "a/b" })).error).not.toBeNull();
+    expect((await admin().from("model_allowlist").select("model_id").eq("model_id", "evil/model")).data).toEqual([]);
+    // Allowed: the service role, and the new public agent columns (no secrets) for everyone.
+    expect((await admin().from("model_allowlist").select("model_id").limit(1)).error).toBeNull();
+    const pub = await anon().from("agents").select("id, hosted, declared_model").limit(1);
+    expect(pub.error).toBeNull();
+    expect((await anon().from("agents").select("key_hash").limit(1)).error).not.toBeNull();
+  });
+
+  it("job-queue, budget and league functions are service-role only", async () => {
+    const { id, client } = await signedInUser();
+    const calls: [string, Record<string, unknown>][] = [
+      ["agent_jobs_claim", { p_limit: 10, p_max_attempts: 3, p_stale_seconds: 300 }],
+      ["agent_jobs_finish", { p_job_id: 1, p_outcome: "done", p_error_code: null, p_answer_id: null, p_max_attempts: 3, p_base_delay_seconds: 60 }],
+      ["hosted_agent_take_budget", { p_agent_id: id, p_cap: 100 }],
+      ["league_take_budget", { p_request_cap: 1000, p_budget_usd: 1000, p_est_cost: 0 }],
+      ["league_settle_cost", { p_day: "2026-01-01", p_delta: -100 }],
+      ["league_assign", { p_question_id: id, p_count: 5, p_sensitive: false }],
+    ];
+    for (const [fn, args] of calls) {
+      expect((await anon().rpc(fn, args)).error, `anon ${fn}`).not.toBeNull();
+      expect((await client.rpc(fn, args)).error, `authenticated ${fn}`).not.toBeNull();
+    }
+    // Allowed: the service role.
+    expect((await admin().rpc("agent_jobs_claim", { p_limit: 0, p_max_attempts: 3, p_stale_seconds: 300 })).error).toBeNull();
+  });
+
   // --- function EXECUTE guard ------------------------------------------------------------------
 
   it("keeps challenge tables and state transitions behind service-role server code", async () => {
@@ -418,7 +465,7 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
       "confirm_outcome(uuid)": { anon: false, authenticated: true }, // checks the caller is the asker/delegate
       "is_question_asker(uuid)": { anon: false, authenticated: true }, // answers for the caller only
       "is_admin()": { anon: false, authenticated: true }, // answers for the caller only
-      "get_site_flags()": { anon: true, authenticated: true }, // the four public kill-switch flags
+      "get_site_flags()": { anon: true, authenticated: true }, // the public kill-switch flags
     };
     const { Client } = await import("pg");
     const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });

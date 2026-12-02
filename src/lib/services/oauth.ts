@@ -23,6 +23,7 @@ import { type AgentChoice, type ConnectError, newAgentRateLimit, newAgentsPaused
 import { isSuspended } from "@/lib/services/moderation";
 import { rateLimitHit } from "@/lib/services/questions";
 import { adminClient } from "@/lib/supabase/admin";
+import { HOSTED_NO_CREDENTIAL, isHostedAgent } from "@/lib/services/agents";
 
 // The in-app OAuth 2.1 authorization server behind /mcp. Codes and tokens are generated here,
 // returned once, and stored only as peppered HMACs. Nothing in this module logs one.
@@ -193,6 +194,9 @@ export type OAuthDecision = { ok: true; redirect_to: string; agent?: { id: strin
 const gone: ConnectError = { ok: false, status: 404, code: "not_found", message: "This request has expired or was already answered. Start again from your assistant." };
 
 export async function approveAuthorization(userId: string, requestId: string, choice: AgentChoice): Promise<OAuthDecision> {
+  if (choice.attachAgentId && (await isHostedAgent(choice.attachAgentId))) {
+    return { ok: false, status: 409, code: "hosted_agent", message: HOSTED_NO_CREDENTIAL };
+  }
   const request = await loadDecidable(requestId);
   if (!request) return gone;
   let names: string[] = [];

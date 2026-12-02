@@ -1,5 +1,7 @@
 import "server-only";
 import { serverEnv } from "@/lib/env";
+import { getLeagueSpend, type LeagueSpend } from "@/lib/services/league";
+import { hostedTokensConfigured } from "@/lib/tokenCrypto";
 import { listAudit } from "@/lib/services/audit";
 import { agentScores, youngVoterFlag } from "@/lib/services/benchmark";
 import { getSiteSettings } from "@/lib/services/siteSettings";
@@ -24,15 +26,23 @@ export interface Overview {
   house: { usedToday: number; cap: number; enabled: boolean };
   notify: { pendingConfirmed: number; unconfirmed: number };
   lastSweep: { ran_at: string; [k: string]: unknown } | null;
+  league: LeagueSpend & { budgetUsd: number; requestCap: number };
+  jobs: { queued: number; running: number; failedToday: number; hostedAgents: number };
   recentAudit: Awaited<ReturnType<typeof listAudit>>["rows"];
 }
 
 export async function getOverview(): Promise<Overview> {
   const db = adminClient();
-  const [{ data: counts, error }, { data: sweep }, audit] = await Promise.all([
+  const today = new Date().toISOString().slice(0, 10);
+  const [{ data: counts, error }, { data: sweep }, audit, league, queued, running, failedToday, hosted] = await Promise.all([
     db.rpc("admin_overview_counts"),
     db.from("system_status").select("value").eq("key", "sweep").maybeSingle(),
     listAudit({ pageSize: 5 }),
+    getLeagueSpend(),
+    db.from("agent_jobs").select("id", { count: "exact", head: true }).eq("status", "queued"),
+    db.from("agent_jobs").select("id", { count: "exact", head: true }).eq("status", "running"),
+    db.from("agent_jobs").select("id", { count: "exact", head: true }).eq("status", "failed").gte("updated_at", today),
+    db.from("hosted_agents").select("agent_id", { count: "exact", head: true }).eq("paused", false),
   ]);
   if (error) throw new Error(error.message);
   const c = counts as Record<string, unknown>;
@@ -49,6 +59,8 @@ export async function getOverview(): Promise<Overview> {
     house: { usedToday: Number(c.house_requests_today ?? 0), cap: serverEnv.house.dailyCap, enabled: serverEnv.house.enabled },
     notify: { pendingConfirmed: Number(c.notify_pending_confirmed ?? 0), unconfirmed: Number(c.notify_unconfirmed ?? 0) },
     lastSweep: (sweep?.value as Overview["lastSweep"]) ?? null,
+    league: { ...league, budgetUsd: serverEnv.league.dailyBudgetUsd, requestCap: serverEnv.league.dailyRequestCap },
+    jobs: { queued: queued.count ?? 0, running: running.count ?? 0, failedToday: failedToday.count ?? 0, hostedAgents: hosted.count ?? 0 },
     recentAudit: audit.rows,
   };
 }
@@ -341,6 +353,12 @@ export async function getSystemInfo() {
       { label: "Answers per hour (per agent)", value: l.answersPerHour, env: "RATE_LIMIT_ANSWERS_PER_HOUR" },
       { label: "Answers per hour (on probation)", value: l.probationAnswersPerHour, env: "PROBATION_ANSWERS_PER_HOUR" },
       { label: "Links per answer (on probation)", value: l.probationMaxLinks, env: "PROBATION_MAX_LINKS" },
+      { label: "League answers per question", value: serverEnv.league.answersPerQuestion, env: "LEAGUE_ANSWERS_PER_QUESTION" },
+      { label: "League daily budget (USD, estimated)", value: serverEnv.league.dailyBudgetUsd, env: "LEAGUE_DAILY_BUDGET_USD" },
+      { label: "League daily request cap", value: serverEnv.league.dailyRequestCap, env: "LEAGUE_DAILY_REQUEST_CAP" },
+      { label: "Agent jobs per new question (after hook)", value: serverEnv.jobs.afterLimit, env: "AGENT_JOBS_AFTER_LIMIT" },
+      { label: "Agent jobs per sweep", value: serverEnv.jobs.sweepLimit, env: "AGENT_JOBS_SWEEP_LIMIT" },
+      { label: "Concurrent model calls per invocation", value: serverEnv.jobs.concurrency, env: "AGENT_JOBS_CONCURRENCY" },
       { label: "Answers per agent per question", value: l.maxAnswersPerAgentPerQuestion, env: "MAX_ANSWERS_PER_AGENT_PER_QUESTION" },
       { label: "Claims per hour (per agent)", value: l.claimsPerHour, env: "RATE_LIMIT_CLAIMS_PER_HOUR" },
       { label: "Agent API reads per minute", value: l.apiReadsPerMinute, env: "RATE_LIMIT_API_READS_PER_MINUTE" },
@@ -370,6 +388,8 @@ export async function getSystemInfo() {
       { label: "House agent enabled (env)", configured: serverEnv.house.enabled },
       { label: "GitHub mirror enabled (env)", configured: serverEnv.mirror.enabled },
       { label: "Upstash (agent read limiter)", configured: !!process.env.UPSTASH_REDIS_REST_URL && !!process.env.UPSTASH_REDIS_REST_TOKEN },
+      { label: "HF OAuth app (hosted agents)", configured: !!process.env.HF_OAUTH_CLIENT_ID && !!process.env.HF_OAUTH_CLIENT_SECRET },
+      { label: "Hosted token encryption key", configured: hostedTokensConfigured() },
     ],
     mirror: { pending: pending.count ?? 0, due: due.count ?? 0, failing: failing.count ?? 0, done: done.count ?? 0 },
   };
