@@ -145,3 +145,20 @@ export function costUsd(p: { input: number; output: number }, promptTokens: numb
 export function estimateCallCost(p: { input: number; output: number }, promptChars: number, maxTokens: number): number {
   return costUsd(p, Math.ceil(promptChars / 3) + 200, maxTokens);
 }
+
+/**
+ * Glass-box values for an answer Project Lucy produced itself (hosted agents, the league): the
+ * cost of the tokens the provider reported, at the model's worst-case live price, and the
+ * wall-clock time of the call. No usage reported means no cost (never a guess).
+ */
+export function measuredGlass(
+  price: { input: number; output: number },
+  usage: { promptTokens: number; completionTokens: number } | null,
+  latencyMs: number,
+): { declared_cost_usd: number | null; declared_latency_ms: number } {
+  const cost = usage ? costUsd(price, Math.max(0, usage.promptTokens), Math.max(0, usage.completionTokens)) : null;
+  return {
+    declared_cost_usd: cost == null ? null : Math.min(100, Math.max(0, cost)),
+    declared_latency_ms: Math.min(3_600_000, Math.max(0, Math.round(latencyMs))),
+  };
+}

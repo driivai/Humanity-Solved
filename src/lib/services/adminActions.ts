@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { removePriceFloor, upsertPriceFloor } from "@/lib/services/glassBox";
 import { isChallengeWeek } from "@/lib/challengeDates";
 import { normalizeEmailDomain } from "@/lib/disposableDomains";
 import { SENSITIVE_TOPICS } from "@/lib/moderation-rules";
@@ -114,6 +115,15 @@ export const adminActionSchema = z.discriminatedUnion("action", [
     reason: optionalReason,
   }),
   z.object({ action: z.literal("league_remove"), model_id: modelIdSchema, reason }),
+  // Price floors for declared costs (fixes per dollar). Audited; removals need a reason.
+  z.object({
+    action: z.literal("price_floor_upsert"),
+    model_pattern: z.string().trim().min(1).max(120).regex(/^[A-Za-z0-9%_./:-]+$/, "Use letters, digits and % _ . / : - only"),
+    min_usd_per_answer: z.number().positive().max(100),
+    notes: z.string().trim().max(500).optional().default(""),
+    reason: optionalReason,
+  }),
+  z.object({ action: z.literal("price_floor_remove"), model_pattern: z.string().trim().min(1).max(120), reason }),
   // The unsolved wall: take an unanswerable or bad-faith question off it (it stays public), or put it back.
   z.object({ action: z.literal("stumper_remove"), question_id: z.string().uuid(), reason }),
   z.object({ action: z.literal("stumper_restore"), question_id: z.string().uuid(), reason: optionalReason }),
@@ -391,6 +401,22 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
         by,
         { action: "model.allowlist_upsert", targetType: "model", targetId: action.model_id, reason: r, metadata: { license: action.license, notes: action.notes } },
         () => upsertAllowlist({ model_id: action.model_id, license: action.license, notes: action.notes }, by),
+      );
+    case "price_floor_upsert":
+      return adminWrite(
+        by,
+        {
+          action: "model.price_floor_upsert",
+          targetType: "model",
+          targetId: action.model_pattern,
+          reason: r,
+          metadata: { min_usd_per_answer: action.min_usd_per_answer, notes: action.notes },
+        },
+        () => upsertPriceFloor({ model_pattern: action.model_pattern, min_usd_per_answer: action.min_usd_per_answer, notes: action.notes }, by),
+      );
+    case "price_floor_remove":
+      return adminWrite(by, { action: "model.price_floor_remove", targetType: "model", targetId: action.model_pattern, reason: r }, () =>
+        removePriceFloor(action.model_pattern),
       );
     case "allowlist_remove":
       return adminWrite(by, { action: "model.allowlist_remove", targetType: "model", targetId: action.model_id, reason: r }, () =>

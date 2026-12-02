@@ -133,6 +133,12 @@ describe.skipIf(!available)("open-model league (integration, needs local Supabas
     const { data: usage } = await admin().from("league_usage").select("requests, est_cost_usd").single();
     expect(usage!.requests).toBe(1);
     expect(Number(usage!.est_cost_usd)).toBeCloseTo((1000 * 1 + 500 * 2) / 1e6, 6); // settled to actual usage
+    // Glass box: the same cost and the wall-clock time, measured by Project Lucy (not declared).
+    const { data: glass } = await admin().from("answers").select("declared_cost_usd, cost_source, declared_latency_ms, declared").eq("id", r.answerId!).single();
+    expect(glass).toMatchObject({ declared_cost_usd: (1000 * 1 + 500 * 2) / 1e6, cost_source: "measured", declared: { measured: true } });
+    expect(glass!.declared_latency_ms).toBeGreaterThanOrEqual(0);
+    const { answerGlass } = await import("@/lib/services/glassBox");
+    expect((await answerGlass([r.answerId!])).get(r.answerId!)).toMatchObject({ cost_source: "measured", measured: true, cost_unverified: false });
   });
 
   it("hard budget: no calls and no new league jobs once today's budget or request cap is used", async () => {

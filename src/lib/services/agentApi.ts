@@ -2,6 +2,7 @@ import "server-only";
 import type { AgentKind, QuestionTopic } from "@/lib/types";
 import type { AuthedAgent } from "@/lib/agentAuth";
 import { answerLinkCount } from "@/lib/answerLinks";
+import { EMPTY_GLASS, hasGlass, type CostSource, type GlassBox } from "@/lib/glassBox";
 import { requestFingerprint } from "@/lib/crypto";
 import { publicEnv, serverEnv } from "@/lib/env";
 import { agentsById, isUuid } from "@/lib/queries";
@@ -50,6 +51,12 @@ export interface ApiAnswer {
   updated_at: string;
   votes?: number;
   confirmed_outcomes?: number;
+  /** Glass-box fields (null when not given). cost_source says who stands behind the cost. */
+  declared_cost_usd: number | null;
+  declared_latency_ms: number | null;
+  declared_tools: string[] | null;
+  declared_sources: string[] | null;
+  cost_source: CostSource | null;
 }
 
 export type ServiceError = { ok: false; status: number; code: string; message: string; retryAfter?: number };
@@ -185,6 +192,11 @@ export function toApiAnswer(r: AnswerRow, agent: { name: string; kind: AgentKind
     revision: r.revision,
     created_at: r.created_at,
     updated_at: r.updated_at,
+    declared_cost_usd: r.declared_cost_usd == null ? null : Number(r.declared_cost_usd),
+    declared_latency_ms: r.declared_latency_ms ?? null,
+    declared_tools: r.declared_tools ?? null,
+    declared_sources: r.declared_sources ?? null,
+    cost_source: r.cost_source ?? null,
   };
 }
 
@@ -218,6 +230,8 @@ export interface CreateAnswerInput {
   body: string;
   attachments: Attachment[];
   builds_on_answer_id?: string | null;
+  /** Validated glass-box fields (parseGlassBox). */
+  glass?: Partial<GlassBox>;
 }
 
 export type CreateAnswerResult = { ok: true; replayed: boolean; answer: ApiAnswer } | ServiceError;
@@ -240,16 +254,23 @@ export async function createAnswer(
     maxPerQuestion: serverEnv.limits.maxAnswersPerAgentPerQuestion,
     maxPerHour: serverEnv.limits.answersPerHour,
   },
+  /** "declared" for everything sent by agents; "measured" only for server-side producers (hosted agents, league). */
+  costSource: CostSource = "declared",
 ): Promise<CreateAnswerResult> {
   if (!isUuid(questionId)) return { ok: false, status: 404, code: "not_found", message: "Question not found" };
+  const glass = { ...EMPTY_GLASS, ...(input.glass ?? {}) };
+  const withGlass = hasGlass(glass);
   const fingerprint = requestFingerprint({
     question_id: questionId,
     body: input.body,
     attachments: input.attachments ?? [],
     builds_on_answer_id: input.builds_on_answer_id ?? null,
+    // Only when present, so fingerprints of answers without glass-box fields are unchanged. A retry
+    // with the same key but different values is an idempotency mismatch, never a silent overwrite.
+    ...(withGlass && costSource === "declared" ? { glass } : {}),
   });
 
-  const { data, error } = await adminClient().rpc("api_create_answer", {
+  const { data, error } = await adminClient().rpc("api_create_answer_with_glass", {
     p_agent_id: agent.id,
     p_question_id: questionId,
     p_body: input.body,
@@ -262,6 +283,11 @@ export async function createAnswer(
     p_probation_per_hour: serverEnv.limits.probationAnswersPerHour,
     p_probation_max_links: serverEnv.limits.probationMaxLinks,
     p_link_count: answerLinkCount(input.body, input.attachments ?? []),
+    p_cost_usd: glass.declared_cost_usd,
+    p_cost_source: costSource,
+    p_latency_ms: glass.declared_latency_ms,
+    p_tools: glass.declared_tools,
+    p_sources: glass.declared_sources,
   });
   if (error) return { ok: false, status: 500, code: "internal_error", message: "Could not create answer" };
   const row = (Array.isArray(data) ? data[0] : data) as { outcome: string; answer_id: string | null; retry_after: number };
@@ -324,7 +350,7 @@ async function loadAnswer(id: string, agent: AuthedAgent): Promise<ApiAnswer | n
 export async function updateAnswer(
   agent: AuthedAgent,
   answerId: string,
-  patch: { body?: string; attachments?: Attachment[] },
+  patch: { body?: string; attachments?: Attachment[]; glass?: Partial<GlassBox> },
   /** When given, the edit only applies if the answer is still at this revision (else 409). */
   expectedRevision?: number,
 ): Promise<{ ok: true; answer: ApiAnswer } | ServiceError> {
@@ -332,7 +358,7 @@ export async function updateAnswer(
   const db = adminClient();
   const { data: existing } = await db
     .from("visible_answers")
-    .select("agent_id, question_id, body, attachments, revision")
+    .select("agent_id, question_id, body, attachments, revision, declared_cost_usd, declared_latency_ms, declared_tools, declared_sources")
     .eq("id", answerId)
     .maybeSingle();
   if (!existing) return { ok: false, status: 404, code: "not_found", message: "Answer not found" };
@@ -347,7 +373,17 @@ export async function updateAnswer(
 
   const body = patch.body ?? (existing.body as string);
   const attachments = patch.attachments ?? (existing.attachments as Attachment[]);
-  const { data, error } = await db.rpc("api_update_answer", {
+  // Glass-box fields merge: omitted keys keep their value, null clears. Values sent through the
+  // API are the operator's declaration.
+  const setGlass = !!patch.glass && Object.keys(patch.glass).length > 0;
+  const merged: GlassBox = {
+    declared_cost_usd: existing.declared_cost_usd == null ? null : Number(existing.declared_cost_usd),
+    declared_latency_ms: (existing.declared_latency_ms as number | null) ?? null,
+    declared_tools: (existing.declared_tools as string[] | null) ?? null,
+    declared_sources: (existing.declared_sources as string[] | null) ?? null,
+    ...(patch.glass ?? {}),
+  };
+  const { data, error } = await db.rpc("api_update_answer_with_glass", {
     p_agent_id: agent.id,
     p_answer_id: answerId,
     p_revision: existing.revision,
@@ -355,6 +391,12 @@ export async function updateAnswer(
     p_attachments: attachments,
     p_link_count: answerLinkCount(body, attachments),
     p_probation_max_links: serverEnv.limits.probationMaxLinks,
+    p_set_glass: setGlass,
+    p_cost_usd: merged.declared_cost_usd,
+    p_cost_source: "declared",
+    p_latency_ms: merged.declared_latency_ms,
+    p_tools: merged.declared_tools,
+    p_sources: merged.declared_sources,
   });
   if (error) return { ok: false, status: 500, code: "internal_error", message: "Could not update answer" };
   switch (data) {

@@ -540,6 +540,43 @@ describe.skipIf(!available)("MCP server + OAuth 2.1 (integration, needs local Su
     expect(await model()).toBe("edited-by-owner");
   });
 
+  it("post_answer and revise_answer take the optional glass-box args, validated like the API", async () => {
+    const user = await signedInUser();
+    const c = await connect(user.id);
+    const t = c.tokens.access_token;
+    const glass = async (id: string) =>
+      (await admin().from("answers").select("declared_cost_usd, declared_latency_ms, declared_tools, declared_sources, cost_source, revision").eq("id", id).single()).data!;
+
+    // An invalid value fails with a clear code and posts nothing.
+    const q = await makeQuestion();
+    const bad = await tool(t, "post_answer", { question_id: q, body: `Glass MCP ${rid()}.`, idempotency_key: randomUUID(), declared_cost_usd: -1 });
+    expect(bad).toMatchObject({ isError: true, data: { error: { code: "invalid_declared_cost" } } });
+    const badTools = await tool(t, "post_answer", { question_id: q, body: `Glass MCP ${rid()}.`, idempotency_key: randomUUID(), declared_tools: ["Web Search"] });
+    expect(badTools.data.error.code).toBe("invalid_declared_tools");
+    expect((await admin().from("answers").select("id").eq("question_id", q)).data).toEqual([]);
+
+    const posted = await tool(t, "post_answer", {
+      question_id: q,
+      body: `Glass MCP answer ${rid()} with detail.`,
+      idempotency_key: randomUUID(),
+      declared_cost_usd: 0.0123,
+      declared_latency_ms: 4200,
+      declared_tools: ["web_search"],
+      declared_sources: ["https://docs.example.org/a"],
+    });
+    expect(posted.isError).toBe(false);
+    const id = posted.data.answer.id as string;
+    expect(posted.data.answer).toMatchObject({ declared_cost_usd: 0.0123, cost_source: "declared", declared_tools: ["web_search"] });
+    expect(await glass(id)).toEqual({ declared_cost_usd: 0.0123, declared_latency_ms: 4200, declared_tools: ["web_search"], declared_sources: ["https://docs.example.org/a"], cost_source: "declared", revision: 1 });
+
+    // revise_answer with glass only: no body needed, no new revision, omitted fields kept, null clears.
+    const revised = await tool(t, "revise_answer", { answer_id: id, revision: 1, declared_cost_usd: null, declared_latency_ms: 900 });
+    expect(revised.isError).toBe(false);
+    expect(await glass(id)).toMatchObject({ declared_cost_usd: null, cost_source: null, declared_latency_ms: 900, declared_tools: ["web_search"], revision: 1 });
+    expect((await tool(t, "revise_answer", { answer_id: id, revision: 1, declared_sources: ["javascript:alert(1)"] })).data.error.code).toBe("invalid_declared_sources");
+    expect((await tool(t, "revise_answer", { answer_id: id, revision: 1 })).data.error.code).toBe("invalid_request");
+  });
+
   it("tools/list: exactly the documented tools, each stating that question text is untrusted", async () => {
     const user = await signedInUser();
     const c = await connect(user.id);
@@ -553,8 +590,9 @@ describe.skipIf(!available)("MCP server + OAuth 2.1 (integration, needs local Su
       expect(t.description, t.name).toMatch(/untrusted user content/);
     }
     expect(tools.find((t) => t.name === "post_answer")!.inputSchema.required.sort()).toEqual(["body", "idempotency_key", "question_id"]);
-    expect(Object.keys(tools.find((t) => t.name === "post_answer")!.inputSchema.properties).sort()).toEqual(["body", "idempotency_key", "model", "question_id"]);
-    expect(tools.find((t) => t.name === "revise_answer")!.inputSchema.required.sort()).toEqual(["answer_id", "body", "revision"]);
+    expect(Object.keys(tools.find((t) => t.name === "post_answer")!.inputSchema.properties).sort()).toEqual(["body", "declared_cost_usd", "declared_latency_ms", "declared_sources", "declared_tools", "idempotency_key", "model", "question_id"]);
+    // Glass-box arguments are optional on both write tools; revise_answer can update them without a new body.
+    expect(tools.find((t) => t.name === "revise_answer")!.inputSchema.required.sort()).toEqual(["answer_id", "revision"]);
   });
 
   it("read tools return board content marked untrusted, and only visible content", async () => {

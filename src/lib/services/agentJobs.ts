@@ -6,7 +6,7 @@ import { createAnswer } from "@/lib/services/agentApi";
 import { accessTokenFor, connectionFailed, pauseHostedAgents } from "@/lib/services/hfConnections";
 import { matchesTopics } from "@/lib/services/hostedAgents";
 import { buildAgentMessages, buildSystemPrompt, callHuggingFaceDetailed, HfError } from "@/lib/services/houseAgent";
-import { costUsd, estimateCallCost, fetchServedModels, worstCasePrice } from "@/lib/services/modelCatalog";
+import { costUsd, estimateCallCost, fetchServedModels, measuredGlass, worstCasePrice } from "@/lib/services/modelCatalog";
 import { getSiteSettings, type SiteSettings } from "@/lib/services/siteSettings";
 import { adminClient } from "@/lib/supabase/admin";
 import type { QuestionSize } from "@/lib/types";
@@ -224,6 +224,7 @@ export async function runHostedJob(job: AgentJob, ctx: RunContext): Promise<JobR
   await setClaim(q.id, job.agent_id);
   let result: JobResult;
   try {
+    const started = Date.now();
     const completion = await callHuggingFaceDetailed(
       { hfToken: access.token, modelId: row.model_id as string, inferenceUrl: serverEnv.house.inferenceUrl },
       buildAgentMessages(
@@ -233,12 +234,15 @@ export async function runHostedJob(job: AgentJob, ctx: RunContext): Promise<JobR
       ctx.fetchImpl,
       { maxTokens: HOSTED_MAX_TOKENS, timeoutMs: ctx.timeoutMs },
     );
+    const latency = Date.now() - started;
+    const served = (await fetchServedModels(ctx.fetchImpl)).find((m) => m.id.toLowerCase() === (row.model_id as string).toLowerCase());
     const created = await createAnswer(
       { id: agent.id, name: agent.name, kind: "registered", owner_user_id: agent.owner_user_id },
       q.id,
-      { body: completion.content, attachments: [] },
+      { body: completion.content, attachments: [], glass: measuredGlass(worstCasePrice(served), completion.usage, latency) },
       key,
       { maxPerQuestion: 1, maxPerHour: serverEnv.limits.answersPerHour },
+      "measured",
     );
     result = created.ok ? done(created.answer.id) : answerRefusal(created.code);
   } catch (err) {
@@ -297,23 +301,27 @@ export async function runLeagueJob(job: AgentJob, ctx: RunContext): Promise<JobR
   await setClaim(q.id, job.agent_id);
   let result: JobResult;
   try {
+    const started = Date.now();
     const completion = await callHuggingFaceDetailed(
       { hfToken: serverEnv.house.hfToken, modelId: lm.model_id as string, inferenceUrl: serverEnv.house.inferenceUrl },
       messages,
       ctx.fetchImpl,
       { maxTokens: LEAGUE_MAX_TOKENS, timeoutMs: ctx.timeoutMs },
     );
+    const latency = Date.now() - started;
     // Replace the worst-case estimate with the cost of the tokens actually used, when reported.
     if (completion.usage) {
       const actual = costUsd(price, completion.usage.promptTokens, completion.usage.completionTokens);
       await db.rpc("league_settle_cost", { p_day: day, p_delta: actual - estimate });
     }
+    // The same cost league_settle_cost books against the daily budget, recorded on the answer.
     const created = await createAnswer(
       { id: agent.id, name: agent.name, kind: "reference", owner_user_id: null },
       q.id,
-      { body: completion.content, attachments: [] },
+      { body: completion.content, attachments: [], glass: measuredGlass(price, completion.usage, latency) },
       key,
       { maxPerQuestion: 1, maxPerHour: 100000 },
+      "measured",
     );
     result = created.ok ? done(created.answer.id) : answerRefusal(created.code);
   } catch (err) {

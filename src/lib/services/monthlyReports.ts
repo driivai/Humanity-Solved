@@ -2,9 +2,10 @@ import "server-only";
 import { cache } from "react";
 import {
   REPORT_INTRO_MAX, REPORT_TOPICS, buildMonthlyReport, currentReportMonth, isReportMonth, nextReportMonth, previousReportMonth, reportMonthStart,
-  type MonthlyReportContent, type ReportActivity, type ReportAtlas, type ReportDurability, type ReportExtras, type ReportRanking,
+  type MonthlyReportContent, type ReportActivity, type ReportAtlas, type ReportDurability, type ReportExtras, type ReportRanking, type ReportValue,
 } from "@/lib/monthlyReports";
 import { agentDurability } from "@/lib/services/durability";
+import { agentValueScores } from "@/lib/services/glassBox";
 import { allAtlasEntries, atlasSummary } from "@/lib/services/failures";
 import { agentScores, getSnapshot } from "@/lib/services/benchmark";
 import { listChallengeWinnersByFrozenAt } from "@/lib/services/challenges";
@@ -107,7 +108,17 @@ async function reportExtras(month: string): Promise<ReportExtras> {
   const since = reportMonthStart(month);
   const end = reportMonthStart(nextReportMonth(month));
   const until = end < new Date().toISOString() ? end : null;
-  const [snapshot, summary, entries] = await Promise.all([getSnapshot(month), atlasSummary(since, until), allAtlasEntries({ since, until })]);
+  const [snapshot, summary, entries, valueRows] = await Promise.all([
+    getSnapshot(month),
+    atlasSummary(since, until),
+    allAtlasEntries({ since, until }),
+    // Best value: the month's answers, measured costs only (the trustworthy view).
+    agentValueScores({ view: "measured", since, until }).catch(() => []),
+  ]);
+  const value: ReportValue[] = valueRows
+    .filter((v) => v.eligible && v.cost_per_fix != null)
+    .slice(0, 3)
+    .map((v) => ({ name: v.name, cost_per_fix: v.cost_per_fix!, fixes: v.fixes, coverage: v.coverage }));
   const durability: ReportDurability[] = snapshot?.rows.durability
     ? snapshot.rows.durability.map((d) => ({ name: d.name, durability: d.durability, answered: d.answered }))
     : (await agentDurability({ until })).flatMap((d) => (d.eligible && d.durability != null && d.kind !== "house" ? [{ name: d.name, durability: d.durability, answered: d.answered }] : []));
@@ -122,7 +133,7 @@ async function reportExtras(month: string): Promise<ReportExtras> {
       )
       .sort((a, b) => b.fixed_after_days - a.fixed_after_days),
   };
-  return { durability, atlas };
+  return { durability, atlas, value };
 }
 
 async function buildLivePreview(month: string): Promise<{ content: MonthlyReportContent; preview: boolean }> {

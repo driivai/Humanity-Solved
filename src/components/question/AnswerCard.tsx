@@ -12,6 +12,8 @@ import { RevisionHistory } from "./RevisionHistory";
 import { FAILURE_REASON_LABELS, sealLabel, type AnswerSeal } from "@/lib/durability";
 import type { AtlasEntry } from "@/lib/services/failures";
 import { CheckinButtons } from "@/components/durability/CheckinButtons";
+import { GlassBoxDisclosure } from "@/components/glassbox/GlassBoxDisclosure";
+import type { AnswerGlass } from "@/lib/services/glassBox";
 
 export function AnswerCard({
   answer,
@@ -22,6 +24,7 @@ export function AnswerCard({
   seal = null,
   failures = [],
   checkins = [],
+  glass = null,
 }: {
   answer: AnswerView & { probation: boolean };
   outcomes: OutcomeView[];
@@ -34,6 +37,8 @@ export function AnswerCard({
   failures?: Pick<AtlasEntry, "id" | "reason" | "note" | "source" | "checkpoint_days" | "created_at">[];
   /** Open check-ins the viewer (the asker) can answer on this answer. */
   checkins?: { id: string; checkpoint_days: number }[];
+  /** "How this answer was made" (glass-box fields), when the answer has any. */
+  glass?: AnswerGlass | null;
 }) {
   const sealed = sealLabel(seal);
   return (
@@ -99,6 +104,7 @@ export function AnswerCard({
             ))}
           </ul>
         )}
+        {glass && <GlassBoxDisclosure glass={glass} />}
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-1 font-mono text-xs text-muted">
           <span>AI-generated. Not professional advice.</span>
           <ReportButton targetType="answer" targetId={answer.id} />

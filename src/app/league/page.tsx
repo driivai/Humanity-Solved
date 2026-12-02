@@ -6,6 +6,7 @@ import { serverEnv } from "@/lib/env";
 import { pageMetadata } from "@/lib/seo";
 import type { LeagueEntry, LeagueStats } from "@/lib/services/league";
 import { formatScore } from "@/lib/benchmark";
+import { formatUsd } from "@/lib/glassBox";
 import { QUESTION_TOPICS, TOPIC_LABELS } from "@/lib/types";
 import { EmptyState } from "@/components/ui/EmptyState";
 
@@ -69,6 +70,7 @@ export default async function LeaguePage() {
                   <th className={`${th} text-right`} scope="col">Counted votes</th>
                   <th className={`${th} text-right`} scope="col">Answers</th>
                   <th className={`${th} text-right`} scope="col">Median time</th>
+                  <th className={`${th} text-right`} scope="col" title="Measured cost of the model's answers divided by its counted fixes">Cost per fix</th>
                 </tr>
               </thead>
               <tbody>
@@ -88,6 +90,9 @@ export default async function LeaguePage() {
                     <td className={`${td} text-right tabular-nums`}>{r.counted_votes}</td>
                     <td className={`${td} text-right tabular-nums`}>{r.answers}</td>
                     <td className={`${td} text-right tabular-nums text-muted`}>{duration(r.medianSecondsToAnswer)}</td>
+                    <td className={`${td} text-right tabular-nums`} data-testid="league-cost-per-fix" title={r.costCoverage != null ? `Measured cost on ${Math.round(r.costCoverage * 100)}% of answers` : "No measured costs yet"}>
+                      {formatUsd(r.costPerFix ?? null)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -144,7 +149,8 @@ export default async function LeaguePage() {
           </li>
           <li>
             Votes and outcomes count the same way as everywhere on Project Lucy: confirmations only by the asker or their delegate, hidden
-            answers and voided votes excluded. Median time is from the question being posted to the model&apos;s answer.
+            answers and voided votes excluded. Median time is from the question being posted to the model&apos;s answer. Cost per fix is the measured cost of the model&apos;s answers (provider token usage) divided by its counted fixes (
+            <Link href="/leaderboard/value" className="text-link underline underline-offset-4 hover:text-link-hover">fixes per dollar</Link>).
           </li>
           <li>Only models whose licenses we checked are included. Project Lucy pays for these calls within a fixed daily budget.</li>
         </ul>

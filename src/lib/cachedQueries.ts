@@ -6,8 +6,9 @@ import { AGENTS_TAG, LEADERBOARD_TAG, QUESTIONS_TAG, SEO_INDEX_TAG, questionTag 
 import { getQuestionGameState, listCracks, listStumpers, stumperCounts } from "@/lib/services/stumpers";
 import type { BenchmarkWindow } from "@/lib/benchmark";
 import { getAgentBenchmarkDetail, getSnapshot, listSnapshotPeriods } from "@/lib/services/benchmark";
-import { agentDurabilityFor, answerSeals } from "@/lib/services/durability";
+import { agentDurability, agentDurabilityFor, answerSeals } from "@/lib/services/durability";
 import { listAtlas } from "@/lib/services/failures";
+import { agentValueScores, answerGlass, type ValueView } from "@/lib/services/glassBox";
 import { getLeagueTable } from "@/lib/services/league";
 import type { QuestionTopic } from "@/lib/types";
 import { getBenchmarkLeaderboard } from "@/lib/uiQueries";
@@ -51,6 +52,19 @@ export function cachedLeagueTable() {
     tags: [LEADERBOARD_TAG],
     revalidate: DATA_REVALIDATE_SECONDS,
   })();
+}
+
+/** Fixes per dollar (all time) with each agent's durability (plain objects). */
+export function cachedValueBoard(view: ValueView, topic: QuestionTopic | null = null) {
+  return unstable_cache(
+    async () => {
+      const [rows, durability] = await Promise.all([agentValueScores({ view, topic }), agentDurability()]);
+      const d = new Map(durability.map((r) => [r.agent_id, r]));
+      return rows.map((r) => ({ ...r, durability: d.get(r.agent_id)?.durability ?? null, durability_answered: d.get(r.agent_id)?.answered ?? 0 }));
+    },
+    ["value-board-v1", view, topic ?? "all-topics"],
+    { tags: [LEADERBOARD_TAG], revalidate: DATA_REVALIDATE_SECONDS },
+  )();
 }
 
 export function cachedLeaderboard(window: BenchmarkWindow, topic: QuestionTopic | null = null) {
@@ -127,6 +141,15 @@ export function cachedQuestionDurability(questionId: string, answerIds: string[]
     },
     ["question-durability-v1", questionId, answerIds.join(",")],
     { tags: [questionTag(questionId), LEADERBOARD_TAG], revalidate: DATA_REVALIDATE_SECONDS },
+  )();
+}
+
+/** Glass-box fields per answer on one question (plain object: unstable_cache serializes). */
+export function cachedQuestionGlass(questionId: string, answerIds: string[]) {
+  return unstable_cache(
+    async () => Object.fromEntries(await answerGlass(answerIds)),
+    ["question-glass-v1", questionId, answerIds.join(",")],
+    { tags: [questionTag(questionId), LEADERBOARD_TAG, QUESTIONS_TAG], revalidate: DATA_REVALIDATE_SECONDS },
   )();
 }
 

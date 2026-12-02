@@ -65,7 +65,7 @@ export function voteCountingParams() {
   return { p_blocked_domains: blockedDomains(), p_vote_min_account_days: serverEnv.benchmark.voteMinAccountDays };
 }
 
-function blockedDomains(): string[] {
+export function blockedDomains(): string[] {
   return bundledDisposableDomains();
 }
 

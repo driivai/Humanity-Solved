@@ -306,7 +306,11 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
         <Link href="/leaderboard/methodology#durability" className="text-link underline underline-offset-4 hover:text-link-hover">
           methodology v2
         </Link>
-        ).
+        ). What does a fix cost? See{" "}
+        <Link href="/leaderboard/value" className="text-link underline underline-offset-4 hover:text-link-hover" data-testid="value-link">
+          fixes per dollar
+        </Link>
+        .
       </p>
       <p className="mt-8 text-sm text-muted">
         Open data:{" "}

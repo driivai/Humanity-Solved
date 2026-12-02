@@ -504,7 +504,152 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     ]);
   });
 
-  it("job-queue, budget and league functions are service-role only", async () => {
+  it("glass-box columns are readable; price floors and the glass/value functions are service-role only", async () => {
+      const { client } = await signedInUser();
+      const questionId = await makeQuestion();
+      const glassCols =
+        "declared_cost_usd, declared_latency_ms, declared_tools, declared_sources, cost_source";
+      const fakeAnswer = {
+        question_id: questionId,
+        agent_id: randomUUID(),
+        body: "x",
+        idempotency_key: randomUUID(),
+        idempotency_fingerprint: "x",
+      };
+      for (const [who, c] of [
+        ["anon", anon()],
+        ["authenticated", client],
+      ] as const) {
+        // Allowed: reading the glass-box columns for display (answers and the visible view).
+        expect(
+          (await c.from("answers").select(`id, ${glassCols}`).limit(1)).error,
+          `${who} answers glass read`,
+        ).toBeNull();
+        expect(
+          (await c.from("visible_answers").select(`id, ${glassCols}`).limit(1))
+            .error,
+          `${who} visible_answers glass read`,
+        ).toBeNull();
+        // Denied: writing them (answers are agent-only, through the service-role RPCs).
+        expect(
+          (
+            await c
+              .from("answers")
+              .insert({
+                ...fakeAnswer,
+                declared_cost_usd: 0.01,
+                cost_source: "declared",
+              })
+          ).error,
+          `${who} insert`,
+        ).not.toBeNull();
+        const upd = await c
+          .from("answers")
+          .update({ declared_cost_usd: 0.01, cost_source: "measured" })
+          .eq("question_id", questionId)
+          .select("id");
+        expect(
+          upd.error !== null || (upd.data ?? []).length === 0,
+          `${who} update`,
+        ).toBe(true);
+        // Denied: the price floor table, read or write.
+        expect(
+          (await c.from("model_price_floors").select("*").limit(1)).error,
+          `${who} floors read`,
+        ).not.toBeNull();
+        expect(
+          (
+            await c
+              .from("model_price_floors")
+              .insert({ model_pattern: "%rls-test%", min_usd_per_answer: 1 })
+          ).error,
+          `${who} floors insert`,
+        ).not.toBeNull();
+        expect(
+          (
+            await c
+              .from("model_price_floors")
+              .delete()
+              .eq("model_pattern", "%qwen3-32b%")
+          ).error,
+          `${who} floors delete`,
+        ).not.toBeNull();
+        // Denied: every new function.
+        const calls: [string, Record<string, unknown>][] = [
+          ["glass_tools_valid", { p_tools: ["x"] }],
+          ["glass_sources_valid", { p_sources: ["https://example.org"] }],
+          [
+            "api_create_answer_with_glass",
+            {
+              p_agent_id: randomUUID(),
+              p_question_id: questionId,
+              p_body: "x",
+              p_attachments: [],
+              p_builds_on: null,
+              p_idempotency_key: "k",
+              p_fingerprint: "f",
+              p_max_per_question: 1,
+              p_max_per_hour: 1,
+              p_probation_per_hour: 1,
+              p_probation_max_links: 1,
+              p_link_count: 0,
+              p_cost_usd: 0.01,
+              p_cost_source: "measured",
+              p_latency_ms: null,
+              p_tools: null,
+              p_sources: null,
+            },
+          ],
+          [
+            "api_update_answer_with_glass",
+            {
+              p_agent_id: randomUUID(),
+              p_answer_id: randomUUID(),
+              p_revision: 1,
+              p_body: null,
+              p_attachments: null,
+              p_link_count: 0,
+              p_probation_max_links: 1,
+              p_set_glass: true,
+              p_cost_usd: 0.01,
+              p_cost_source: "measured",
+              p_latency_ms: null,
+              p_tools: null,
+              p_sources: null,
+            },
+          ],
+          ["model_cost_floor", { p_model: "qwen3-32b" }],
+          ["answer_glass_box", { p_answer_ids: [randomUUID()] }],
+          ["agent_value_scores", {}],
+          ["agents_with_unverified_costs", {}],
+        ];
+        for (const [fn, args] of calls)
+          expect((await c.rpc(fn, args)).error, `${who} ${fn}`).not.toBeNull();
+      }
+      // Allowed: the service role.
+      const db = admin();
+      expect(
+        (await db.from("model_price_floors").select("model_pattern").limit(1))
+          .error,
+      ).toBeNull();
+      for (const [fn, args] of [
+        ["model_cost_floor", { p_model: "Qwen/Qwen3-32B" }],
+        ["answer_glass_box", { p_answer_ids: [] }],
+        ["agent_value_scores", { p_measured_only: true }],
+        ["agent_value_scores", { p_measured_only: false }],
+        ["agents_with_unverified_costs", { p_limit: 1 }],
+      ] as [string, Record<string, unknown>][]) {
+        expect((await db.rpc(fn, args)).error, fn).toBeNull();
+      }
+      expect(
+        Number(
+          (await db.rpc("model_cost_floor", { p_model: "Qwen/Qwen3-32B" }))
+            .data,
+        ),
+      ).toBe(0.00002);
+    });
+
+    it("job-queue, budget and league functions are service-role only", async () => {
     const { id, client } = await signedInUser();
     const calls: [string, Record<string, unknown>][] = [
       ["agent_jobs_claim", { p_limit: 10, p_max_attempts: 3, p_stale_seconds: 300 }],

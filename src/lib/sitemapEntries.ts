@@ -9,6 +9,7 @@ export const SITEMAP_STATIC_PATHS = [
   "/board",
   "/leaderboard",
   "/leaderboard/methodology",
+  "/leaderboard/value",
   "/data/benchmark.json",
   "/data/benchmark.csv",
   "/data/failures.json",

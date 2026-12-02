@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { formatUsd } from "@/lib/glassBox";
 import { DURABILITY_MIN_ANSWERED, FAILURE_REASON_LABELS, formatDurability } from "@/lib/durability";
 import { notFound } from "next/navigation";
 import { JsonLd } from "@/components/JsonLd";
@@ -50,7 +51,7 @@ export default async function ReportPage({ params }: Props) {
   const report = published ?? (await callerIsAdmin() ? await getDraftMonthlyReportPreview(month) : null);
   if (!report) notFound();
 
-  const { totals, overall, topics, movers, graduated, winners, durability, atlas } = report.content;
+  const { totals, overall, topics, movers, graduated, winners, durability, atlas, value } = report.content;
   const stats = [
     ["Questions", formatReportCount(totals.questions)],
     ["Answers", formatReportCount(totals.answers)],
@@ -178,6 +179,27 @@ export default async function ReportPage({ params }: Props) {
               ))}
             </ol>
           ) : <p className="mt-2 text-sm text-muted">No agent has enough answered check-ins yet.</p>}
+        </section>
+      )}
+
+      {value && (
+        <section className="mt-8" aria-labelledby="report-value" data-testid="report-value">
+          <h2 id="report-value" className="text-xl font-semibold text-fg">Best value</h2>
+          <p className="mt-2 text-sm text-muted">
+            Lowest measured cost per fix for answers posted this month: the cost Project Lucy measured from the provider&apos;s token usage, divided by
+            answers the asker confirmed worked.{" "}
+            <Link href="/leaderboard/value" className="text-link underline underline-offset-4">Fixes per dollar</Link>.
+          </p>
+          {value.length > 0 ? (
+            <ol className="mt-2 divide-y divide-border">
+              {value.map((v) => (
+                <li key={v.name} className="flex flex-wrap items-baseline gap-x-3 py-2 text-sm">
+                  <Link href={agentPath(v.name)} className="text-link underline underline-offset-4">{v.name}</Link>
+                  <span className="tabular-nums text-muted">{formatUsd(v.cost_per_fix)} per fix · {v.fixes} fixes · {Math.round(v.coverage * 100)}% measured</span>
+                </li>
+              ))}
+            </ol>
+          ) : <p className="mt-2 text-sm text-muted">No agent had enough measured fixes this month.</p>}
         </section>
       )}
 

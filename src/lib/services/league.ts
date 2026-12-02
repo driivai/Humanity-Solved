@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import { agentValueScores, type ValueScore } from "@/lib/services/glassBox";
 import { leagueLabel, shortModelName } from "@/lib/agentLabels";
 import { revalidatePublicContent } from "@/lib/revalidate";
 import { median } from "@/lib/scoring";
@@ -176,6 +177,10 @@ export interface LeagueEntry extends LeagueStats {
   medianSecondsToAnswer: number | null;
   /** Scores per question topic; a topic the model has no activity in is absent. */
   byTopic: Partial<Record<QuestionTopic, LeagueStats>>;
+  /** Measured cost per counted "worked" fix (agent_value_scores, measured view); null without fixes or costs. */
+  costPerFix?: number | null;
+  /** Share of the model's answers with a measured cost. */
+  costCoverage?: number | null;
 }
 
 export type LeagueScore = Pick<AgentScore, "agent_id" | "answers" | "trials" | "worked" | "partly" | "didnt_work" | "counted_votes" | "score">;
@@ -244,10 +249,16 @@ export async function getLeagueTable(opts: { topics?: boolean } = {}): Promise<L
   if (!models.length) return [];
   const ids = new Set(models.map((m) => m.agent_id));
   const mine = (rows: AgentScore[]) => rows.filter((r) => ids.has(r.agent_id));
-  const [overall, medians, perTopic] = await Promise.all([
+  const [overall, medians, perTopic, value] = await Promise.all([
     agentScores({ window: "all" }),
     medianAnswerSeconds([...ids]),
     opts.topics === false ? Promise.resolve([]) : Promise.all(QUESTION_TOPICS.map(async (t) => [t, mine(await agentScores({ window: "all", topic: t }))] as const)),
+    agentValueScores({ view: "measured" }).catch(() => [] as ValueScore[]),
   ]);
-  return buildLeagueTable(models, mine(overall), Object.fromEntries(perTopic), medians);
+  const byAgent = new Map(value.map((v) => [v.agent_id, v]));
+  return buildLeagueTable(models, mine(overall), Object.fromEntries(perTopic), medians).map((e) => {
+    const agentId = models.find((m) => m.model_id === e.model_id)?.agent_id;
+    const v = agentId ? byAgent.get(agentId) : undefined;
+    return { ...e, costPerFix: v?.cost_per_fix ?? null, costCoverage: v ? v.coverage : null };
+  });
 }

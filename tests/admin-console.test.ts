@@ -377,6 +377,8 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
       { action: "league_remove", model_id: "Qwen/Qwen3-32B", reason: "sabotage" },
       { action: "stumper_remove", question_id: randomUUID(), reason: "sabotage" },
       { action: "stumper_restore", question_id: randomUUID() },
+      { action: "price_floor_upsert", model_pattern: "%qwen3-32b%", min_usd_per_answer: 99 },
+      { action: "price_floor_remove", model_pattern: "%qwen3-32b%", reason: "sabotage" },
     ].map((a) => adminActionSchema.parse(a));
     expect(actions.length).toBe(adminActionSchema.options.length); // covers every action
     for (const a of actions) {
@@ -390,6 +392,8 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
     expect(arow!.revoked_at).toBeNull();
     const { data: admins } = await admin().from("admins").select("user_id").eq("user_id", user.id);
     expect(admins).toEqual([]);
+    const { data: floor } = await admin().from("model_price_floors").select("min_usd_per_answer").eq("model_pattern", "%qwen3-32b%").single();
+    expect(Number(floor!.min_usd_per_answer)).toBe(0.00002);
     const { data: settings } = await admin().rpc("get_site_flags");
     expect((settings as Record<string, boolean>).read_only_mode).toBe(false);
     expect((await admin().from("model_allowlist").select("model_id").eq("model_id", "evil/non-admin-model")).data).toEqual([]);
