@@ -56,7 +56,7 @@ describe("/auth/callback uses the shared check", async () => {
     async (next) => {
       const loc = await callback(next);
       expect(loc.origin).toBe("https://lucy.example");
-      expect(loc.pathname).toBe("/login");
+      expect(loc.pathname).toBe("/join");
       expect(loc.searchParams.get("next")).toBe("/");
     },
   );

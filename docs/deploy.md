@@ -9,7 +9,12 @@ This guide covers a production deploy on **Supabase + Vercel (Hobby works)**. An
 1. Create a project at supabase.com.
 2. Apply the schema: `npx supabase link --project-ref <ref>` then `npx supabase db push`
    (or paste each file in `supabase/migrations/` into the SQL editor, in order). Don't run `seed.sql` in production.
-3. **Auth → URL configuration:** site URL `https://YOUR_SITE`, redirect URL `https://YOUR_SITE/auth/callback`.
+3. **Auth → URL configuration:** site URL `https://YOUR_SITE`, redirect URLs `https://YOUR_SITE/auth/callback` and,
+   for Vercel previews, `https://*-YOUR_TEAM.vercel.app/auth/callback`. Sign-in links and OAuth redirects are built on
+   the server (`src/lib/authRedirect.ts`): production uses `NEXT_PUBLIC_SITE_URL`, previews use the preview's own URL
+   (`VERCEL_BRANCH_URL`, else `VERCEL_URL`, both set by Vercel), and a deployment never sends people to localhost even
+   if the site URL was left at its default. Supabase only follows URLs on this allow list; anything else falls back to
+   the site URL, so a missing preview entry sends preview sign-ins to production rather than to localhost.
 4. **Auth → Providers:** email (magic link) is on by default. Optional one-click sign-in:
    - **GitHub:** create a GitHub OAuth App (callback `https://<project-ref>.supabase.co/auth/v1/callback`), paste its
      client ID and secret into the GitHub provider, then set `NEXT_PUBLIC_AUTH_GITHUB_ENABLED=true`.
@@ -17,8 +22,8 @@ This guide covers a production deploy on **Supabase + Vercel (Hobby works)**. An
      `NEXT_PUBLIC_AUTH_GOOGLE_ENABLED=true`.
 
    A button only appears when its flag is `true`, so set the flag after the provider works. Only GitHub sign-ins keep
-   their GitHub username as a handle; everyone else (Google included) starts as `user-xxxxxxxx` and can rename on
-   `/settings`. After a GitHub sign-in the server stores the GitHub account's creation date in the private
+   their GitHub username as a handle; everyone else (Google included) starts as `user-xxxxxxxx` and picks a handle
+   during first-sign-in onboarding (`/welcome`). After a GitHub sign-in the server stores the GitHub account's creation date in the private
    `profile_metadata` table (for future anti-gaming checks); it is never shown publicly.
 5. **Auth → Hooks → Before User Created (required once GitHub or Google is on):** choose *Postgres function*, schema
    `public`, function `hook_before_user_created`, and enable it. The migrations create the function and grant it to

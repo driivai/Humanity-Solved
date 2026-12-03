@@ -2,6 +2,7 @@ import "server-only";
 import { CHECKIN_EXPIRY_DAYS, DURABILITY_CHECKPOINT_DAYS, DURABILITY_MIN_ANSWERED, type AnswerSeal, type FollowupResult } from "@/lib/durability";
 import { publicEnv, serverEnv } from "@/lib/env";
 import { revalidatePublicContent } from "@/lib/revalidate";
+import { mutedQuestionIds } from "@/lib/services/account";
 import { sendEmail } from "@/lib/services/email";
 import { adminClient } from "@/lib/supabase/admin";
 import type { AgentKind, OutcomeResult } from "@/lib/types";
@@ -208,9 +209,12 @@ export async function sendCheckinEmails(fetchImpl: typeof fetch = fetch, limit =
   if (!serverEnv.notify.resendApiKey) return { skipped: "email_not_configured" };
   const { data, error } = await adminClient().rpc("claim_followup_emails", { p_limit: limit, p_expiry_days: CHECKIN_EXPIRY_DAYS });
   if (error) throw new Error(`claim_followup_emails: ${error.message}`);
+  const rows = (data ?? []) as { question_id: string; checkpoint_days: number; email: string | null }[];
+  // An account asker who turned check-in reminders off gets no check-in email (the banner still asks).
+  const muted = await mutedQuestionIds(rows.map((r) => r.question_id), "notify_checkins");
   let sent = 0;
-  for (const row of (data ?? []) as { question_id: string; checkpoint_days: number; email: string | null }[]) {
-    if (!row.email) continue;
+  for (const row of rows) {
+    if (!row.email || muted.has(row.question_id)) continue;
     const r = await sendEmail({ to: row.email, ...checkinEmail(row.question_id, row.checkpoint_days) }, fetchImpl);
     if (r.sent) sent++;
   }

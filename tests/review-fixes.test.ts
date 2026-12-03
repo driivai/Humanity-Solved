@@ -60,7 +60,7 @@ describe.skipIf(!available)("review fixes (integration, needs local Supabase)", 
       expect((await changeHandle(u.id, "no spaces allowed")).ok).toBe(false);
 
       const other = await signedInUser();
-      const name = `taken-${randomUUID().slice(0, 6)}`;
+      const name = `taken_${randomUUID().slice(0, 6)}`; // the signup format: [a-z0-9_]
       expect((await changeHandle(other.id, name)).ok).toBe(true);
       const dup = await changeHandle(u.id, name.toUpperCase());
       expect(dup.ok).toBe(false);
@@ -69,9 +69,9 @@ describe.skipIf(!available)("review fixes (integration, needs local Supabase)", 
 
     it("allows one rename per 30 days", async () => {
       const u = await signedInUser();
-      const first = await changeHandle(u.id, `first-${randomUUID().slice(0, 6)}`);
+      const first = await changeHandle(u.id, `first_${randomUUID().slice(0, 6)}`);
       expect(first.ok).toBe(true);
-      const second = await changeHandle(u.id, `second-${randomUUID().slice(0, 6)}`);
+      const second = await changeHandle(u.id, `second_${randomUUID().slice(0, 6)}`);
       expect(second.ok).toBe(false);
       expect(!second.ok && second.status).toBe(429);
       expect(!second.ok && second.retryAfter).toBeGreaterThan(29 * 86400);

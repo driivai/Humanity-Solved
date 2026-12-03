@@ -279,7 +279,7 @@ export function sitemapIndexXml(urls: string[], lastModified?: string): string {
 // ---------------------------------------------------------------------------
 
 // The admin console returns 404 to non-admins and serves noindex metadata to admins.
-export const ROBOTS_DISALLOW = ["/api/", "/auth/", "/login", "/settings", "/q/*/manage"] as const;
+export const ROBOTS_DISALLOW = ["/api/", "/auth/", "/login", "/join", "/welcome", "/me", "/settings", "/q/*/manage"] as const;
 
 export function isProductionDeploy(env: Record<string, string | undefined> = process.env): boolean {
   return env.VERCEL_ENV === "production";

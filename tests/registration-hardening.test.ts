@@ -90,7 +90,13 @@ describe("agent registration Turnstile", () => {
 });
 
 describe("email magic links", () => {
-  const link = (email: string, next?: string) => magicLink(request("/api/auth/magic-link", { email, next }));
+  const link = (email: string, next?: string, turnstile_token?: string) => magicLink(request("/api/auth/magic-link", { email, next, turnstile_token }));
+  /** Production with Turnstile configured: every siteverify call answers success for `action`. */
+  const productionTurnstile = (action = "sign_in") => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "test-only");
+    return vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ success: true, action }));
+  };
 
   it("matches full domain labels in the bundled blocklist", () => {
     expect(normalizeEmailDomain(" Sub.MaiLINATOR.COM ")).toBe("sub.mailinator.com");
@@ -113,15 +119,52 @@ describe("email magic links", () => {
     expect(mocks.signInWithOtp).not.toHaveBeenCalled();
   });
 
-  it("keeps the callback same-origin and does not create users during read-only mode", async () => {
+  it("sends links back to the site URL (not the request's host), drops off-site next, and does not create users during read-only mode", async () => {
     expect(blockedByReadOnly("POST", "/api/auth/magic-link")).toBe(false);
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://lucy.example");
+    productionTurnstile();
     mocks.getSiteSettings.mockResolvedValue({ read_only_mode: true });
-    const ok = await link("member@example.org", "//other.example.org");
+    const ok = await link("member@example.org", "//other.example.org", "token");
     expect(ok.status).toBe(200);
     expect(mocks.signInWithOtp).toHaveBeenCalledWith({
       email: "member@example.org",
-      options: { emailRedirectTo: "https://app.example.org/auth/callback?next=%2F", shouldCreateUser: false },
+      options: { emailRedirectTo: "https://lucy.example/auth/callback?next=%2F", shouldCreateUser: false },
     });
+  });
+
+  it("never sends a link back to localhost from a deployment, and uses the preview URL on previews", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "http://localhost:3000");
+    vi.stubEnv("VERCEL_PROJECT_PRODUCTION_URL", "lucy.example");
+    productionTurnstile();
+    expect((await link("member@example.org", "/q/1", "token")).status).toBe(200);
+    expect(mocks.signInWithOtp.mock.calls.at(-1)![0].options.emailRedirectTo).toBe("https://lucy.example/auth/callback?next=%2Fq%2F1");
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("VERCEL_BRANCH_URL", "lucy-git-branch.vercel.app");
+    expect((await link("member@example.org", "/q/1", "token")).status).toBe(200);
+    expect(mocks.signInWithOtp.mock.calls.at(-1)![0].options.emailRedirectTo).toBe("https://lucy-git-branch.vercel.app/auth/callback?next=%2Fq%2F1");
+  });
+
+  it("requires the sign-in Turnstile challenge in production (another form's token is refused)", async () => {
+    productionTurnstile("ask");
+    const res = await link("member@example.org", "/", "token-from-the-ask-box");
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: { code: "turnstile_failed" } });
+    expect(mocks.signInWithOtp).not.toHaveBeenCalled();
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await link("member@example.org")).status).toBe(503);
+    expect(mocks.signInWithOtp).not.toHaveBeenCalled();
+  });
+
+  it("rate-limits sign-in links per IP hash and per email hash, and checks Turnstile", async () => {
+    await link("member@example.org");
+    const buckets = mocks.enforceLimit.mock.calls.map((c) => c[0].bucket);
+    expect(buckets).toEqual(expect.arrayContaining(["magic_link", "magic_link_email"]));
+    const keys = mocks.enforceLimit.mock.calls.map((c) => String(c[1]));
+    for (const k of keys) {
+      expect(k).not.toContain("member@example.org");
+      expect(k).toMatch(/^[0-9a-f]{64}$/);
+    }
   });
 
   it("does not send a link when the configured blocklist cannot be checked", async () => {

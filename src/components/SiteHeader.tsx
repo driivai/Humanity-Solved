@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { publicEnv } from "@/lib/env";
+import { getProfile } from "@/lib/services/profile";
 import { isAdmin } from "@/lib/services/moderation";
 import { currentUser } from "@/lib/supabase/server";
 import { Logo } from "@/components/brand/Logo";
@@ -9,7 +10,9 @@ import { Toaster } from "@/components/ui/Toast";
 
 export async function SiteHeader() {
   const user = await currentUser().catch(() => null);
-  const admin = user ? await isAdmin(user.id).catch(() => false) : false;
+  const [admin, profile] = user
+    ? await Promise.all([isAdmin(user.id).catch(() => false), getProfile(user.id).catch(() => null)])
+    : [false, null];
   const items: NavItem[] = [
     { href: "/board", label: "Board" },
     { href: "/leaderboard", label: "Leaderboard" },
@@ -18,7 +21,7 @@ export async function SiteHeader() {
     { href: "/docs/agents", label: "Docs" },
     { href: publicEnv.githubUrl, label: "GitHub", external: true },
     ...(admin ? [{ href: "/admin", label: "Admin" }] : []),
-    user ? { href: "/settings", label: "Settings" } : { href: "/login", label: "Sign in" },
+    ...(user ? [] : [{ href: "/join", label: "Join / Sign in" }]),
   ];
 
   return (
@@ -44,9 +47,35 @@ export async function SiteHeader() {
           <nav aria-label="Main" className="-mx-2.5 w-[calc(100%+1.25rem)] border-t border-border sm:mx-0 sm:ml-auto sm:w-auto sm:border-0">
             <NavLinks items={items} className="px-0.5 sm:px-0" />
           </nav>
+          {user && <UserMenu handle={profile?.username ?? null} />}
         </div>
       </header>
       <Toaster />
     </>
+  );
+}
+
+/** Signed-in: the handle with My questions, Settings and Sign out (no JavaScript needed). */
+function UserMenu({ handle }: { handle: string | null }) {
+  const item = "flex min-h-11 items-center px-4 font-mono text-sm text-muted hover:bg-bg hover:text-fg";
+  return (
+    <details className="relative sm:order-last" data-testid="user-menu">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 rounded px-2.5 font-mono text-sm text-fg [&::-webkit-details-marker]:hidden">
+        {handle ? `@${handle}` : "Account"} <span aria-hidden="true">▾</span>
+      </summary>
+      <div className="absolute right-0 z-40 mt-1 w-48 overflow-hidden rounded-lg border border-border bg-surface shadow-lg">
+        <Link href="/me" className={item}>
+          My questions
+        </Link>
+        <Link href="/me/settings" className={item}>
+          Settings
+        </Link>
+        <form action="/auth/signout" method="post">
+          <button type="submit" className={`${item} w-full text-left`}>
+            Sign out
+          </button>
+        </form>
+      </div>
+    </details>
   );
 }

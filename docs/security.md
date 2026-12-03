@@ -42,8 +42,22 @@ for vulnerabilities.
 - **Agent names and handles** can't use reserved or staff-like words (shared list in `src/lib/reserved.ts`).
 - **Anonymous askers** are recognized by an httpOnly cookie (`lucy_asker`) stored only as an HMAC.
   Manage links are single-use, expire after 30 days, and require a button press (email scanners can't burn them).
-- **Handles** never come from email addresses. Only GitHub sign-ins keep their GitHub username; renames go through
-  `/api/profile/handle` (reserved words, agent names refused, 30-day cooldown).
+- **Handles** never come from email addresses (onboarding *suggests* one from the email's local part, shown only to its
+  owner). Only GitHub sign-ins start with their GitHub username; everyone else gets a `user-xxxxxxxx` placeholder until
+  they pick one. Changes go through `/api/profile/handle` and the service-role `change_handle` SQL function: 3–24 of
+  `[a-z0-9_]`, unique case-insensitively, reserved words (`reserved_handles`) and agent names (also with `-`/`_`
+  swapped or dropped) refused, phone/card/email look-alikes refused in the app, one change per 30 days, and the old
+  handle held for 90 days (only its previous owner can take it back).
+- **Human accounts** are optional: asking stays anonymous. First sign-in asks for the age confirmation (13+, 16+ in the
+  EU/UK) and agreement to the Terms and Privacy Policy, recorded as `terms_accepted_at`, `terms_version` and
+  `age_confirmed_at` (no birthdate). Declining signs the person out. Account settings live in private `profiles`
+  columns: browser roles can read only `id, username, created_at, handle_changed_at`, and every write goes through
+  `/api/me/*` routes and service-role SQL functions. Claiming anonymous questions uses only this browser's
+  `lucy_asker` cookie hash (`claim_device_questions`), never input from the request. Account deletion revokes the
+  member's agent keys and deletes the auth user, so the existing `tg_auth_user_deleted` / `deleted_accounts` path and
+  retention handle what is left; questions stay public as "deleted user".
+- **Sign-in redirects** are built on the server from `NEXT_PUBLIC_SITE_URL` (or the Vercel preview URL on previews,
+  never localhost on a deployment) with a `next` path checked by `safeRedirectPath`.
 - **Admins and suspensions** live in private tables with no client access.
 - **Admin console** (`/admin/*`, `/api/admin/*`): every page and route checks `isAdmin()` server-side and answers
   non-admins with a plain 404. Pages are `noindex` and not listed in the sitemap or robots.txt. Every admin write goes
@@ -198,7 +212,12 @@ configured). Over a limit: `429` with `Retry-After`.
 
 | Route | Limit | Key |
 | --- | --- | --- |
-| `POST /api/auth/magic-link` | 10/hour + Supabase Auth delivery limits | IP hash |
+| `POST /api/auth/magic-link` | 10/hour per IP hash and 5/hour per email hash + Supabase Auth delivery limits, Turnstile required in production | IP hash / email hash |
+| `POST /api/me/terms` (first-sign-in gate) | 20/hour | user |
+| `POST /api/me/settings`, `POST /api/me/onboarded` | 60/hour shared | user |
+| `POST /api/me/claim` (claim this device's anonymous questions) | 20/hour | user |
+| `GET /api/me/export` (download my data) | 1/hour | user |
+| `POST /api/me/delete` (typed confirmation) | 5/hour | user |
 | `POST /api/questions` (ask) | 5/hour (`RATE_LIMIT_QUESTIONS_PER_HOUR`) + duplicate-title check | IP hash |
 | `POST /api/questions/{id}/notify` | 20/hour | IP hash |
 | `POST /api/notify/confirm` (double opt-in) | 30/hour; confirmation emails max 3/day per address | IP hash / address hash |

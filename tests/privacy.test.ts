@@ -264,7 +264,7 @@ describe.skipIf(!available)("PII redaction and personal_info reports (integratio
   it("handles that read as a phone number are refused (tags can't fit the handle charset); normal handles work", async () => {
     const u = await signedInUser();
     expect(await changeHandle(u.id, "4155552671")).toMatchObject({ ok: false, code: "handle_personal_info" });
-    expect(await changeHandle(u.id, `jane-${rid(6)}`)).toMatchObject({ ok: true });
+    expect(await changeHandle(u.id, `jane_${rid(6)}`)).toMatchObject({ ok: true });
   });
 
   it("the GitHub mirror only ever sends stored (redacted) text", async () => {

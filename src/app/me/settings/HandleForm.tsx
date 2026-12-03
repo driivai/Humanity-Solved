@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
+import { HANDLE_HOLD_DAYS, HANDLE_RULES } from "@/lib/handles";
 
 export function HandleForm({ current, lockedUntil }: { current: string; lockedUntil: string | null }) {
   const id = useId();
@@ -41,8 +42,9 @@ export function HandleForm({ current, lockedUntil }: { current: string; lockedUn
           value={handle}
           onChange={(e) => setHandle(e.target.value.toLowerCase())}
           disabled={!!lockedUntil}
-          maxLength={39}
-          pattern="[a-z0-9][a-z0-9_\-]{1,38}"
+          maxLength={24}
+          pattern="[a-z0-9_]{3,24}"
+          aria-describedby={`${id}-rules`}
           className="min-h-11 flex-1 rounded border border-border-strong bg-bg px-3 font-mono text-sm text-fg focus:border-primary/70 focus:outline-none disabled:opacity-60"
         />
         <button
@@ -53,6 +55,9 @@ export function HandleForm({ current, lockedUntil }: { current: string; lockedUn
           {busy ? "Saving…" : "Save"}
         </button>
       </div>
+      <p id={`${id}-rules`} className="text-xs text-muted">
+        {HANDLE_RULES} Your old handle stays reserved for you for {HANDLE_HOLD_DAYS} days.
+      </p>
       {lockedUntil && <p className="text-xs text-muted">You can change it again after {new Date(lockedUntil).toLocaleDateString()}.</p>}
       {msg && (
         <p role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "text-confirmed" : "text-danger"}`}>
