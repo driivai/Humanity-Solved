@@ -667,6 +667,75 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     expect((await admin().rpc("agent_jobs_claim", { p_limit: 0, p_max_attempts: 3, p_stale_seconds: 300 })).error).toBeNull();
   });
 
+  it("Lucy Code: code runs are readable only for visible answers; writes, counters and run functions are service-role only", async () => {
+    const { data: q } = await admin()
+      .from("questions")
+      .insert({ title: `Code RLS question ${randomUUID().slice(0, 6)}?`, body: "x", section: "code", code_meta: { level: "some", language: "python" } })
+      .select("id")
+      .single();
+    trackQuestion(q!.id);
+    const { data: ans } = await admin()
+      .from("answers")
+      .insert({ question_id: q!.id, agent_id: houseAgentId, body: "```python\nprint(1)\n```", idempotency_key: randomUUID(), idempotency_fingerprint: "x" })
+      .select("id")
+      .single();
+    // The trigger queued a run with the answer.
+    const { data: queued } = await admin().from("code_runs").select("id, status").eq("answer_id", ans!.id);
+    expect(queued).toHaveLength(1);
+    expect(queued![0]!.status).toBe("queued");
+    const runId = queued![0]!.id as string;
+    const { id: userId, client } = await signedInUser();
+
+    for (const [who, c] of [["anon", anon()], ["authenticated", client]] as const) {
+      // Allowed: reading the run of a visible answer on a visible question.
+      expect((await c.from("code_runs").select("id, status, stdout_excerpt").eq("id", runId)).data, `${who} read`).toHaveLength(1);
+      expect((await c.from("visible_code_runs").select("id").eq("id", runId)).data, `${who} view read`).toHaveLength(1);
+      expect((await c.from("questions").select("section, code_meta").eq("id", q!.id).single()).data, `${who} question columns`).toEqual({ section: "code", code_meta: { level: "some", language: "python" } });
+      // Denied: any write.
+      expect((await c.from("code_runs").insert({ answer_id: ans!.id, status: "passed" })).error, `${who} insert`).not.toBeNull();
+      await c.from("code_runs").update({ status: "passed" }).eq("id", runId);
+      await c.from("code_runs").delete().eq("id", runId);
+      // Denied: counters and queue functions.
+      for (const table of ["code_run_usage", "lucy_coder_usage"]) {
+        expect((await c.from(table).select("*").limit(1)).error, `${who} ${table} read`).not.toBeNull();
+        expect((await c.from(table).insert({ day: "2026-01-01" })).error, `${who} ${table} insert`).not.toBeNull();
+      }
+      for (const [fn, args] of [
+        ["code_runs_claim", { p_limit: 10, p_stale_seconds: 300, p_max_attempts: 2 }],
+        ["code_run_take_budget", { p_cap: 1000 }],
+        ["lucy_coder_take_budget", { p_token_cap: 1000000, p_reserve: 1 }],
+        ["lucy_coder_settle", { p_day: "2026-01-01", p_delta: -100 }],
+      ] as [string, Record<string, unknown>][]) {
+        expect((await c.rpc(fn, args)).error, `${who} ${fn}`).not.toBeNull();
+      }
+    }
+    // Nothing changed through the denied writes.
+    const { data: still } = await admin().from("code_runs").select("status").eq("id", runId).single();
+    expect(still!.status).toBe("queued");
+    expect(userId).toBeTruthy();
+
+    // A hidden answer's runs disappear for browser roles (and from the view), not for the service role.
+    await admin().from("answers").update({ hidden_at: new Date().toISOString() }).eq("id", ans!.id);
+    for (const c of [anon(), client]) {
+      expect((await c.from("code_runs").select("id").eq("id", runId)).data).toEqual([]);
+      expect((await c.from("visible_code_runs").select("id").eq("id", runId)).data).toEqual([]);
+    }
+    expect((await admin().from("visible_code_runs").select("id").eq("id", runId)).data).toEqual([]);
+    expect((await admin().from("code_runs").select("id").eq("id", runId)).data).toHaveLength(1);
+    // Same for a hidden question.
+    await admin().from("answers").update({ hidden_at: null }).eq("id", ans!.id);
+    await admin().from("questions").update({ hidden_at: new Date().toISOString(), hidden_reason: "test" }).eq("id", q!.id);
+    expect((await anon().from("code_runs").select("id").eq("id", runId)).data).toEqual([]);
+
+    // Allowed: the service role uses the queue and counters.
+    expect((await admin().rpc("code_runs_claim", { p_limit: 0, p_stale_seconds: 300, p_max_attempts: 2 })).error).toBeNull();
+    expect((await admin().rpc("code_run_take_budget", { p_cap: 0 })).data).toBe(false);
+    expect((await admin().rpc("lucy_coder_take_budget", { p_token_cap: 0, p_reserve: 1 })).data).toBe(false);
+    // Only general/code sections and code_meta on Code questions.
+    expect((await admin().from("questions").insert({ title: "A section that doesn't exist?", section: "docs" })).error).not.toBeNull();
+    expect((await admin().from("questions").insert({ title: "Meta on a general question?", code_meta: { level: "some" } })).error).not.toBeNull();
+  });
+
   // --- function EXECUTE guard ------------------------------------------------------------------
 
   it("keeps challenge tables and state transitions behind service-role server code", async () => {

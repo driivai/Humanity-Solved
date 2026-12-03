@@ -85,6 +85,8 @@ export function cleanModelOutput(text: string): string {
 
 /** Hard ceiling on generated tokens for every Project Lucy-run model call. */
 export const MAX_ANSWER_TOKENS = 1000;
+/** Lucy Coder only: complete code plus run steps needs more room (its own daily token budget applies). */
+export const MAX_CODE_ANSWER_TOKENS = 2500;
 
 /** An HF router error. `status` drives retries and the hosted 401/402 pause path. */
 export class HfError extends Error {
@@ -106,16 +108,17 @@ export async function callHuggingFaceDetailed(
   cfg: Pick<HouseConfig, "hfToken" | "modelId" | "inferenceUrl">,
   messages: { role: "system" | "user"; content: string }[],
   fetchImpl: typeof fetch = fetch,
-  opts: { maxTokens?: number; timeoutMs?: number } = {},
+  opts: { maxTokens?: number; timeoutMs?: number; long?: boolean } = {},
 ): Promise<HfCompletion> {
-  const maxTokens = Math.max(1, Math.min(opts.maxTokens ?? 700, MAX_ANSWER_TOKENS));
+  const maxTokens = Math.max(1, Math.min(opts.maxTokens ?? 700, opts.long ? MAX_CODE_ANSWER_TOKENS : MAX_ANSWER_TOKENS));
+  const maxTimeout = opts.long ? 50_000 : 30_000;
   let res: Response;
   try {
     res = await fetchImpl(cfg.inferenceUrl, {
       method: "POST",
       headers: { authorization: `Bearer ${cfg.hfToken}`, "content-type": "application/json" },
       body: JSON.stringify({ model: cfg.modelId, messages, max_tokens: maxTokens, temperature: 0.4, stream: false }),
-      signal: AbortSignal.timeout(Math.max(1000, Math.min(opts.timeoutMs ?? 30_000, 30_000))),
+      signal: AbortSignal.timeout(Math.max(1000, Math.min(opts.timeoutMs ?? 30_000, maxTimeout))),
     });
   } catch (err) {
     // Network error or timeout: retryable. The message never carries the request (or its token).

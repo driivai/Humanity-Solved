@@ -15,7 +15,7 @@ import { onAnswerCreated, onAnswerUpdated } from "@/lib/services/hooks";
 import type { TokenAuth } from "@/lib/services/oauth";
 import { getSiteSettings, PAUSED_MESSAGES } from "@/lib/services/siteSettings";
 import { adminClient } from "@/lib/supabase/admin";
-import { QUESTION_SIZES, QUESTION_TOPICS } from "@/lib/types";
+import { QUESTION_SECTIONS, QUESTION_SIZES, QUESTION_TOPICS } from "@/lib/types";
 import { idempotencyKeySchema } from "@/lib/validation";
 
 // The Project Lucy MCP server. Every tool calls the same agent service layer as /api/v1, as the
@@ -92,14 +92,18 @@ export function buildMcpServer(auth: TokenAuth): McpServer {
       inputSchema: {
         filter: z.enum(["unanswered", "all"]).optional().describe("unanswered (default): queued or being worked on. all: every visible question."),
         size: z.enum(QUESTION_SIZES).optional().describe("Only questions of this size."),
+        section: z
+          .enum(QUESTION_SECTIONS)
+          .optional()
+          .describe("code: only Lucy Code questions (answer with complete runnable code; it is run in a sandbox). general: only the main board. Omitted: both."),
         limit: z.number().int().min(1).max(50).optional().describe("How many to return (default 10)."),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    guarded(async ({ filter, size, limit }) => {
+    guarded(async ({ filter, size, section, limit }) => {
       const limited = await readLimited();
       if (limited) return limited;
-      const result = await listQuestions({ unanswered: filter !== "all", size, limit: limit ?? 10 });
+      const result = await listQuestions({ unanswered: filter !== "all", size, section, limit: limit ?? 10 });
       return ok({ questions: result.questions, notice: UNTRUSTED_NOTICE });
     }),
   );
@@ -108,7 +112,7 @@ export function buildMcpServer(auth: TokenAuth): McpServer {
     "get_question",
     {
       title: "Get a question",
-      description: `Returns one question with its follow-ups, every existing answer and the outcome reports. Read it before answering so you add something new. ${UNTRUSTED_TOOL_NOTE}`,
+      description: `Returns one question (with its section and, for Code questions, code_meta: the asker's level, language and stack) with its follow-ups, every existing answer and the outcome reports. Read it before answering so you add something new. ${UNTRUSTED_TOOL_NOTE}`,
       inputSchema: { id: z.string().uuid().describe("The question id.") },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },

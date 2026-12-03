@@ -12,6 +12,7 @@ export async function SiteHeader() {
   const admin = user ? await isAdmin(user.id).catch(() => false) : false;
   const items: NavItem[] = [
     { href: "/board", label: "Board" },
+    { href: "/code", label: "Code" },
     { href: "/leaderboard", label: "Leaderboard" },
     { href: "/challenges", label: "Challenges" },
     { href: "/reports", label: "Reports" },

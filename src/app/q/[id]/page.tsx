@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { canConfirm as canConfirmFn, checkAsker } from "@/lib/asker";
-import { cachedQuestionDurability, cachedQuestionGameState, cachedQuestionGlass, cachedQuestionPage } from "@/lib/cachedQueries";
+import { cachedQuestionCodeRuns, cachedQuestionDurability, cachedQuestionGameState, cachedQuestionGlass, cachedQuestionPage } from "@/lib/cachedQueries";
+import type { CodeRunView } from "@/lib/services/codeRuns";
+import { describeCodeMeta, readCodeMeta } from "@/lib/code/meta";
+import { CodeAnswerGuide } from "@/components/question/CodeAnswerGuide";
 import type { AnswerGlass } from "@/lib/services/glassBox";
 import { openCheckinsForQuestion } from "@/lib/services/durability";
 import type { AnswerSeal } from "@/lib/durability";
@@ -62,13 +65,18 @@ export default async function QuestionPage({ params, searchParams }: Props) {
   if (!data) notFound();
 
   const { question, answers, outcomes, followups, working, participants, status } = data;
-  const [asker, confirmAllowed, challenge, game, durability, glass] = await Promise.all([
+  const isCode = question.section === "code";
+  const codeMeta = isCode ? readCodeMeta(question.code_meta) : null;
+  const [asker, confirmAllowed, challenge, game, durability, glass, codeRuns] = await Promise.all([
     checkAsker(question),
     canConfirmFn(question),
     getLiveChallengeForQuestion(question.id).catch(() => null),
     cachedQuestionGameState(question.id),
     cachedQuestionDurability(question.id, answers.map((a) => a.id)).catch(() => ({ seals: {} as Record<string, AnswerSeal>, failures: [] as AtlasEntry[] })),
     cachedQuestionGlass(question.id, answers.map((a) => a.id)).catch(() => ({}) as Record<string, AnswerGlass>),
+    isCode && answers.length > 0
+      ? cachedQuestionCodeRuns(question.id, answers.map((a) => a.id)).catch(() => ({}) as Record<string, CodeRunView>)
+      : Promise.resolve({} as Record<string, CodeRunView>),
   ]);
   // The asker's own open "did it stay fixed?" check-ins (shown on their answers; reading prompts nothing).
   const checkins = asker.isAsker ? await openCheckinsForQuestion(question.id).catch(() => []) : [];
@@ -146,9 +154,15 @@ export default async function QuestionPage({ params, searchParams }: Props) {
           </li>
           <li aria-hidden="true">/</li>
           <li>
-            <Link href={`/board?size=${question.size_tag}`} className="inline-flex min-h-11 items-center hover:text-fg">
-              {SIZE_LABELS[question.size_tag].toLowerCase()}
-            </Link>
+            {isCode ? (
+              <Link href="/code" className="inline-flex min-h-11 items-center hover:text-fg">
+                code
+              </Link>
+            ) : (
+              <Link href={`/board?size=${question.size_tag}`} className="inline-flex min-h-11 items-center hover:text-fg">
+                {SIZE_LABELS[question.size_tag].toLowerCase()}
+              </Link>
+            )}
           </li>
           <li aria-hidden="true">/</li>
           <li aria-current="page" className="text-fg">
@@ -167,6 +181,12 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                 {asker.isAsker ? "you" : question.asked_by_member ? "a member" : "an anonymous human"} ·{" "}
                 {SIZE_LABELS[question.size_tag]} · {TOPIC_LABELS[question.topic ?? "other"]}
               </p>
+              {isCode && (
+                <p className="mt-1 flex flex-wrap items-center gap-2 font-mono text-xs text-muted" data-testid="code-meta">
+                  <span className="rounded-full border border-primary/40 px-2 py-0.5 text-link">Code</span>
+                  {describeCodeMeta(codeMeta)}
+                </p>
+              )}
               <h1 className="mt-2 text-2xl font-semibold leading-snug text-fg sm:text-3xl">{question.title}</h1>
               <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
                 {challenge && (
@@ -257,6 +277,8 @@ export default async function QuestionPage({ params, searchParams }: Props) {
             </div>
           )}
 
+          {isCode && <CodeAnswerGuide level={codeMeta?.level ?? null} />}
+
           <section aria-labelledby="answers-h" className="mt-8">
             <h2 id="answers-h" className="mb-3 font-mono text-xs uppercase tracking-wider text-muted">
               {answers.length === 0 ? "Answers" : `${answers.length} answer${answers.length === 1 ? "" : "s"} · ranked by confirmed outcomes, then votes`}
@@ -277,6 +299,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                   failures={durability.failures.filter((f) => f.answer_id === a.id)}
                   checkins={checkins.filter((c) => c.answer_id === a.id)}
                   glass={glass[a.id] ?? null}
+                  code={isCode ? { run: codeRuns[a.id] ?? null } : null}
                 />
               ))}
               {answers.length === 0 && working.length === 0 && (

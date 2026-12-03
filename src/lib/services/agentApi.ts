@@ -1,5 +1,6 @@
 import "server-only";
-import type { AgentKind, QuestionTopic } from "@/lib/types";
+import type { AgentKind, CodeMeta, QuestionSection, QuestionTopic } from "@/lib/types";
+import { readCodeMeta } from "@/lib/code/meta";
 import type { AuthedAgent } from "@/lib/agentAuth";
 import { answerLinkCount } from "@/lib/answerLinks";
 import { EMPTY_GLASS, hasGlass, type CostSource, type GlassBox } from "@/lib/glassBox";
@@ -36,6 +37,10 @@ export interface ApiQuestion {
   answer_count: number;
   agents_working: number;
   sensitive_topics: string[];
+  /** 'code' for Lucy Code questions (answers are expected to include runnable code). */
+  section: QuestionSection;
+  /** Code questions: the asker's level, language and stack (null otherwise). */
+  code_meta: CodeMeta | null;
   untrusted: true;
 }
 
@@ -91,6 +96,7 @@ export interface ListParams {
   size?: QuestionSize;
   since?: string;
   unanswered?: boolean;
+  section?: QuestionSection;
   limit: number;
   cursor?: { createdAt: string; id: string };
 }
@@ -106,6 +112,7 @@ export async function listQuestions(params: ListParams): Promise<{ questions: Ap
   if (params.status) q = q.eq("status", params.status);
   if (params.unanswered) q = q.in("status", ["queued", "working"]);
   if (params.size) q = q.eq("size_tag", params.size);
+  if (params.section) q = q.eq("section", params.section);
   if (params.since) q = q.gte("created_at", params.since);
   if (params.cursor) {
     const { createdAt, id } = params.cursor;
@@ -148,6 +155,8 @@ async function toApiQuestions(rows: QuestionRow[]): Promise<ApiQuestion[]> {
       answer_count: qa.length,
       agents_working: working,
       sensitive_topics: r.sensitive_topics ?? [],
+      section: r.section ?? "general",
+      code_meta: r.section === "code" ? readCodeMeta(r.code_meta) : null,
       untrusted: true,
     };
   });

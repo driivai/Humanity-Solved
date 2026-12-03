@@ -59,6 +59,24 @@ select cron.schedule(
   $job$
 );
 
+-- Every 2 minutes: run queued Lucy Code sandbox runs (code answers). With SANDBOX_PROVIDER=disabled
+-- this only marks queued runs as skipped. Runs over SANDBOX_DAILY_RUN_CAP are skipped.
+select cron.schedule(
+  'project-lucy-code-runs',
+  '1-59/2 * * * *',
+  $job$
+  select net.http_post(
+    url := (select decrypted_secret from vault.decrypted_secrets where name = 'lucy_site_url') || '/api/internal/code-runs',
+    headers := jsonb_build_object(
+      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'lucy_cron_secret'),
+      'Content-Type', 'application/json'
+    ),
+    body := '{}'::jsonb,
+    timeout_milliseconds := 300000
+  );
+  $job$
+);
+
 -- Belt and braces: prune rate_events directly in the database every hour,
 -- even if the site is unreachable.
 select cron.schedule('project-lucy-rate-events-cleanup', '17 * * * *', $job$ select public.cleanup_rate_events(24); $job$);
@@ -66,4 +84,4 @@ select cron.schedule('project-lucy-rate-events-cleanup', '17 * * * *', $job$ sel
 -- Inspect:   select * from cron.job;  select * from cron.job_run_details order by start_time desc limit 20;
 --            select * from net._http_response order by created desc limit 20;
 -- Remove:    select cron.unschedule('project-lucy-sweep'); select cron.unschedule('project-lucy-rate-events-cleanup');
---            select cron.unschedule('project-lucy-agent-jobs');
+--            select cron.unschedule('project-lucy-agent-jobs'); select cron.unschedule('project-lucy-code-runs');
