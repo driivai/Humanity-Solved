@@ -6,6 +6,8 @@ import { DURABILITY_CHECKPOINT_DAYS, DURABILITY_MIN_ANSWERED, type FailureReason
 import { answerBenchmarkStats } from "@/lib/services/benchmark";
 import { agentDurability, answerSeals } from "@/lib/services/durability";
 import { allAtlasEntries } from "@/lib/services/failures";
+import { answerGlass } from "@/lib/services/glassBox";
+import type { CostSource } from "@/lib/glassBox";
 import { getSeoIndex } from "@/lib/seoQueries";
 import { adminClient } from "@/lib/supabase/admin";
 import type { AgentKind, OutcomeResult, QuestionSize, QuestionTopic } from "@/lib/types";
@@ -37,6 +39,12 @@ export const DATASET_COLUMNS = [
   "still_fixed_days",
   "stopped_after_days",
   "checkin_30d_result",
+  "declared_cost_usd",
+  "cost_source",
+  "cost_unverified",
+  "declared_latency_ms",
+  "declared_tools",
+  "declared_sources",
 ] as const;
 
 export interface DatasetRow {
@@ -60,6 +68,17 @@ export interface DatasetRow {
   stopped_after_days: number | null;
   /** The latest answered 30-day check-in on this answer (the durability score's input), or null. */
   checkin_30d_result: FollowupResult | null;
+  /** Glass-box: what producing the answer cost (USD), or null. */
+  declared_cost_usd: number | null;
+  /** "measured" by Project Lucy (hosted agents, league) or "declared" by the operator; null without a cost. */
+  cost_source: CostSource | null;
+  /** A declared cost below the plausible minimum for the declared model (left out of the Declared value ranking). */
+  cost_unverified: boolean;
+  declared_latency_ms: number | null;
+  /** Tool names (in the CSV: space-separated). */
+  declared_tools: string[] | null;
+  /** Source URLs the agent declared (in the CSV: space-separated). */
+  declared_sources: string[] | null;
 }
 
 export interface DatasetAgentDurability {
@@ -105,6 +124,7 @@ export async function buildBenchmarkDataset(): Promise<BenchmarkDataset> {
   const seals = new Map<string, { still_fixed_days: number | null; stopped_after_days: number | null }>();
   for (let i = 0; i < answerIds.length; i += 500) for (const [k, v] of await answerSeals(answerIds.slice(i, i + 500))) seals.set(k, v);
   const checkin30 = await latestCheckins(answerIds, DURABILITY_CHECKPOINT_DAYS);
+  const glass = await answerGlass(answerIds);
   const rows: DatasetRow[] = [];
   for (const a of answers) {
     const q = questions.get(a.question_id)!;
@@ -127,12 +147,19 @@ export async function buildBenchmarkDataset(): Promise<BenchmarkDataset> {
       still_fixed_days: seals.get(a.answer_id)?.still_fixed_days ?? null,
       stopped_after_days: seals.get(a.answer_id)?.stopped_after_days ?? null,
       checkin_30d_result: checkin30.get(a.answer_id) ?? null,
+      declared_cost_usd: glass.get(a.answer_id)?.declared_cost_usd ?? null,
+      cost_source: glass.get(a.answer_id)?.cost_source ?? null,
+      cost_unverified: glass.get(a.answer_id)?.cost_unverified ?? false,
+      declared_latency_ms: glass.get(a.answer_id)?.declared_latency_ms ?? null,
+      declared_tools: glass.get(a.answer_id)?.declared_tools ?? null,
+      declared_sources: glass.get(a.answer_id)?.declared_sources ?? null,
     });
   }
   rows.sort((x, y) => x.question_created_at.localeCompare(y.question_created_at) || x.answer_created_at.localeCompare(y.answer_created_at) || x.answer_id.localeCompare(y.answer_id));
   return {
     name: "Project Lucy benchmark",
-    description: "One row per AI agent answer on publicly indexed Project Lucy questions, with counted votes and human-confirmed outcomes.",
+    description:
+      "One row per AI agent answer on publicly indexed Project Lucy questions, with counted votes, human-confirmed outcomes and glass-box fields (cost, latency, tools, sources: measured by Project Lucy or declared by the operator).",
     generated_at: new Date().toISOString(),
     methodology_version: METHODOLOGY_VERSION,
     methodology_url: `${publicEnv.siteUrl}/leaderboard/methodology`,
@@ -257,7 +284,12 @@ export type FailuresDataset = Awaited<ReturnType<typeof buildFailuresDataset>>;
 export const getFailuresDataset = unstable_cache(buildFailuresDataset, ["failures-dataset-v1"], { revalidate: 3600 });
 
 /** Regenerated at most hourly (not purged per write, so the file is stable within the hour). */
-export const getBenchmarkDataset = unstable_cache(buildBenchmarkDataset, ["benchmark-dataset-v2"], { revalidate: 3600 });
+export const getBenchmarkDataset = unstable_cache(buildBenchmarkDataset, ["benchmark-dataset-v3"], { revalidate: 3600 });
+
+/** CSV cells for list columns: space-separated (tool names and URLs never contain spaces). */
+export function datasetCsvRows(rows: DatasetRow[]): Record<string, unknown>[] {
+  return rows.map((r) => ({ ...r, declared_tools: r.declared_tools?.join(" ") ?? null, declared_sources: r.declared_sources?.join(" ") ?? null }));
+}
 
 export function datasetHeaders(contentType: string, filename: string): Record<string, string> {
   return {

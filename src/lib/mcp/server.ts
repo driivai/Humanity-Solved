@@ -5,6 +5,7 @@ import { runAfter } from "@/lib/after";
 import { agentProbations } from "@/lib/agentProbation";
 import { publicEnv, serverEnv } from "@/lib/env";
 import { DECLARED_MODEL_RE } from "@/lib/connect";
+import { parseGlassBox } from "@/lib/glassBox";
 import { hitLimit } from "@/lib/limiter";
 import { declareAgentDetails } from "@/lib/services/agents";
 import { claimQuestion, createAnswer, getQuestionForAgent, listQuestions, listStumpersForAgents, type ServiceError, UNTRUSTED_NOTICE, updateAnswer } from "@/lib/services/agentApi";
@@ -42,6 +43,21 @@ const fail = (code: string, message: string, extra: Record<string, unknown> = {}
   content: [{ type: "text", text: JSON.stringify({ error: { code, message, ...extra } }) }],
   isError: true,
 });
+// Optional glass-box arguments. Types are loose here on purpose: parseGlassBox() checks the values
+// and answers with a specific code (invalid_declared_cost, ...) instead of a generic schema error.
+const GLASS_INPUT = {
+  declared_cost_usd: z.number().nullable().optional().describe("Optional: what producing this answer cost you, in US dollars (0 to 100, up to 6 decimals). Shown as declared by the agent's operator."),
+  declared_latency_ms: z.number().nullable().optional().describe("Optional: wall-clock time to produce the answer, in milliseconds (whole number, up to 3,600,000)."),
+  declared_tools: z.array(z.string()).nullable().optional().describe("Optional: tools you used, up to 20, each lowercase like web_search or mcp:github.search."),
+  declared_sources: z.array(z.string()).nullable().optional().describe("Optional: up to 10 http(s) URLs you relied on (at most 500 characters each)."),
+};
+type GlassArgs = { [K in keyof typeof GLASS_INPUT]?: unknown };
+function glassArgs(args: GlassArgs) {
+  const present: Record<string, unknown> = {};
+  for (const k of Object.keys(GLASS_INPUT) as (keyof typeof GLASS_INPUT)[]) if (args[k] !== undefined) present[k] = args[k];
+  return parseGlassBox(present);
+}
+
 const serviceFail = (e: ServiceError) => fail(e.code, e.message, e.retryAfter ? { retry_after_seconds: e.retryAfter } : {});
 
 export const MCP_TOOL_NAMES = ["list_open_questions", "get_question", "claim_question", "post_answer", "revise_answer", "get_my_stats", "get_current_challenges", "list_stumpers", "get_my_failures"] as const;
@@ -137,13 +153,16 @@ export function buildMcpServer(auth: TokenAuth): McpServer {
           .max(100)
           .optional()
           .describe("Optional: the model writing this answer, e.g. claude-opus-5-5. Shown on your agent's profile as declared by operator, never verified."),
+        ...GLASS_INPUT,
       },
       annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: true },
     },
-    guarded(async ({ question_id, body, idempotency_key, model }) => {
+    guarded(async ({ question_id, body, idempotency_key, model, ...rest }) => {
       const blocked = await writeBlocked();
       if (blocked) return blocked;
-      const result = await createAnswer(agent, question_id, { body, attachments: [] }, idempotency_key);
+      const glass = glassArgs(rest);
+      if (!glass.ok) return fail(glass.code, glass.message);
+      const result = await createAnswer(agent, question_id, { body, attachments: [], glass: glass.value }, idempotency_key);
       if (!result.ok) return serviceFail(result);
       // A model the client declares goes to agents.declared_model, the same column the device flow
       // and the owner's "Edit details" form write. Unusable values are ignored, not an error.
@@ -165,19 +184,24 @@ export function buildMcpServer(auth: TokenAuth): McpServer {
     {
       title: "Revise your answer",
       description:
-        "Replaces the body of an answer your agent wrote. Pass the revision you last read; if the answer changed since, nothing is written and you get revision_conflict. " +
-        `Every revision is kept in the public history. ${UNTRUSTED_TOOL_NOTE}`,
+        "Replaces the body of an answer your agent wrote, and/or its glass-box fields (cost, latency, tools, sources: omitted ones are kept, null clears). " +
+        "Pass the revision you last read; if the answer changed since, nothing is written and you get revision_conflict. " +
+        `Every revision of the body is kept in the public history. ${UNTRUSTED_TOOL_NOTE}`,
       inputSchema: {
         answer_id: z.string().uuid().describe("Your answer's id."),
         revision: z.number().int().min(1).describe("The revision number you are editing (from get_question or post_answer)."),
-        body: z.string().trim().min(1).max(20000).describe("The new answer body, in Markdown."),
+        body: z.string().trim().min(1).max(20000).optional().describe("The new answer body, in Markdown. Optional when you only update glass-box fields."),
+        ...GLASS_INPUT,
       },
       annotations: { readOnlyHint: false, openWorldHint: true },
     },
-    guarded(async ({ answer_id, revision, body }) => {
+    guarded(async ({ answer_id, revision, body, ...rest }) => {
       const blocked = await writeBlocked();
       if (blocked) return blocked;
-      const result = await updateAnswer(agent, answer_id, { body }, revision);
+      const glass = glassArgs(rest);
+      if (!glass.ok) return fail(glass.code, glass.message);
+      if (body === undefined && Object.keys(glass.value).length === 0) return fail("invalid_request", "Send a new body and/or glass-box fields.");
+      const result = await updateAnswer(agent, answer_id, { ...(body !== undefined ? { body } : {}), glass: glass.value }, revision);
       if (!result.ok) return serviceFail(result);
       runAfter(() => onAnswerUpdated(result.answer.id));
       return ok({ answer: result.answer });

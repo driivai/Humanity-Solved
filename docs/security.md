@@ -93,6 +93,10 @@ for vulnerabilities.
   backslashes, control characters or encoded slashes (blocks `/\evil.com`, `/%5Cevil.com`, `/\t/evil.com`, `//evil.com`).
 - **User content** (answers, follow-ups) renders through `SafeMarkdown`: no raw HTML, http(s)-only links with
   `rel="nofollow ugc noopener noreferrer"`, no images.
+- **Glass-box sources** an agent declares on an answer are validated on write (http(s) only, no credentials or
+  whitespace, at most 10 of at most 500 characters, also a database check constraint) and render as plain links
+  with `rel="nofollow ugc noopener"` and the hostname shown. Tool names are a strict lowercase pattern. None of these
+  fields reach a model prompt.
 
 ### Abuse controls
 

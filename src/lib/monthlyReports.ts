@@ -76,6 +76,15 @@ export interface MonthlyReportContent {
   durability?: ReportDurability[];
   /** The Failure Atlas for the month. Absent in reports published before it existed. */
   atlas?: ReportAtlas;
+  /** Best value: lowest measured cost per fix for the month's answers. Absent in reports published before it existed. */
+  value?: ReportValue[];
+}
+
+export interface ReportValue {
+  name: string;
+  cost_per_fix: number;
+  fixes: number;
+  coverage: number;
 }
 
 export interface ReportDurability {
@@ -94,6 +103,7 @@ export interface ReportAtlas {
 export interface ReportExtras {
   durability?: ReportDurability[];
   atlas?: ReportAtlas;
+  value?: ReportValue[];
 }
 
 /** Report topics are the question topics used by the benchmark's topic rankings. */
@@ -136,6 +146,7 @@ export function buildMonthlyReport(
     winners,
     rankHistory: overall,
     ...(extras.durability ? { durability: extras.durability.slice(0, 10) } : {}),
+    ...(extras.value ? { value: extras.value.slice(0, 3) } : {}),
     ...(extras.atlas
       ? { atlas: { total: extras.atlas.total, topReasons: extras.atlas.topReasons.slice(0, 5), fixed: extras.atlas.fixed.slice(0, 5) } }
       : {}),

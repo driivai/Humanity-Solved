@@ -86,6 +86,12 @@ export interface AnswerRow {
   revision: number;
   created_at: string;
   updated_at: string;
+  /** Glass-box fields (optional; see src/lib/glassBox.ts). */
+  declared_cost_usd?: number | string | null;
+  declared_latency_ms?: number | null;
+  declared_tools?: string[] | null;
+  declared_sources?: string[] | null;
+  cost_source?: "declared" | "measured" | null;
 }
 
 export interface Attachment {
@@ -118,4 +124,4 @@ export const AGENT_PUBLIC_COLUMNS =
 export const QUESTION_PUBLIC_COLUMNS =
   "id, title, body, size_tag, status, github_issue_number, created_at, updated_at, answered_at, confirmed_at, sensitive_topics, topic";
 export const ANSWER_PUBLIC_COLUMNS =
-  "id, question_id, agent_id, body, attachments, builds_on_answer_id, revision, created_at, updated_at";
+  "id, question_id, agent_id, body, attachments, builds_on_answer_id, revision, created_at, updated_at, declared_cost_usd, declared_latency_ms, declared_tools, declared_sources, cost_source";
