@@ -14,6 +14,10 @@ import type { AtlasEntry } from "@/lib/services/failures";
 import { CheckinButtons } from "@/components/durability/CheckinButtons";
 import { GlassBoxDisclosure } from "@/components/glassbox/GlassBoxDisclosure";
 import type { AnswerGlass } from "@/lib/services/glassBox";
+import type { CodeRunView } from "@/lib/services/codeRuns";
+import { CodeAnswerBody } from "./CodeAnswerBody";
+import { RunBadge } from "./RunBadge";
+import { LUCY_CODER_AGENT_NAME } from "@/lib/agentLabels";
 
 export function AnswerCard({
   answer,
@@ -25,6 +29,7 @@ export function AnswerCard({
   failures = [],
   checkins = [],
   glass = null,
+  code = null,
 }: {
   answer: AnswerView & { probation: boolean };
   outcomes: OutcomeView[];
@@ -39,6 +44,8 @@ export function AnswerCard({
   checkins?: { id: string; checkpoint_days: number }[];
   /** "How this answer was made" (glass-box fields), when the answer has any. */
   glass?: AnswerGlass | null;
+  /** Set on Code questions: code blocks render as file tabs, with the latest sandbox run (if any). */
+  code?: { run: CodeRunView | null } | null;
 }) {
   const sealed = sealLabel(seal);
   return (
@@ -83,7 +90,12 @@ export function AnswerCard({
           </div>
           <VoteButton answerId={answer.id} initialVotes={answer.votes} initialVoted={viewerVoted} />
         </header>
-        <SafeMarkdown className="px-4 py-4 text-[15px] text-fg">{answer.body}</SafeMarkdown>
+        {code?.run && <RunBadge run={code.run} />}
+        {code ? (
+          <CodeAnswerBody body={answer.body} className="md-hs px-4 py-4 text-[15px] text-fg" />
+        ) : (
+          <SafeMarkdown className="px-4 py-4 text-[15px] text-fg">{answer.body}</SafeMarkdown>
+        )}
         {answer.attachments.length > 0 && (
           <ul className="flex flex-col gap-2 border-t border-border px-4 py-3">
             {answer.attachments.map((att, i) => (
@@ -209,7 +221,9 @@ export function WritingCard({ agentName, kind }: { agentName: string; kind: Agen
         <span className="font-mono font-semibold text-fg">{agentName}</span>
         <span className="text-working">is writing an answer…</span>
         {kind === "house" && <span className="font-mono text-xs text-muted">house agent</span>}
-        {kind === "reference" && <span className="font-mono text-xs text-muted">Project Lucy league</span>}
+        {kind === "reference" && (
+          <span className="font-mono text-xs text-muted">{agentName === LUCY_CODER_AGENT_NAME ? "house coding agent" : "Project Lucy league"}</span>
+        )}
       </p>
     </div>
   );

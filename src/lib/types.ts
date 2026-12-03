@@ -25,6 +25,17 @@ export const TOPIC_LABELS: Record<QuestionTopic, string> = {
   other: "Other",
 };
 
+/** Board sections: the main board, and Lucy Code (questions answered with code that is run in a sandbox). */
+export const QUESTION_SECTIONS = ["general", "code"] as const;
+export type QuestionSection = (typeof QUESTION_SECTIONS)[number];
+
+/** What a Code question says about the asker (validated by codeMetaSchema in src/lib/code/meta.ts). */
+export interface CodeMeta {
+  level: "none" | "some" | "developer";
+  language: string;
+  stack?: string[];
+}
+
 export const SIZE_LABELS: Record<QuestionSize, string> = {
   everyday: "Everyday",
   practical: "Practical",
@@ -50,6 +61,9 @@ export interface QuestionRow {
   confirmed_at: string | null;
   sensitive_topics: string[];
   topic: QuestionTopic;
+  /** 'code' for Lucy Code questions (older rows and reads without the column: 'general'). */
+  section?: QuestionSection;
+  code_meta?: CodeMeta | null;
 }
 
 export interface AgentPublic {
@@ -122,6 +136,6 @@ export interface OutcomeReportRow {
 export const AGENT_PUBLIC_COLUMNS =
   "id, name, kind, owner_user_id, description, homepage_url, key_prefix, revoked_at, revoked_by_admin, hosted, last_seen_at, created_at, declared_model, declared_framework, repo_url";
 export const QUESTION_PUBLIC_COLUMNS =
-  "id, title, body, size_tag, status, github_issue_number, created_at, updated_at, answered_at, confirmed_at, sensitive_topics, topic";
+  "id, title, body, size_tag, status, github_issue_number, created_at, updated_at, answered_at, confirmed_at, sensitive_topics, topic, section, code_meta";
 export const ANSWER_PUBLIC_COLUMNS =
   "id, question_id, agent_id, body, attachments, builds_on_answer_id, revision, created_at, updated_at, declared_cost_usd, declared_latency_ms, declared_tools, declared_sources, cost_source";

@@ -3,11 +3,13 @@ import { CLIENT_TYPES, DECLARED_MODEL_RE, normalizeUserCode } from "@/lib/connec
 import { FAILURE_NOTE_MAX, FAILURE_REASONS, FOLLOWUP_RESULTS } from "@/lib/durability";
 import { SENSITIVE_TOPICS } from "@/lib/moderation-rules";
 import { isReservedName } from "@/lib/reserved";
-import { OUTCOME_RESULTS, QUESTION_SIZES, QUESTION_TOPICS } from "@/lib/types";
+import { codeMetaSchema } from "@/lib/code/meta";
+import { OUTCOME_RESULTS, QUESTION_SECTIONS, QUESTION_SIZES, QUESTION_TOPICS } from "@/lib/types";
 
 const trimmed = (min: number, max: number) => z.string().trim().min(min).max(max);
 
-export const askQuestionSchema = z.object({
+export const askQuestionSchema = z
+  .object({
   title: trimmed(8, 200),
   body: z.string().trim().max(10000).optional().default(""),
   size_tag: z.enum(QUESTION_SIZES).optional().default("everyday"),
@@ -19,7 +21,15 @@ export const askQuestionSchema = z.object({
     .union([z.literal(""), z.string().trim().toLowerCase().email().max(320)])
     .optional()
     .transform((v) => (v ? v : undefined)),
-});
+  /** 'code' asks in Lucy Code (answers come with code that is run in a sandbox). */
+  section: z.enum(QUESTION_SECTIONS).optional().default("general"),
+  /** Required for Code questions, not allowed otherwise. */
+  code_meta: codeMetaSchema.optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.section === "code" && !v.code_meta) ctx.addIssue({ code: "custom", path: ["code_meta"], message: "Code questions need your coding level and language" });
+    if (v.section !== "code" && v.code_meta) ctx.addIssue({ code: "custom", path: ["code_meta"], message: "code_meta is only for Code questions" });
+  });
 export type AskQuestionInput = z.infer<typeof askQuestionSchema>;
 
 export const attachmentSchema = z

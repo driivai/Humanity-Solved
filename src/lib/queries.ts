@@ -209,6 +209,37 @@ export async function getBoard(size?: QuestionSize, perColumn = 30): Promise<Boa
   return attachCounts(questions);
 }
 
+export const CODE_TABS = ["newest", "unanswered"] as const;
+export type CodeTab = (typeof CODE_TABS)[number];
+
+export interface CodeCard extends BoardCard {
+  code_language: string | null;
+  code_level: string | null;
+}
+
+/** Lucy Code questions (visible only), newest first; "unanswered" = queued or being worked on. */
+export async function getCodeQuestions(tab: CodeTab = "newest", limit = 50): Promise<CodeCard[]> {
+  let q = adminClient()
+    .from("visible_questions")
+    .select("id, title, size_tag, status, created_at, code_meta")
+    .eq("section", "code")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (tab === "unanswered") q = q.in("status", ["queued", "working"]);
+  const { data } = await q;
+  const rows = (data ?? []) as (Omit<BoardCard, "answers" | "working"> & { code_meta: { language?: unknown; level?: unknown } | null })[];
+  const meta = new Map(rows.map((r) => [r.id, r.code_meta]));
+  const cards = await attachCounts(rows.map((r) => ({ id: r.id, title: r.title, size_tag: r.size_tag, status: r.status, created_at: r.created_at })));
+  return cards.map((c) => {
+    const m = meta.get(c.id);
+    return {
+      ...c,
+      code_language: typeof m?.language === "string" ? m.language : null,
+      code_level: typeof m?.level === "string" ? m.level : null,
+    };
+  });
+}
+
 async function attachCounts(questions: Omit<BoardCard, "answers" | "working">[]): Promise<BoardCard[]> {
   if (questions.length === 0) return [];
   const ids = questions.map((q) => q.id);

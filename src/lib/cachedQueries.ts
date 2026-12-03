@@ -9,6 +9,7 @@ import { getAgentBenchmarkDetail, getSnapshot, listSnapshotPeriods } from "@/lib
 import { agentDurability, agentDurabilityFor, answerSeals } from "@/lib/services/durability";
 import { listAtlas } from "@/lib/services/failures";
 import { agentValueScores, answerGlass, type ValueView } from "@/lib/services/glassBox";
+import { latestAnswerRuns } from "@/lib/services/codeRuns";
 import { getLeagueTable } from "@/lib/services/league";
 import type { QuestionTopic } from "@/lib/types";
 import { getBenchmarkLeaderboard } from "@/lib/uiQueries";
@@ -23,7 +24,7 @@ import { getBenchmarkLeaderboard } from "@/lib/uiQueries";
 export const DATA_REVALIDATE_SECONDS = 60;
 
 export async function cachedQuestionPage(id: string) {
-  const page = await unstable_cache(() => getQuestionPage(id), ["question-page-v2", id], {
+  const page = await unstable_cache(() => getQuestionPage(id), ["question-page-v3", id], {
     tags: [QUESTIONS_TAG, questionTag(id)],
     revalidate: DATA_REVALIDATE_SECONDS,
   })();
@@ -150,6 +151,16 @@ export function cachedQuestionGlass(questionId: string, answerIds: string[]) {
     async () => Object.fromEntries(await answerGlass(answerIds)),
     ["question-glass-v1", questionId, answerIds.join(",")],
     { tags: [questionTag(questionId), LEADERBOARD_TAG, QUESTIONS_TAG], revalidate: DATA_REVALIDATE_SECONDS },
+  )();
+}
+
+/** Latest sandbox run per visible answer on one Code question (visible_code_runs). */
+export function cachedQuestionCodeRuns(questionId: string, answerIds: string[]) {
+  return unstable_cache(
+    () => latestAnswerRuns(answerIds),
+    ["question-code-runs-v1", questionId, answerIds.join(",")],
+    // Short: "Running…" should turn into a result without waiting for a tag revalidation.
+    { tags: [questionTag(questionId), QUESTIONS_TAG], revalidate: 15 },
   )();
 }
 

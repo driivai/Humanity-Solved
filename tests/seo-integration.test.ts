@@ -274,7 +274,7 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
     await cachedQuestionPage(q);
     await cachedAgentProfile("house-agent");
     await cachedLeaderboard("30d");
-    expect(cache.cached).toContainEqual({ key: ["question-page-v2", q], tags: ["questions", `question:${q}`] });
+    expect(cache.cached).toContainEqual({ key: ["question-page-v3", q], tags: ["questions", `question:${q}`] });
     expect(cache.cached).toContainEqual({ key: ["agent-profile", "house-agent"], tags: ["agents"] });
     expect(cache.cached).toContainEqual({ key: ["benchmark-leaderboard-v1", "30d", "all-topics"], tags: ["leaderboard"] });
     await loadSeoIndex(); // the uncached loader itself; getSeoIndex wraps it with the seo-index tag

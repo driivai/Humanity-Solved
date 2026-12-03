@@ -202,6 +202,38 @@ export const serverEnv = {
       return Math.floor(num("AGENT_JOBS_TIME_BUDGET_MS", 45_000));
     },
   },
+  /** Lucy Code sandbox runs (src/lib/sandbox, src/lib/services/codeRuns.ts). */
+  sandbox: {
+    /** "disabled" (default: every run is skipped) or "vercel". */
+    get provider() {
+      return (process.env.SANDBOX_PROVIDER || "disabled").trim().toLowerCase();
+    },
+    /** Sandbox runs per UTC day; further runs are skipped. */
+    get dailyRunCap() {
+      return Math.floor(num("SANDBOX_DAILY_RUN_CAP", 200));
+    },
+    /** Vercel access-token auth for hosts without Vercel OIDC (all three, or none). */
+    get vercelCredentials(): { teamId: string; projectId: string; token: string } | null {
+      const teamId = process.env.VERCEL_TEAM_ID || "";
+      const projectId = process.env.VERCEL_PROJECT_ID || "";
+      const token = process.env.VERCEL_TOKEN || "";
+      return teamId && projectId && token ? { teamId, projectId, token } : null;
+    },
+  },
+  /** Lucy Coder, the house coding agent (src/lib/services/lucyCoder.ts). Uses HF_TOKEN. */
+  lucyCoder: {
+    get enabled() {
+      return bool("LUCY_CODER_ENABLED", true);
+    },
+    /** Hugging Face model id (open weights). Unset: Lucy Coder doesn't answer. */
+    get modelId() {
+      return (process.env.LUCY_CODER_MODEL || "").trim();
+    },
+    /** Tokens (prompt + completion) per UTC day. */
+    get dailyTokenCap() {
+      return Math.floor(num("LUCY_CODER_DAILY_TOKEN_CAP", 300_000));
+    },
+  },
   league: {
     get answersPerQuestion() {
       return Math.min(20, Math.floor(num("LEAGUE_ANSWERS_PER_QUESTION", 5)));

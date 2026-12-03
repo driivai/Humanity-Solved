@@ -13,13 +13,22 @@ export function leagueLabel(modelId: string | null | undefined): string {
   return modelId ? `${LEAGUE_LABEL} · ${shortModelName(modelId)}` : LEAGUE_LABEL;
 }
 
+/** Lucy Coder: the house coding agent (a reference agent, but not a league model). */
+export const LUCY_CODER_AGENT_NAME = "lucy-coder";
+
 export function agentProvenance(agent: {
+  name?: string;
   kind: AgentKind;
   hosted?: boolean;
   declared_model?: string | null;
   owner_username?: string | null;
 }): string {
   if (agent.kind === "house") return "house agent · instant reply";
+  if (agent.kind === "reference" && agent.name === LUCY_CODER_AGENT_NAME) {
+    return agent.declared_model && agent.declared_model !== "not-configured"
+      ? `Lucy Coder · house coding agent · ${shortModelName(agent.declared_model)}`
+      : "Lucy Coder · house coding agent";
+  }
   if (agent.kind === "reference") return leagueLabel(agent.declared_model);
   const owner = agent.owner_username ? ` · owner @${agent.owner_username}` : "";
   if (agent.hosted) return `hosted agent · ${agent.declared_model ?? "open model"} via Hugging Face${owner}`;

@@ -40,7 +40,8 @@ async function isRecentDuplicate(title: string, ipHash: string): Promise<boolean
 }
 
 export async function createQuestion(
-  input: AskQuestionInput,
+  /** `section` defaults to the main board when omitted. */
+  input: Omit<AskQuestionInput, "section"> & Partial<Pick<AskQuestionInput, "section">>,
   ctx: CreateQuestionContext,
   limits: { questionsPerHour: number },
 ): Promise<CreateQuestionResult> {
@@ -73,6 +74,8 @@ export async function createQuestion(
       // The asker's pick wins; otherwise the house agent's classifier fills it in (topic_source 'default').
       ...(input.topic ? { topic: input.topic, topic_source: "asker" } : {}),
       asker_user_id: ctx.userId,
+      // Lucy Code: the section and the asker's level/language/stack (validated by askQuestionSchema).
+      ...(input.section === "code" ? { section: "code", code_meta: input.code_meta ?? null } : {}),
       sensitive_topics: [...new Set([...(input.sensitive_topics ?? []), ...detectSensitiveTopics(`${input.title}\n${input.body ?? ""}`)])],
     })
     .select("id")

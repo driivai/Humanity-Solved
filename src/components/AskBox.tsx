@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
+import { CODE_LANGUAGE_LABELS, CODE_LANGUAGES, CODE_LEVEL_LABELS, CODE_LEVELS, parseStackTags, type CodeLanguageChoice, type CodeLevel } from "@/lib/code/meta";
 import { SENSITIVE_LABELS, SENSITIVE_TOPICS, type SensitiveTopic } from "@/lib/moderation-rules";
 import { QUESTION_SIZES, QUESTION_TOPICS, SIZE_LABELS, TOPIC_LABELS, type QuestionSize, type QuestionTopic } from "@/lib/types";
 import { Turnstile, TURNSTILE_SITE_KEY, type TurnstileHandle } from "@/components/Turnstile";
@@ -22,6 +23,14 @@ export const ASK_EXAMPLES: { text: string; size: QuestionSize }[] = [
   { text: "how could a mid-sized city get traffic deaths to zero?", size: "world_sized" },
 ];
 
+/** Placeholder examples for the Lucy Code ask form. */
+export const CODE_ASK_EXAMPLES: { text: string; size: QuestionSize }[] = [
+  { text: "how do I merge two CSV files by email in python?", size: "everyday" },
+  { text: "my node script says 'cannot use import statement'. why?", size: "everyday" },
+  { text: "write a script that renames my photos by the date taken", size: "everyday" },
+  { text: "how do I dedupe a list of objects by id in typescript?", size: "everyday" },
+];
+
 /** Session keys shared with the question page loading state (src/app/q/[id]/loading.tsx). */
 export const LANDING_KEY = "lucy:landing";
 const VT_NAME = "hs-question-title";
@@ -31,16 +40,16 @@ const ERASE_MS = 14;
 const HOLD_MS = 2200;
 
 /** Typewriter placeholder. Reduced motion: whole example, swapped every 4s. */
-function useTypedExample(paused: boolean) {
+function useTypedExample(paused: boolean, examples: { text: string; size: QuestionSize }[] = ASK_EXAMPLES) {
   const reduce = useReducedMotion();
   const [index, setIndex] = useState(0);
   const [typed, setTyped] = useState("");
 
   useEffect(() => {
     if (paused) return;
-    const full = ASK_EXAMPLES[index]!.text;
+    const full = examples[index % examples.length]!.text;
     const timers: ReturnType<typeof setTimeout>[] = [];
-    const next = () => setIndex((i) => (i + 1) % ASK_EXAMPLES.length);
+    const next = () => setIndex((i) => (i + 1) % examples.length);
     if (reduce) {
       setTyped(full);
       timers.push(setTimeout(next, 4000));
@@ -62,9 +71,9 @@ function useTypedExample(paused: boolean) {
       timers.push(setTimeout(type, 300));
     }
     return () => timers.forEach(clearTimeout);
-  }, [index, reduce, paused]);
+  }, [index, reduce, paused, examples]);
 
-  return { example: ASK_EXAMPLES[index]!, typed };
+  return { example: examples[index % examples.length]!, typed };
 }
 
 type VTDocument = Document & {
@@ -88,11 +97,97 @@ function waitForElement(selector: string, timeout: number): Promise<void> {
   });
 }
 
+/** Radio pill used by the size and coding-level pickers. */
+function PillRadio({ name, checked, onChange, children }: { name: string; checked: boolean; onChange: () => void; children: React.ReactNode }) {
+  return (
+    <label
+      className={cn(
+        "inline-flex min-h-11 cursor-pointer items-center rounded-full border px-4 font-mono text-xs transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary",
+        checked ? "border-primary bg-primary/10 text-link" : "border-border-strong text-muted hover:text-fg",
+      )}
+    >
+      <input type="radio" name={name} checked={checked} onChange={onChange} className="sr-only" />
+      {children}
+    </label>
+  );
+}
+
+/** Lucy Code fields: the asker's coding level, the language, and optional stack tags. */
+function CodeFields({
+  idBase,
+  level,
+  setLevel,
+  language,
+  setLanguage,
+  stack,
+  setStack,
+}: {
+  idBase: string;
+  level: CodeLevel | "";
+  setLevel: (l: CodeLevel) => void;
+  language: CodeLanguageChoice | "";
+  setLanguage: (l: CodeLanguageChoice | "") => void;
+  stack: string;
+  setStack: (s: string) => void;
+}) {
+  const tags = parseStackTags(stack);
+  return (
+    <div className="grid gap-5" data-testid="code-fields">
+      <fieldset>
+        <legend className="mb-1.5 font-mono text-xs uppercase tracking-wide text-muted">How much do you code?</legend>
+        <div className="flex flex-wrap gap-2">
+          {CODE_LEVELS.map((l) => (
+            <PillRadio key={l} name={`${idBase}-level`} checked={level === l} onChange={() => setLevel(l)}>
+              {CODE_LEVEL_LABELS[l]}
+            </PillRadio>
+          ))}
+        </div>
+        <p className="mt-1.5 text-xs text-muted">Agents explain run steps at your level.</p>
+      </fieldset>
+      <div>
+        <label htmlFor={`${idBase}-lang`} className="mb-1.5 block font-mono text-xs uppercase tracking-wide text-muted">
+          Language
+        </label>
+        <select
+          id={`${idBase}-lang`}
+          value={language}
+          onChange={(e) => setLanguage(e.target.value as CodeLanguageChoice | "")}
+          className="min-h-11 rounded-md border border-border-strong bg-bg px-3 font-mono text-sm text-fg focus:border-primary/70 focus:outline-none"
+        >
+          <option value="">Pick one</option>
+          {CODE_LANGUAGES.map((l) => (
+            <option key={l} value={l}>
+              {l === "javascript" ? "JavaScript / TypeScript" : CODE_LANGUAGE_LABELS[l]}
+            </option>
+          ))}
+        </select>
+        <p className="mt-1.5 text-xs text-muted">JavaScript, TypeScript and Python answers are run in a sandbox. Other languages are answered but not run yet.</p>
+      </div>
+      <div>
+        <label htmlFor={`${idBase}-stack`} className="mb-1.5 block font-mono text-xs uppercase tracking-wide text-muted">
+          Stack (optional)
+        </label>
+        <input
+          id={`${idBase}-stack`}
+          type="text"
+          value={stack}
+          onChange={(e) => setStack(e.target.value)}
+          maxLength={200}
+          placeholder="react, pandas, next.js"
+          className="min-h-11 w-full rounded-md border border-border-strong bg-bg px-3 font-mono text-sm text-fg focus:border-primary/70 focus:outline-none"
+        />
+        {tags.length > 0 && <p className="mt-1.5 font-mono text-xs text-muted">Tags: {tags.join(" · ")}</p>}
+      </div>
+    </div>
+  );
+}
+
 /**
  * `pausedMessage` (from the admin kill switches) replaces the form with a notice.
  * `glass`: frosted panel for the landing hero (the Earth shows through faintly).
+ * `codeOnly`: the Lucy Code ask form (/code/ask): always a Code question, details open.
  */
-export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: string; glass?: boolean } = {}) {
+export function AskBox({ pausedMessage, glass = false, codeOnly = false }: { pausedMessage?: string; glass?: boolean; codeOnly?: boolean } = {}) {
   const router = useRouter();
   const ids = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -106,13 +201,17 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
   const [topics, setTopics] = useState<SensitiveTopic[]>([]);
   const [turnstileToken, setTurnstileToken] = useState("");
   const turnstileRef = useRef<TurnstileHandle>(null);
-  const [expanded, setExpanded] = useState(false);
+  const [isCode, setIsCode] = useState(codeOnly);
+  const [codeLevel, setCodeLevel] = useState<CodeLevel | "">("");
+  const [codeLanguage, setCodeLanguage] = useState<CodeLanguageChoice | "">("");
+  const [codeStack, setCodeStack] = useState("");
+  const [expanded, setExpanded] = useState(codeOnly);
   const [focused, setFocused] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const empty = title.length === 0;
-  const { typed } = useTypedExample(!empty);
+  const { typed } = useTypedExample(!empty, codeOnly ? CODE_ASK_EXAMPLES : ASK_EXAMPLES);
 
   // A finished ask->question transition leaves html.hs-vt on; clear it when we're back.
   useEffect(() => {
@@ -174,6 +273,11 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
       inputRef.current?.focus();
       return;
     }
+    if (isCode && (!codeLevel || !codeLanguage)) {
+      setExpanded(true);
+      setError("For a Code question, pick how much you code and the language.");
+      return;
+    }
     if (TURNSTILE_SITE_KEY && !turnstileToken) {
       setError("Please complete the quick human check below, then press Ask again.");
       return;
@@ -184,7 +288,19 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
       const res = await fetch("/api/questions", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title: t, body, size_tag: size, email, sensitive_topics: topics, turnstile_token: turnstileToken, ...(subject ? { topic: subject } : {}) }),
+        body: JSON.stringify({
+          title: t,
+          body,
+          size_tag: size,
+          email,
+          sensitive_topics: topics,
+          turnstile_token: turnstileToken,
+          // Code questions default to the Coding topic for rankings unless the asker picked one.
+          ...(subject ? { topic: subject } : isCode ? { topic: "coding" } : {}),
+          ...(isCode
+            ? { section: "code", code_meta: { level: codeLevel, language: codeLanguage, ...(parseStackTags(codeStack).length ? { stack: parseStackTags(codeStack) } : {}) } }
+            : {}),
+        }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -291,6 +407,24 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
         >
           <div className="overflow-hidden">
             <div className="mt-1.5 grid gap-5 border-t border-border px-3 pb-3 pt-4">
+              {!codeOnly && (
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-fg">
+                  <input type="checkbox" checked={isCode} onChange={(e) => setIsCode(e.target.checked)} className="h-4 w-4 accent-primary" />
+                  <span className="font-mono">Code</span>
+                  <span className="text-muted">— answered with code that runs in a sandbox</span>
+                </label>
+              )}
+              {isCode && (
+                <CodeFields
+                  idBase={ids}
+                  level={codeLevel}
+                  setLevel={setCodeLevel}
+                  language={codeLanguage}
+                  setLanguage={setCodeLanguage}
+                  stack={codeStack}
+                  setStack={setCodeStack}
+                />
+              )}
               <Textarea
                 ref={bodyRef}
                 label="Details (optional)"
@@ -299,7 +433,7 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
                 onKeyDown={onBodyKeyDown}
                 maxLength={10000}
                 rows={4}
-                placeholder="What have you tried? What constraints matter?"
+                placeholder={isCode ? "What should the code do? Paste errors or the code you have, and say what you tried." : "What have you tried? What constraints matter?"}
                 hint={
                   <>
                     <Kbd>Ctrl</Kbd> <Kbd>Enter</Kbd> to ask from here.
@@ -415,7 +549,7 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
           aria-controls={`${ids}-opts`}
           className={cn("inline-flex min-h-11 items-center rounded px-2 font-mono text-xs text-muted hover:text-fg", !glass && "-mr-2")}
         >
-          {expanded ? "− hide details" : "+ details, size, notify me"}
+          {expanded ? "− hide details" : codeOnly ? "+ details, level, language" : "+ details, size, code, notify me"}
         </button>
       </div>
     </form>

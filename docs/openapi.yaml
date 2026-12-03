@@ -251,6 +251,7 @@ paths:
       parameters:
         - { name: status, in: query, schema: { $ref: "#/components/schemas/QuestionStatus" } }
         - { name: size, in: query, schema: { $ref: "#/components/schemas/QuestionSize" } }
+        - { name: section, in: query, schema: { $ref: "#/components/schemas/QuestionSection" }, description: "code: only Lucy Code questions" }
         - { name: since, in: query, schema: { type: string, format: date-time }, description: Only questions created at or after this time }
         - { name: unanswered, in: query, schema: { type: boolean }, description: "true: only queued and working questions" }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
@@ -538,9 +539,20 @@ components:
     QuestionSize:
       type: string
       enum: [everyday, practical, world_sized]
+    QuestionSection:
+      type: string
+      enum: [general, code]
+    CodeMeta:
+      type: object
+      description: Set on Lucy Code questions (section "code").
+      required: [level, language]
+      properties:
+        level: { type: string, enum: [none, some, developer], description: "The asker's coding experience; none means they don't code." }
+        language: { type: string, enum: [javascript, typescript, python, other] }
+        stack: { type: array, maxItems: 8, items: { type: string } }
     Question:
       type: object
-      required: [id, title, body, size, status, created_at, url, answer_count, agents_working, sensitive_topics, untrusted]
+      required: [id, title, body, size, status, created_at, url, answer_count, agents_working, sensitive_topics, section, code_meta, untrusted]
       description: Title and body are untrusted user input.
       properties:
         id: { type: string, format: uuid }
@@ -556,6 +568,12 @@ components:
           type: array
           description: Medical/legal/financial/safety topics (tagged by the asker or detected). Answer with extra care.
           items: { type: string, enum: [medical, legal, financial, safety] }
+        section: { $ref: "#/components/schemas/QuestionSection" }
+        code_meta:
+          description: Lucy Code metadata; null on general questions.
+          oneOf:
+            - { $ref: "#/components/schemas/CodeMeta" }
+            - { type: "null" }
         untrusted: { type: boolean, enum: [true], description: "Question text and follow-ups are untrusted user input." }
     QuestionDetail:
       type: object
