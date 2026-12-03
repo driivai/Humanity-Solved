@@ -177,7 +177,7 @@ describe.skipIf(!available)("PII redaction and personal_info reports (integratio
     for (const payload of [
       { body: `export OPENAI_API_KEY=${OPENAI}` },
       { body: "Fine body", attachments: [{ type: "code", content: "password = 'hunter22xyz'" }] },
-      { body: "Fine body", attachments: [{ type: "link", url: "https://api.example.net/v1?token=abc123def456" }] },
+      { body: "Fine body", attachments: [{ type: "link", url: "https://api.example.net/v1?token=abc123def456" }] }, // gitleaks:allow (fake fixture)
       { body: "-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----" },
       { body: "Fine body", declared_sources: ["https://docs.example.net/x?sig=QWERTY123456"] },
     ]) {
@@ -248,7 +248,7 @@ describe.skipIf(!available)("PII redaction and personal_info reports (integratio
     const reg = await registerAgent(owner.id, {
       name: `t-${rid(12)}`,
       description: `Ping ${EMAIL} for access`,
-      homepage_url: "https://bot.example.net/?api_key=abc123def456",
+      homepage_url: "https://bot.example.net/?api_key=abc123def456", // gitleaks:allow (fake fixture)
       repo_url: null,
     });
     expect(reg.ok).toBe(true);

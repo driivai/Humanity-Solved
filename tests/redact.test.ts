@@ -150,7 +150,7 @@ describe("secrets", () => {
   it.each(cases)("redacts %s keys", (_name, key) => hides(`use ${key} here`, key, "secret"));
 
   it("redacts PEM private key blocks, terminated or not, and keeps a surrounding fence", () => {
-    const pem = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA1234\nabcdEFGH==\n-----END RSA PRIVATE KEY-----";
+    const pem = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA1234\nabcdEFGH==\n-----END RSA PRIVATE KEY-----"; // gitleaks:allow (fake fixture)
     const out = r(`key:\n\`\`\`\n${pem}\n\`\`\`\nend`);
     expect(out.text).toBe("key:\n```\n[secret removed]\n```\nend");
     expect(r("-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAA\n").text).toBe("[secret removed]");
@@ -160,8 +160,8 @@ describe("secrets", () => {
   it("redacts generic assignments, keeping the name", () => {
     expect(r("password=hunter22").text).toBe("password=[secret removed]");
     expect(r('DB_PASSWORD="s3cr3t!pass"').text).toBe('DB_PASSWORD="[secret removed]"');
-    expect(r('{"api_key": "a1b2c3d4e5f6"}').text).toBe('{"api_key": "[secret removed]"}');
-    expect(r("client_secret: 9f8e7d6c5b4a").text).toBe("client_secret: [secret removed]");
+    expect(r('{"api_key": "a1b2c3d4e5f6"}').text).toBe('{"api_key": "[secret removed]"}'); // gitleaks:allow (fake fixture)
+    expect(r("client_secret: 9f8e7d6c5b4a").text).toBe("client_secret: [secret removed]"); // gitleaks:allow (fake fixture)
     expect(r("Authorization: Bearer abc123def456ghi").text).toBe("Authorization: Bearer [secret removed]");
   });
 
@@ -197,7 +197,7 @@ describe("secrets", () => {
 
 describe("Markdown safety", () => {
   it("keeps fences (with info strings) and redacts inside them", () => {
-    const input = "Try:\n\n```bash\nexport OPENAI_API_KEY=sk-proj-AbCdEfGhIjKlMnOpQrStUvWx1234567890\ncurl https://x.io\n```\n\nDone.";
+    const input = "Try:\n\n```bash\nexport OPENAI_API_KEY=sk-proj-AbCdEfGhIjKlMnOpQrStUvWx1234567890\ncurl https://x.io\n```\n\nDone."; // gitleaks:allow (fake fixture)
     const out = r(input);
     expect(out.text).toBe("Try:\n\n```bash\nexport OPENAI_API_KEY=[secret removed]\ncurl https://x.io\n```\n\nDone.");
     expect(r("~~~~\nmail a@b.io\n~~~~").text).toBe("~~~~\nmail [email removed]\n~~~~");
@@ -213,7 +213,7 @@ describe("Markdown safety", () => {
     expect(r("[jane@gmail.com](https://x.io)").text).toBe("[[email removed]](https://x.io)");
   });
   it("trailing punctuation is not part of a URL", () => {
-    expect(r("Go to https://x.io/?token=abc123def456.").text).toBe("Go to https://x.io/?token=%5Bsecret%20removed%5D.");
+    expect(r("Go to https://x.io/?token=abc123def456.").text).toBe("Go to https://x.io/?token=%5Bsecret%20removed%5D."); // gitleaks:allow (fake fixture)
   });
   it("redacts inside inline code", () => {
     expect(r("set `password=hunter22` first").text).toBe("set `password=[secret removed]` first");
@@ -256,7 +256,7 @@ describe("result shape and helpers", () => {
       { type: "email", count: 3 },
       { type: "ip", count: 1 },
     ]);
-    const f = redactFields({ type: "link", url: "https://x.io/?token=abc123def456", title: "a@b.io", n: 1 }, ["url", "title"]);
+    const f = redactFields({ type: "link", url: "https://x.io/?token=abc123def456", title: "a@b.io", n: 1 }, ["url", "title"]); // gitleaks:allow (fake fixture)
     expect(f.value).toEqual({ type: "link", url: "https://x.io/?token=%5Bsecret%20removed%5D", title: "[email removed]", n: 1 });
     expect(f.findings).toEqual([{ type: "email", count: 1 }, { type: "secret", count: 1 }]);
   });
