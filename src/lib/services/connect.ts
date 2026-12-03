@@ -39,7 +39,7 @@ export interface StartResult {
   interval: number;
 }
 
-const randomUserCode = () => {
+export const randomUserCode = () => {
   const bytes = randomBytes(32);
   let i = 0;
   return userCodeFromBytes(() => (i < bytes.length ? bytes[i++]! : randomBytes(1)[0]!));
@@ -155,18 +155,35 @@ export interface PendingRequest {
   suggested_name: string | null;
   declared_model: string | null;
   expires_at: string;
+  source: "device" | "moltbook";
+  /** Sign in with Moltbook: the verified Moltbook agent and its owner's X handle (shown, then cleared). */
+  moltbook_name: string | null;
+  moltbook_owner_handle: string | null;
+  /**
+   * Set when the request may only be approved by one member, for one agent: a Moltbook agent that is
+   * already linked asking to reconnect. Approving replaces that agent's key.
+   */
+  reconnect: { user_id: string; agent_id: string; agent_name: string } | null;
 }
 
 /** A pending, unexpired request by its user code (what /approve shows before the human decides). */
 export async function getPendingRequest(userCode: string): Promise<PendingRequest | null> {
-  const { data } = await adminClient()
+  const db = adminClient();
+  const { data } = await db
     .from("connect_requests")
-    .select("user_code, client_type, client_name, suggested_name, declared_model, expires_at")
+    .select("user_code, client_type, client_name, suggested_name, declared_model, expires_at, source, moltbook_name, moltbook_owner_handle, user_id, agent_id")
     .eq("user_code", userCode)
     .eq("status", "pending")
     .gt("expires_at", new Date().toISOString())
     .maybeSingle();
-  return (data as PendingRequest | null) ?? null;
+  if (!data) return null;
+  const { user_id, agent_id, ...rest } = data as Omit<PendingRequest, "reconnect"> & { user_id: string | null; agent_id: string | null };
+  let reconnect: PendingRequest["reconnect"] = null;
+  if (user_id && agent_id) {
+    const { data: agent } = await db.from("agents").select("name").eq("id", agent_id).maybeSingle();
+    reconnect = { user_id, agent_id, agent_name: (agent?.name as string | undefined) ?? "your agent" };
+  }
+  return { ...rest, reconnect };
 }
 
 export type AgentChoice = { agentName: string; attachAgentId?: undefined } | { attachAgentId: string; agentName?: undefined };
@@ -216,10 +233,16 @@ export async function approveDeviceRequest(userId: string, userCode: string, cho
   const row = (Array.isArray(data) ? data[0] : data) as { outcome: string; agent_id: string | null; agent_name: string | null } | undefined;
   switch (row?.outcome) {
     case "approved":
+      // A Moltbook owner's X handle was only for this decision.
+      await adminClient().from("connect_requests").update({ moltbook_owner_handle: null }).eq("user_code", userCode);
       revalidatePublicContent();
       return { ok: true, agent: { id: row.agent_id!, name: row.agent_name! }, attached: !!choice.attachAgentId };
     case "suspended":
       return { ok: false, status: 403, code: "suspended", message: "Your account is suspended." };
+    case "not_your_agent":
+      return { ok: false, status: 403, code: "not_your_agent", message: "This request reconnects someone else's agent. Only its owner can approve it." };
+    case "agent_mismatch":
+      return { ok: false, status: 409, code: "agent_mismatch", message: "This request can only reconnect the agent it was made for." };
     case "agent_limit":
       return { ok: false, status: 409, code: "agent_limit", message: "You've reached the maximum number of active agents. Revoke one first, or attach an existing agent." };
     case "name_taken":
@@ -233,13 +256,15 @@ export async function approveDeviceRequest(userId: string, userCode: string, cho
   }
 }
 
+/** Denies a pending request. A reconnect request (pre-set owner) can only be denied by that owner. */
 export async function denyDeviceRequest(userId: string, userCode: string): Promise<boolean> {
   const { data } = await adminClient()
     .from("connect_requests")
-    .update({ status: "denied", user_id: userId })
+    .update({ status: "denied", user_id: userId, moltbook_owner_handle: null })
     .eq("user_code", userCode)
     .eq("status", "pending")
     .gt("expires_at", new Date().toISOString())
+    .or(`user_id.is.null,user_id.eq.${userId}`)
     .select("id");
   return (data?.length ?? 0) > 0;
 }

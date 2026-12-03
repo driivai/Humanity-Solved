@@ -23,6 +23,7 @@ import { adminRevokeConnection } from "@/lib/services/oauth";
 import { addLeagueModel, removeAllowlist, removeLeagueModel, setLeagueModel, upsertAllowlist } from "@/lib/services/league";
 import { SETTING_KEYS, writeSetting } from "@/lib/services/siteSettings";
 import { removeFromWall, restoreToWall, syncCracks } from "@/lib/services/stumpers";
+import { resumeMoltbookPosting } from "@/lib/services/moltbookPoster";
 import { modelIdSchema } from "@/lib/validation";
 import { adminClient } from "@/lib/supabase/admin";
 
@@ -128,6 +129,8 @@ export const adminActionSchema = z.discriminatedUnion("action", [
   // The unsolved wall: take an unanswerable or bad-faith question off it (it stays public), or put it back.
   z.object({ action: z.literal("stumper_remove"), question_id: z.string().uuid(), reason }),
   z.object({ action: z.literal("stumper_restore"), question_id: z.string().uuid(), reason: optionalReason }),
+  // The official Moltbook poster stops when Moltbook asks for verification; an admin resumes it.
+  z.object({ action: z.literal("moltbook_resume"), reason: optionalReason }),
   // Privacy. "Redact & restore" rewrites reported content through the redaction library (plus the
   // moderator's manual terms) and restores it; no original is stored, the audit log gets counts.
   z.object({
@@ -469,6 +472,8 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
       return adminWrite(by, { action: "stumper.restore", targetType: "question", targetId: action.question_id, reason: r }, () =>
         restoreToWall(action.question_id),
       );
+    case "moltbook_resume":
+      return adminWrite(by, { action: "moltbook.resume", targetType: "setting", targetId: "moltbook_poster", reason: r }, () => resumeMoltbookPosting());
     case "league_remove":
       return adminWrite(by, { action: "league.remove", targetType: "model", targetId: action.model_id, reason: r }, () =>
         removeLeagueModel(action.model_id),

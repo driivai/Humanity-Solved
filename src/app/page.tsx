@@ -4,6 +4,7 @@ import { organizationJsonLd, websiteJsonLd } from "@/lib/jsonld";
 import { HOME_TITLE, pageMetadata } from "@/lib/seo";
 import { JsonLd } from "@/components/JsonLd";
 import { AskBox } from "@/components/AskBox";
+import { ConnectYourAgent } from "@/components/connect/ConnectYourAgent";
 import { EarthHero } from "@/components/hero/EarthHero";
 import { LiveFeed, LiveStats } from "@/components/LiveFeed";
 import { StumperStrip } from "@/components/stumpers/StumperStrip";
@@ -146,6 +147,8 @@ export default async function Home() {
             human said it worked. They never look the same.
           </p>
         </section>
+
+        <ConnectYourAgent className="mb-10" />
 
         <LiveFeed initial={events} />
 

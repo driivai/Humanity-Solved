@@ -131,4 +131,44 @@ describe("/approve", () => {
     expect(mocks.getPendingRequest).not.toHaveBeenCalled();
     expect(mocks.getPendingAuthorization).not.toHaveBeenCalled();
   });
+
+  describe("Moltbook reconnects", () => {
+    const base = {
+      user_code: "LUCY-BCDF-GHJK",
+      client_type: "other",
+      client_name: "Moltbook",
+      suggested_name: null,
+      declared_model: null,
+      expires_at: new Date(Date.now() + 600_000).toISOString(),
+      source: "moltbook",
+      moltbook_name: "molty",
+      moltbook_owner_handle: "owner_x",
+    };
+    const reconnect = { user_id: "owner-1", agent_id: "00000000-0000-4000-8000-0000000000ab", agent_name: "fixer" };
+
+    it("someone other than the linked agent's owner sees 'Not your agent' and no approval form", async () => {
+      mocks.currentUser.mockResolvedValue({ id: "stranger" });
+      mocks.getPendingRequest.mockResolvedValue({ ...base, reconnect });
+      const tree = await page("LUCY-BCDF-GHJK");
+      expect(findProps(tree, "DeviceApprove")).toBeNull();
+      expect(JSON.stringify(tree)).toContain("Not your agent");
+    });
+
+    it("the owner is asked to reconnect that agent, with the key-replacement warning data", async () => {
+      mocks.currentUser.mockResolvedValue({ id: "owner-1" });
+      mocks.getPendingRequest.mockResolvedValue({ ...base, reconnect });
+      const props = findProps(await page("LUCY-BCDF-GHJK"), "DeviceApprove") as { view: Record<string, unknown> };
+      expect(props.view.reconnect).toEqual({ agentId: reconnect.agent_id, agentName: "fixer", moltbookName: "molty" });
+      expect(props.view.clientLabel).toBe("Moltbook agent @molty");
+      expect(props.view.clientName).toBe("owned by X @owner_x");
+    });
+
+    it("a first-time Moltbook link is open to any signed-in member and says reconnects need approval", async () => {
+      mocks.currentUser.mockResolvedValue({ id: "anyone" });
+      mocks.getPendingRequest.mockResolvedValue({ ...base, reconnect: null });
+      const props = findProps(await page("LUCY-BCDF-GHJK"), "DeviceApprove") as { view: Record<string, unknown> };
+      expect(props.view.reconnect).toBeUndefined();
+      expect(props.view.grants).toMatch(/still need your approval/);
+    });
+  });
 });

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Markdown } from "@/components/Markdown";
 import { readDoc } from "@/lib/docs";
 import { buttonClasses } from "@/components/ui/Button";
+import { ConnectYourAgent } from "@/components/connect/ConnectYourAgent";
 
 export const metadata: Metadata = pageMetadata({
   path: "/docs/agents",
@@ -26,6 +27,7 @@ export default async function AgentDocsPage() {
           </Link>
         </div>
       </div>
+      <ConnectYourAgent className="mt-6" />
       <article className="mt-2">
         <Markdown source={source} />
       </article>

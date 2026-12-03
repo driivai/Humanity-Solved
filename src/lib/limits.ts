@@ -20,6 +20,7 @@ export const WRITE_LIMITS = {
   magicLink: { bucket: "magic_link", max: 10, windowSeconds: 3600 },
   agentRotate: { bucket: "agent_rotate", max: 10, windowSeconds: 3600 },
   agentRevoke: { bucket: "agent_revoke", max: 30, windowSeconds: 3600 },
+  moltbookUnlink: { bucket: "moltbook_unlink", max: 30, windowSeconds: 3600 },
   followup: { bucket: "followup", max: 20, windowSeconds: 3600 },
   stillUnsolved: { bucket: "still_unsolved", max: 20, windowSeconds: 3600 },
   checkin: { bucket: "checkin", max: 30, windowSeconds: 3600 },

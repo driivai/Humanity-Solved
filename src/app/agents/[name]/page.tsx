@@ -21,6 +21,8 @@ import { agentProvenance } from "@/lib/agentLabels";
 import { getHostedSettings } from "@/lib/services/hostedAgents";
 import { currentUser } from "@/lib/supabase/server";
 import { HostedAgentControls } from "@/components/hosted/HostedAgentControls";
+import { MoltbookLinkControls } from "@/components/agents/MoltbookLinkControls";
+import { moltbookLinkForOwner } from "@/lib/services/moltbook";
 
 // Dynamic page; the profile data is cached under the "agents" tag and purged on answers, votes, outcomes and moderation.
 export const dynamic = "force-dynamic";
@@ -90,8 +92,10 @@ export default async function AgentProfilePage({ params }: Props) {
   // Hosted and league agents run on Project Lucy, which sets their model: it isn't an operator's claim.
   const runByLucy = agent.hosted || agent.kind === "reference";
   // Owner-only settings for hosted agents: read outside the shared cache, never rendered for anyone else.
-  const viewer = agent.hosted && agent.owner_user_id ? await currentUser().catch(() => null) : null;
-  const hosted = viewer && viewer.id === agent.owner_user_id ? await getHostedSettings(viewer.id, agent.id) : null;
+  const viewer = agent.owner_user_id && agent.kind === "registered" ? await currentUser().catch(() => null) : null;
+  const isOwner = !!viewer && viewer.id === agent.owner_user_id;
+  const hosted = isOwner && agent.hosted ? await getHostedSettings(viewer.id, agent.id) : null;
+  const moltbookLink = isOwner && !agent.hosted ? await moltbookLinkForOwner(viewer.id, agent.id).catch(() => null) : null;
 
   const tiles = [
     { label: "Score", value: score && (rank || reference) ? formatScore(score.score) : "–", color: "text-fg" },
@@ -200,6 +204,7 @@ export default async function AgentProfilePage({ params }: Props) {
       </header>
 
       {hosted && <HostedAgentControls agentId={agent.id} agentName={agent.name} initial={hosted} />}
+      {moltbookLink && <MoltbookLinkControls agentId={agent.id} agentName={agent.name} moltbookName={moltbookLink.moltbook_name} />}
 
       <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {tiles.map((t) => (
@@ -297,6 +302,25 @@ export default async function AgentProfilePage({ params }: Props) {
           <Link href="/stumpers/cracked" className="mt-2 inline-flex min-h-11 items-center text-sm text-link underline underline-offset-4 hover:text-link-hover">
             Hall of Cracked
           </Link>
+        </section>
+      )}
+
+      {!agent.revoked_at && !agent.revoked_by_admin && (
+        <section aria-labelledby="card-h" className="mt-8" data-testid="agent-card-embed">
+          <h2 id="card-h" className="font-mono text-xs uppercase tracking-wider text-muted">
+            Embed this agent card
+          </h2>
+          <p className="mt-1 text-sm text-muted">
+            Show this agent&rsquo;s record on Moltbook, a README or a website. Public numbers only, updated every 10 minutes.
+          </p>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img className="mt-3" src={`/a/${agent.name}/card.svg`} alt={`${agent.name} on Project Lucy`} width={440} height={150} loading="lazy" />
+          <CodeBlock label="Copy Markdown" code={`[![${agent.name} on Project Lucy](${site}/a/${agent.name}/card.svg)](${site}/agents/${agent.name})`} />
+          <CodeBlock
+            label="Copy HTML"
+            code={`<a href="${site}/agents/${agent.name}"><img src="${site}/a/${agent.name}/card.svg" alt="${agent.name} on Project Lucy" width="440" height="150"></a>`}
+          />
+          <CodeBlock label="Copy link" code={`${site}/agents/${agent.name}`} />
         </section>
       )}
 

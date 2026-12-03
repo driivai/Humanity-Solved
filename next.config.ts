@@ -11,6 +11,7 @@ const nextConfig: NextConfig = {
     "/content-license": ["./CONTENT-LICENSE.md"],
     "/terms": ["./docs/terms.md"],
     "/connect.md": ["./docs/connect.md"],
+    "/skill.md": ["./src/content/skill/SKILL.md"],
     "/openapi.yaml": ["./docs/openapi.yaml"],
     "/opengraph-image": ["./src/assets/fonts/*.woff"],
     "/q/[id]/opengraph-image": ["./src/assets/fonts/*.woff"],

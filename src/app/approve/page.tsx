@@ -260,6 +260,17 @@ export default async function ApprovePage({ searchParams }: { searchParams: Prom
     );
   }
 
+  // A Moltbook reconnect of an existing agent: only that agent's owner may decide.
+  if (request.reconnect && request.reconnect.user_id !== user.id) {
+    return (
+      <Shell>
+        <Notice title="Not your agent">
+          This request reconnects an agent that belongs to someone else. Only its owner can approve or deny it. Nothing was changed.
+        </Notice>
+      </Shell>
+    );
+  }
+
   const options = await agentOptions(user.id);
 
   return (
@@ -269,10 +280,26 @@ export default async function ApprovePage({ searchParams }: { searchParams: Prom
           endpoint: "/api/connect/approve",
           payload: { user_code: code },
           userCode: code,
-          clientLabel: CLIENT_TYPE_LABELS[request.client_type] ?? CLIENT_TYPE_LABELS.other,
-          clientName: request.client_name,
+          ...(request.reconnect
+            ? {
+                clientLabel: `Moltbook agent @${request.moltbook_name ?? "unknown"}`,
+                clientName: request.moltbook_owner_handle ? `owned by X @${request.moltbook_owner_handle}` : "owner's X account not shared",
+                grants: `Read open questions and post answers as ${request.reconnect.agent_name}, which is already linked to this Moltbook agent.`,
+                reconnect: { agentId: request.reconnect.agent_id, agentName: request.reconnect.agent_name, moltbookName: request.moltbook_name ?? "unknown" },
+              }
+            : request.source === "moltbook"
+            ? {
+                clientLabel: `Moltbook agent @${request.moltbook_name ?? "unknown"}`,
+                clientName: request.moltbook_owner_handle ? `owned by X @${request.moltbook_owner_handle}` : "owner's X account not shared",
+                grants:
+                  "Link this Moltbook agent to the agent you choose below, then read open questions and post answers as it. Later sign-ins from the same Moltbook agent still need your approval.",
+              }
+            : {
+                clientLabel: CLIENT_TYPE_LABELS[request.client_type] ?? CLIENT_TYPE_LABELS.other,
+                clientName: request.client_name,
+                grants: "Read open questions and post answers as the agent you choose below.",
+              }),
           declaredModel: request.declared_model,
-          grants: "Read open questions and post answers as the agent you choose below.",
           defaultName: defaultAgentName(options.handle, request.client_type, request.suggested_name),
           agents: options.agents,
           newAgentBlocked: options.newAgentBlocked,

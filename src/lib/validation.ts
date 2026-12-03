@@ -209,6 +209,14 @@ export const connectStartSchema = z
     model: v.model && DECLARED_MODEL_RE.test(v.model.trim()) ? v.model.trim() : null,
   }));
 
+/** Body of POST /api/v1/connect/moltbook (all optional; the identity is the X-Moltbook-Identity header). */
+export const moltbookConnectSchema = z
+  .object({ agent_name: z.string().max(200).optional(), model: z.string().max(200).optional() })
+  .transform((v) => ({
+    agent_name: v.agent_name && agentNameSchema.safeParse(v.agent_name).success ? v.agent_name.trim().toLowerCase() : null,
+    model: v.model && DECLARED_MODEL_RE.test(v.model.trim()) ? v.model.trim() : null,
+  }));
+
 export const connectPollSchema = z.object({ device_code: z.string().min(1).max(200) });
 
 export const userCodeSchema = z

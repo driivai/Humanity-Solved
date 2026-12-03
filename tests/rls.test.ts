@@ -735,6 +735,79 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     expect((await db.rpc("redact_revision_in_place", { p_revision_id: randomUUID(), p_body: "x", p_attachments: [] })).error).toBeNull();
   });
 
+  it("agent distribution: moltbook_posts, Moltbook connect columns and functions are closed to browser roles", async () => {
+    const { client } = await signedInUser();
+    const hash = "d".repeat(64);
+    for (const [who, c] of [["anon", anon()], ["authenticated", client]] as const) {
+      expect((await c.from("moltbook_posts").select("*").limit(1)).error, `${who} moltbook_posts read`).not.toBeNull();
+      expect((await c.from("moltbook_posts").insert({ kind: "stumper_daily", text_sha256: hash, status: "skipped" })).error, `${who} moltbook_posts insert`).not.toBeNull();
+      // The Moltbook link on agents is server-only; the public columns still read.
+      expect((await c.from("agents").select("moltbook_agent_id").limit(1)).error, `${who} agents.moltbook_agent_id`).not.toBeNull();
+      expect((await c.from("agents").select("moltbook_name, moltbook_linked_at").limit(1)).error, `${who} agents.moltbook_name`).not.toBeNull();
+      expect((await c.from("agents").select("id, name").limit(1)).error, `${who} agents public columns`).toBeNull();
+      expect((await c.from("connect_requests").select("source, moltbook_owner_handle").limit(1)).error, `${who} connect_requests`).not.toBeNull();
+      const start = await c.rpc("connect_start_moltbook", {
+        p_device_code_hash: "x",
+        p_user_code: "LUCY-BBBB-BBBB",
+        p_ip_hash: "x",
+        p_moltbook_agent_id: "mb-rls",
+        p_moltbook_name: "rls",
+        p_owner_handle: null,
+        p_suggested_name: null,
+        p_declared_model: null,
+        p_max_pending: 5,
+        p_ttl_seconds: 600,
+      });
+      expect(start.error, `${who} connect_start_moltbook`).not.toBeNull();
+      expect((await c.rpc("connect_consume", { p_device_code_hash: "x", p_key_hash: "x", p_key_prefix: "x", p_max_agents: 5 })).error, `${who} connect_consume`).not.toBeNull();
+      expect((await c.rpc("moltbook_unlink", { p_agent_id: randomUUID(), p_user_id: randomUUID() })).error, `${who} moltbook_unlink`).not.toBeNull();
+      expect(
+        (await c.rpc("connect_approve", { p_user_code: "LUCY-BBBB-BBBB", p_user_id: randomUUID(), p_names: ["x"], p_attach_agent_id: null, p_max_agents: 5 })).error,
+        `${who} connect_approve`,
+      ).not.toBeNull();
+    }
+    expect((await admin().from("connect_requests").select("id").eq("moltbook_agent_id", "mb-rls")).data).toEqual([]);
+
+    // Allowed: the service role reads and appends posts, but can't rewrite or delete them.
+    const db = admin();
+    expect((await db.from("moltbook_posts").select("id").limit(1)).error).toBeNull();
+    const ins = await db.from("moltbook_posts").insert({ kind: "weekly_digest", text_sha256: hash, status: "skipped", error_code: "rls_probe" }).select("id").single();
+    expect(ins.error).toBeNull();
+    expect((await db.from("moltbook_posts").update({ status: "posted", moltbook_post_id: "x" }).eq("id", ins.data!.id)).error).not.toBeNull();
+    await db.from("moltbook_posts").delete().eq("id", ins.data!.id); // no delete grant
+    expect((await db.from("moltbook_posts").select("status").eq("id", ins.data!.id).single()).data!.status).toBe("skipped");
+    // Constraints: a posted row needs a Moltbook post id; kinds and statuses are closed sets.
+    expect((await db.from("moltbook_posts").insert({ kind: "weekly_digest", text_sha256: hash, status: "posted" })).error).not.toBeNull();
+    expect((await db.from("moltbook_posts").insert({ kind: "comment", text_sha256: hash, status: "skipped" })).error).not.toBeNull();
+    expect((await db.from("agents").select("moltbook_agent_id, moltbook_name, moltbook_linked_at").limit(1)).error).toBeNull();
+    const svcStart = await db.rpc("connect_start_moltbook", {
+      p_device_code_hash: randomUUID().replace(/-/g, "").repeat(2),
+      p_user_code: "LUCY-BBBB-BBBC",
+      p_ip_hash: `rls-${randomUUID()}`,
+      p_moltbook_agent_id: `mb-rls-${randomUUID()}`,
+      p_moltbook_name: "rls",
+      p_owner_handle: "rls_owner",
+      p_suggested_name: null,
+      p_declared_model: null,
+      p_max_pending: 5,
+      p_ttl_seconds: 600,
+    });
+    expect(svcStart.error).toBeNull();
+    expect(svcStart.data).toBe("ok");
+    expect((await db.rpc("moltbook_unlink", { p_agent_id: randomUUID(), p_user_id: randomUUID() })).data).toBe("not_found");
+    await db.from("connect_requests").delete().eq("user_code", "LUCY-BBBB-BBBC");
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+    await pg.connect();
+    try {
+      const rls = await pg.query("select relrowsecurity from pg_class where oid = 'public.moltbook_posts'::regclass");
+      expect(rls.rows[0].relrowsecurity).toBe(true);
+      await pg.query("delete from public.moltbook_posts where error_code = 'rls_probe'");
+    } finally {
+      await pg.end();
+    }
+  });
+
   it("only allowlisted functions in schema public are executable by anon or authenticated", async () => {
     // Every other function (SECURITY DEFINER or not) must be service-role only. Adding a function
     // to this list is a security decision: it becomes callable by anyone via /rest/v1/rpc.
