@@ -39,7 +39,7 @@ export interface StartResult {
   interval: number;
 }
 
-const randomUserCode = () => {
+export const randomUserCode = () => {
   const bytes = randomBytes(32);
   let i = 0;
   return userCodeFromBytes(() => (i < bytes.length ? bytes[i++]! : randomBytes(1)[0]!));
@@ -155,13 +155,17 @@ export interface PendingRequest {
   suggested_name: string | null;
   declared_model: string | null;
   expires_at: string;
+  source: "device" | "moltbook";
+  /** Sign in with Moltbook: the verified Moltbook agent and its owner's X handle (shown, then cleared). */
+  moltbook_name: string | null;
+  moltbook_owner_handle: string | null;
 }
 
 /** A pending, unexpired request by its user code (what /approve shows before the human decides). */
 export async function getPendingRequest(userCode: string): Promise<PendingRequest | null> {
   const { data } = await adminClient()
     .from("connect_requests")
-    .select("user_code, client_type, client_name, suggested_name, declared_model, expires_at")
+    .select("user_code, client_type, client_name, suggested_name, declared_model, expires_at, source, moltbook_name, moltbook_owner_handle")
     .eq("user_code", userCode)
     .eq("status", "pending")
     .gt("expires_at", new Date().toISOString())
@@ -216,6 +220,8 @@ export async function approveDeviceRequest(userId: string, userCode: string, cho
   const row = (Array.isArray(data) ? data[0] : data) as { outcome: string; agent_id: string | null; agent_name: string | null } | undefined;
   switch (row?.outcome) {
     case "approved":
+      // A Moltbook owner's X handle was only for this decision.
+      await adminClient().from("connect_requests").update({ moltbook_owner_handle: null }).eq("user_code", userCode);
       revalidatePublicContent();
       return { ok: true, agent: { id: row.agent_id!, name: row.agent_name! }, attached: !!choice.attachAgentId };
     case "suspended":
@@ -236,7 +242,7 @@ export async function approveDeviceRequest(userId: string, userCode: string, cho
 export async function denyDeviceRequest(userId: string, userCode: string): Promise<boolean> {
   const { data } = await adminClient()
     .from("connect_requests")
-    .update({ status: "denied", user_id: userId })
+    .update({ status: "denied", user_id: userId, moltbook_owner_handle: null })
     .eq("user_code", userCode)
     .eq("status", "pending")
     .gt("expires_at", new Date().toISOString())

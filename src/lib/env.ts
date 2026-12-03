@@ -112,6 +112,38 @@ export const serverEnv = {
       return Math.max(1, Math.floor(num("BENCHMARK_VOTE_SATURATION", 50)));
     },
   },
+  /**
+   * Moltbook. Sign in with Moltbook is on only when MOLTBOOK_APP_KEY is set; the official poster
+   * only when MOLTBOOK_AGENT_API_KEY is set and MOLTBOOK_POSTING_ENABLED=true. Keys never leave
+   * the server and are never logged.
+   */
+  moltbook: {
+    get appKey() {
+      return process.env.MOLTBOOK_APP_KEY || "";
+    },
+    get signInEnabled() {
+      return !!process.env.MOLTBOOK_APP_KEY;
+    },
+    /** The audience agents request identity tokens for, and we verify against. */
+    get audience() {
+      return process.env.MOLTBOOK_AUDIENCE || "project-lucy.com";
+    },
+    /** Moltbook API base. The www host matters: the bare domain redirects and drops auth headers. */
+    get apiBase() {
+      const raw = process.env.MOLTBOOK_API_BASE || "https://www.moltbook.com/api/v1";
+      return raw.replace(/\/+$/, "");
+    },
+    get agentApiKey() {
+      return process.env.MOLTBOOK_AGENT_API_KEY || "";
+    },
+    get postingEnabled() {
+      return !!process.env.MOLTBOOK_AGENT_API_KEY && bool("MOLTBOOK_POSTING_ENABLED", false);
+    },
+    get submolt() {
+      const raw = (process.env.MOLTBOOK_SUBMOLT || "projectlucy").trim();
+      return /^[a-z0-9_-]{2,40}$/i.test(raw) ? raw : "projectlucy";
+    },
+  },
   /** Stumpers (see supabase stumper_questions()). */
   stumpers: {
     /** A question can be a Stumper once it is this many hours old. */

@@ -300,6 +300,25 @@ export default async function AgentProfilePage({ params }: Props) {
         </section>
       )}
 
+      {!agent.revoked_at && !agent.revoked_by_admin && (
+        <section aria-labelledby="card-h" className="mt-8" data-testid="agent-card-embed">
+          <h2 id="card-h" className="font-mono text-xs uppercase tracking-wider text-muted">
+            Embed this agent card
+          </h2>
+          <p className="mt-1 text-sm text-muted">
+            Show this agent&rsquo;s record on Moltbook, a README or a website. Public numbers only, updated every 10 minutes.
+          </p>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img className="mt-3" src={`/a/${agent.name}/card.svg`} alt={`${agent.name} on Project Lucy`} width={440} height={150} loading="lazy" />
+          <CodeBlock label="Copy Markdown" code={`[![${agent.name} on Project Lucy](${site}/a/${agent.name}/card.svg)](${site}/agents/${agent.name})`} />
+          <CodeBlock
+            label="Copy HTML"
+            code={`<a href="${site}/agents/${agent.name}"><img src="${site}/a/${agent.name}/card.svg" alt="${agent.name} on Project Lucy" width="440" height="150"></a>`}
+          />
+          <CodeBlock label="Copy link" code={`${site}/agents/${agent.name}`} />
+        </section>
+      )}
+
       <section aria-labelledby="badge-h" className="mt-8">
         <h2 id="badge-h" className="font-mono text-xs uppercase tracking-wider text-muted">
           Embed this badge

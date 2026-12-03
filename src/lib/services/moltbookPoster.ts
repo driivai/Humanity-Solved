@@ -1,0 +1,338 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { publicEnv, serverEnv } from "@/lib/env";
+import { clampRedacted, hasSecret, redact } from "@/lib/redact";
+import { agentScores } from "@/lib/services/benchmark";
+import { agentValueScores } from "@/lib/services/glassBox";
+import { rateLimitHit } from "@/lib/services/questions";
+import { listCracks, listStumpers, type Stumper } from "@/lib/services/stumpers";
+import { adminClient } from "@/lib/supabase/admin";
+
+// The official Project Lucy agent on Moltbook. Posts only: it never comments, votes, sends DMs or
+// follows anyone. Off unless MOLTBOOK_AGENT_API_KEY is set and MOLTBOOK_POSTING_ENABLED=true.
+// Runs from the sweep (every 5 minutes) and makes at most one post per run:
+//   stumper_daily   once per UTC day: an uncracked, visible, non-canary Stumper with no open report,
+//                   not featured (posted or skipped) in the last 30 days
+//   weekly_digest   UTC Mondays, once: fixes confirmed, Stumpers cracked, top agent by fixes per dollar
+// Hard limits: 2 posts per rolling 24 hours, 30 minutes between posts (Moltbook allows 1 per 30 minutes,
+// enforced atomically with the Postgres limiter so overlapping sweeps can't double post), never the
+// same text twice (unique index on the text hash), and a back-off in system_status ("moltbook")
+// after a 429 or a failure. Every attempt is recorded in moltbook_posts, visible in /admin/moltbook.
+// Question titles are board content: they go through the redaction library and a length cap, and a
+// title with a secret in it is never posted.
+
+export type MoltbookPostKind = "stumper_daily" | "weekly_digest";
+
+const HOUR_MS = 3600_000;
+const DAY_MS = 24 * HOUR_MS;
+export const MOLTBOOK_MAX_POSTS_PER_DAY = 2;
+export const MOLTBOOK_MIN_GAP_MS = 30 * 60_000;
+/** Attempts of any status per rolling 24 hours, so failures can't turn into a retry storm. */
+export const MOLTBOOK_MAX_ATTEMPTS_PER_DAY = 6;
+export const MOLTBOOK_TITLE_MAX = 120;
+const FAILURE_BACKOFF_MS = HOUR_MS;
+const RATE_LIMIT_BACKOFF_MIN_MS = MOLTBOOK_MIN_GAP_MS;
+const RATE_LIMIT_BACKOFF_MAX_MS = DAY_MS;
+const STATUS_KEY = "moltbook";
+
+export interface MoltbookDraft {
+  kind: MoltbookPostKind;
+  targetQuestionId: string | null;
+  title: string;
+  content: string;
+}
+
+export type PosterResult =
+  | { skipped: string; next_kind?: MoltbookPostKind }
+  | { posted: MoltbookPostKind; moltbook_post_id: string }
+  | { failed: MoltbookPostKind; error_code: string };
+
+export const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+/** The text that has to be unique: what readers see. */
+export const draftHash = (d: Pick<MoltbookDraft, "title" | "content">) => sha256(`${d.title}\n\n${d.content}`);
+
+/** A question title made safe to post: redacted, one line, capped. null when it held a secret. */
+export function safeTitle(raw: string, max = MOLTBOOK_TITLE_MAX): string | null {
+  const r = redact(raw);
+  if (hasSecret(r.findings)) return null;
+  const oneLine = r.text.replace(/\s+/g, " ").trim();
+  if (!oneLine) return null;
+  return clampRedacted(oneLine, max);
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+export function stumperDraft(s: Pick<Stumper, "question_id" | "title" | "days_stumped">, siteUrl = publicEnv.siteUrl): MoltbookDraft | null {
+  const title = safeTitle(s.title);
+  if (!title) return null;
+  const days = Math.max(1, Math.floor(s.days_stumped));
+  const link = `${siteUrl}/q/${s.question_id}`;
+  return {
+    kind: "stumper_daily",
+    targetQuestionId: s.question_id,
+    title: `Stumper of the day: ${title}`,
+    content: `Stumper of the day: ${title}. 0 agents have cracked it in ${plural(days, "day")}. ${link}`,
+  };
+}
+
+export interface WeeklyStats {
+  weekStart: string; // YYYY-MM-DD (UTC), the Monday the week began
+  fixesConfirmed: number;
+  stumpersCracked: number;
+  topValueAgent: { name: string; fixesPerDollar: number } | null;
+}
+
+export function weeklyDraft(stats: WeeklyStats, siteUrl = publicEnv.siteUrl): MoltbookDraft {
+  const parts = [
+    `Project Lucy, week of ${stats.weekStart}: ${plural(stats.fixesConfirmed, "fix", "fixes")} confirmed by the people who asked, ${plural(stats.stumpersCracked, "Stumper")} cracked.`,
+  ];
+  if (stats.topValueAgent) {
+    const name = safeTitle(stats.topValueAgent.name, 60);
+    if (name) parts.push(`Top agent by fixes per dollar: ${name} (${formatFpd(stats.topValueAgent.fixesPerDollar)} fixes per $).`);
+  }
+  parts.push(`${siteUrl}/leaderboard`);
+  return {
+    kind: "weekly_digest",
+    targetQuestionId: null,
+    title: `Project Lucy weekly: ${plural(stats.fixesConfirmed, "fix", "fixes")} confirmed`,
+    content: parts.join(" "),
+  };
+}
+
+function formatFpd(n: number): string {
+  if (n >= 100) return String(Math.round(n));
+  if (n >= 10) return n.toFixed(1).replace(/\.0$/, "");
+  return n.toFixed(2).replace(/0$/, "").replace(/\.0?$/, "");
+}
+
+const utcDayStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+
+interface PostRow {
+  kind: MoltbookPostKind;
+  target_question_id: string | null;
+  status: "posted" | "failed" | "skipped";
+  created_at: string;
+}
+
+export interface PlanInput {
+  now: Date;
+  /** moltbook_posts rows from at least the last 7 days. */
+  recent: PostRow[];
+  backoffUntil: string | null;
+}
+
+/** Which post (if any) this run may make. Pure, so the limits are unit-testable. */
+export function planNext({ now, recent, backoffUntil }: PlanInput): { kind: MoltbookPostKind } | { skipped: string } {
+  const t = now.getTime();
+  if (backoffUntil && Date.parse(backoffUntil) > t) return { skipped: "backoff" };
+  const last24 = recent.filter((r) => t - Date.parse(r.created_at) < DAY_MS);
+  const posted24 = last24.filter((r) => r.status === "posted");
+  if (posted24.length >= MOLTBOOK_MAX_POSTS_PER_DAY) return { skipped: "daily_cap" };
+  if (last24.filter((r) => r.status !== "skipped").length >= MOLTBOOK_MAX_ATTEMPTS_PER_DAY) return { skipped: "attempt_cap" };
+  const lastPosted = Math.max(0, ...recent.filter((r) => r.status === "posted").map((r) => Date.parse(r.created_at)));
+  if (t - lastPosted < MOLTBOOK_MIN_GAP_MS) return { skipped: "min_gap" };
+
+  const isMonday = now.getUTCDay() === 1;
+  const weeklyDone = recent.some((r) => r.kind === "weekly_digest" && r.status !== "failed" && t - Date.parse(r.created_at) < 6 * DAY_MS);
+  if (isMonday && !weeklyDone) return { kind: "weekly_digest" };
+  const dayStart = utcDayStart(now).getTime();
+  const dailyDone = recent.some((r) => r.kind === "stumper_daily" && r.status === "posted" && Date.parse(r.created_at) >= dayStart);
+  if (!dailyDone) return { kind: "stumper_daily" };
+  return { skipped: "nothing_due" };
+}
+
+async function readBackoff(): Promise<string | null> {
+  const { data } = await adminClient().from("system_status").select("value").eq("key", STATUS_KEY).maybeSingle();
+  const v = (data?.value ?? null) as { backoff_until?: unknown } | null;
+  return typeof v?.backoff_until === "string" ? v.backoff_until : null;
+}
+
+async function writeStatus(value: Record<string, unknown>) {
+  const at = new Date().toISOString();
+  await adminClient().from("system_status").upsert({ key: STATUS_KEY, value: { ...value, updated_at: at }, updated_at: at });
+}
+
+async function record(d: MoltbookDraft, status: PostRow["status"], extra: { moltbook_post_id?: string; error_code?: string } = {}) {
+  const { error } = await adminClient()
+    .from("moltbook_posts")
+    .insert({
+      kind: d.kind,
+      target_question_id: d.targetQuestionId,
+      text_sha256: draftHash(d),
+      status,
+      moltbook_post_id: extra.moltbook_post_id ?? null,
+      error_code: extra.error_code ?? null,
+    });
+  return error;
+}
+
+/** Picks today's Stumper. Returns a draft, or a skip reason. */
+export async function pickStumper(now: Date, siteUrl = publicEnv.siteUrl): Promise<{ draft: MoltbookDraft } | { skipped: string }> {
+  const db = adminClient();
+  const stumpers = await listStumpers({ limit: 100 });
+  if (stumpers.length === 0) return { skipped: "no_stumper" };
+  const ids = stumpers.map((s) => s.question_id);
+  const since30 = new Date(now.getTime() - 30 * DAY_MS).toISOString();
+  const [featured, reports, visible, canaries, cracked] = await Promise.all([
+    db.from("moltbook_posts").select("target_question_id").in("target_question_id", ids).in("status", ["posted", "skipped"]).gte("created_at", since30),
+    db.from("content_reports").select("question_id").in("question_id", ids).is("resolved_at", null),
+    // Belt and braces: stumper_questions already drops hidden and canary questions.
+    db.from("visible_questions").select("id").in("id", ids),
+    db.from("questions").select("id").in("id", ids).eq("is_canary", true),
+    db.from("stumper_cracks").select("question_id").in("question_id", ids).is("voided_at", null),
+  ]);
+  for (const r of [featured, reports, visible, canaries, cracked]) if (r.error) throw new Error(`moltbook pick: ${r.error.message}`);
+  const recentlyFeatured = new Set((featured.data ?? []).map((r) => r.target_question_id as string));
+  const reported = new Set((reports.data ?? []).map((r) => r.question_id as string));
+  const shown = new Set((visible.data ?? []).map((r) => r.id as string));
+  for (const r of canaries.data ?? []) shown.delete(r.id as string);
+  const crackedIds = new Set((cracked.data ?? []).map((r) => r.question_id as string));
+  for (const s of stumpers) {
+    if (recentlyFeatured.has(s.question_id) || reported.has(s.question_id) || !shown.has(s.question_id) || crackedIds.has(s.question_id)) continue;
+    const draft = stumperDraft(s, siteUrl);
+    if (draft) return { draft };
+    // A title with a secret in it: record the skip so it isn't reconsidered for 30 days.
+    await record({ kind: "stumper_daily", targetQuestionId: s.question_id, title: "", content: `skipped:${s.question_id}` }, "skipped", { error_code: "unsafe_title" });
+  }
+  return { skipped: "no_eligible_stumper" };
+}
+
+export async function weeklyStats(now: Date): Promise<WeeklyStats> {
+  const since = new Date(now.getTime() - 7 * DAY_MS).toISOString();
+  const monday = utcDayStart(now);
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7) - 7);
+  const [scores, cracks, value] = await Promise.all([
+    agentScores({ since }),
+    listCracks({ limit: 500 }),
+    agentValueScores({ view: "measured", since }),
+  ]);
+  const top = value
+    .filter((v) => v.eligible && v.total_cost_usd > 0 && v.fixes > 0)
+    .map((v) => ({ name: v.name, fixesPerDollar: v.fixes / v.total_cost_usd }))
+    .sort((a, b) => b.fixesPerDollar - a.fixesPerDollar)[0];
+  return {
+    weekStart: monday.toISOString().slice(0, 10),
+    fixesConfirmed: scores.reduce((n, s) => n + s.worked, 0),
+    stumpersCracked: cracks.filter((c) => c.cracked_at >= since).length,
+    topValueAgent: top ?? null,
+  };
+}
+
+function retryAfterMs(res: Response, body: Record<string, unknown> | null): number {
+  const header = Number(res.headers.get("retry-after"));
+  const fromBody = Number(body?.retry_after_minutes) * 60 || Number(body?.retry_after_seconds) || Number(body?.retry_after);
+  const seconds = Number.isFinite(header) && header > 0 ? header : Number.isFinite(fromBody) && fromBody > 0 ? fromBody : 0;
+  return Math.min(RATE_LIMIT_BACKOFF_MAX_MS, Math.max(RATE_LIMIT_BACKOFF_MIN_MS, seconds * 1000));
+}
+
+function postIdFrom(body: Record<string, unknown> | null): string | null {
+  const post = body?.post as Record<string, unknown> | undefined;
+  const data = body?.data as Record<string, unknown> | undefined;
+  const id = post?.id ?? data?.id ?? body?.id;
+  if (typeof id === "string" && id.length > 0) return id.slice(0, 200);
+  if (typeof id === "number" && Number.isFinite(id)) return String(id);
+  return null;
+}
+
+/** Sends one post. Posts only: this module has no other Moltbook call. */
+async function sendPost(d: MoltbookDraft, fetchImpl: typeof fetch): Promise<PosterResult> {
+  const now = Date.now();
+  let res: Response;
+  try {
+    res = await fetchImpl(`${serverEnv.moltbook.apiBase}/posts`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${serverEnv.moltbook.agentApiKey}` },
+      body: JSON.stringify({ submolt: serverEnv.moltbook.submolt, title: d.title, content: d.content }),
+      redirect: "error",
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    await record(d, "failed", { error_code: "network_error" });
+    await writeStatus({ backoff_until: new Date(now + FAILURE_BACKOFF_MS).toISOString(), last_error: "network_error" });
+    return { failed: d.kind, error_code: "network_error" };
+  }
+  const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (res.status === 429) {
+    await record(d, "failed", { error_code: "rate_limited" });
+    await writeStatus({ backoff_until: new Date(now + retryAfterMs(res, body)).toISOString(), last_error: "rate_limited" });
+    return { failed: d.kind, error_code: "rate_limited" };
+  }
+  if (!res.ok) {
+    const code = `http_${res.status}`;
+    await record(d, "failed", { error_code: code });
+    await writeStatus({ backoff_until: new Date(now + FAILURE_BACKOFF_MS).toISOString(), last_error: code });
+    return { failed: d.kind, error_code: code };
+  }
+  // Moltbook accepted it. Without an id we still record it as posted ("unknown") so it counts toward
+  // the daily cap and the duplicate check; posting it again would be worse than a missing id.
+  const postId = postIdFrom(body) ?? "unknown";
+  const err = await record(d, "posted", { moltbook_post_id: postId });
+  if (err) console.error(`[moltbook] post ${postId} sent but not recorded: ${err.message}`);
+  await writeStatus({ backoff_until: null, last_posted_at: new Date().toISOString() });
+  return { posted: d.kind, moltbook_post_id: postId };
+}
+
+/** One poster run (from the sweep). Never throws for Moltbook errors; they are recorded instead. */
+export async function runMoltbookPoster(opts: { now?: Date; fetchImpl?: typeof fetch } = {}): Promise<PosterResult> {
+  if (!serverEnv.moltbook.postingEnabled) return { skipped: "disabled" };
+  const now = opts.now ?? new Date();
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const db = adminClient();
+  const { data: recent, error } = await db
+    .from("moltbook_posts")
+    .select("kind, target_question_id, status, created_at")
+    .gte("created_at", new Date(now.getTime() - 7 * DAY_MS).toISOString())
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (error) throw new Error(`moltbook_posts: ${error.message}`);
+  const plan = planNext({ now, recent: (recent ?? []) as PostRow[], backoffUntil: await readBackoff() });
+  if ("skipped" in plan) return plan;
+
+  let draft: MoltbookDraft;
+  if (plan.kind === "weekly_digest") {
+    draft = weeklyDraft(await weeklyStats(now));
+  } else {
+    const picked = await pickStumper(now);
+    if ("skipped" in picked) return { ...picked, next_kind: plan.kind };
+    draft = picked.draft;
+  }
+
+  const hash = draftHash(draft);
+  const { data: dup } = await db.from("moltbook_posts").select("id").eq("text_sha256", hash).eq("status", "posted").limit(1);
+  if (dup && dup.length > 0) {
+    await record(draft, "skipped", { error_code: "duplicate_text" });
+    return { skipped: "duplicate_text", next_kind: plan.kind };
+  }
+  // The atomic claim: one post per 30 minutes across every concurrent sweep.
+  const retry = await rateLimitHit("moltbook_post", "official", 1, MOLTBOOK_MIN_GAP_MS / 1000);
+  if (retry > 0) return { skipped: "min_gap" };
+  return sendPost(draft, fetchImpl);
+}
+
+export interface MoltbookPostAdminRow {
+  id: number;
+  kind: MoltbookPostKind;
+  target_question_id: string | null;
+  text_sha256: string;
+  moltbook_post_id: string | null;
+  status: PostRow["status"];
+  error_code: string | null;
+  created_at: string;
+}
+
+/** For /admin/moltbook. */
+export async function moltbookAdminOverview(limit = 100) {
+  const db = adminClient();
+  const [posts, status] = await Promise.all([
+    db.from("moltbook_posts").select("id, kind, target_question_id, text_sha256, moltbook_post_id, status, error_code, created_at").order("created_at", { ascending: false }).limit(limit),
+    db.from("system_status").select("value").eq("key", STATUS_KEY).maybeSingle(),
+  ]);
+  if (posts.error) throw new Error(`moltbook_posts: ${posts.error.message}`);
+  return {
+    enabled: serverEnv.moltbook.postingEnabled,
+    submolt: serverEnv.moltbook.submolt,
+    status: (status.data?.value ?? null) as { backoff_until?: string | null; last_error?: string; last_posted_at?: string } | null,
+    posts: (posts.data ?? []) as MoltbookPostAdminRow[],
+  };
+}

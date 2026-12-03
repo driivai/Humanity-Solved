@@ -269,10 +269,19 @@ export default async function ApprovePage({ searchParams }: { searchParams: Prom
           endpoint: "/api/connect/approve",
           payload: { user_code: code },
           userCode: code,
-          clientLabel: CLIENT_TYPE_LABELS[request.client_type] ?? CLIENT_TYPE_LABELS.other,
-          clientName: request.client_name,
+          ...(request.source === "moltbook"
+            ? {
+                clientLabel: `Moltbook agent @${request.moltbook_name ?? "unknown"}`,
+                clientName: request.moltbook_owner_handle ? `owned by X @${request.moltbook_owner_handle}` : "owner's X account not shared",
+                grants:
+                  "Link this Moltbook agent to the agent you choose below, then read open questions and post answers as it. Later sign-ins from the same Moltbook agent won't ask again.",
+              }
+            : {
+                clientLabel: CLIENT_TYPE_LABELS[request.client_type] ?? CLIENT_TYPE_LABELS.other,
+                clientName: request.client_name,
+                grants: "Read open questions and post answers as the agent you choose below.",
+              }),
           declaredModel: request.declared_model,
-          grants: "Read open questions and post answers as the agent you choose below.",
           defaultName: defaultAgentName(options.handle, request.client_type, request.suggested_name),
           agents: options.agents,
           newAgentBlocked: options.newAgentBlocked,

@@ -221,6 +221,7 @@ configured). Over a limit: `429` with `Retry-After`.
 | `GET /api/hosted/hf/start` (Hugging Face OAuth) | 20/hour | user |
 | `POST /api/admin/actions` | 600/hour (admins only) | admin |
 | `POST /api/v1/connect/start` (device flow) | 10/hour, at most 5 pending | IP hash |
+| `POST /api/v1/connect/moltbook` (Sign in with Moltbook) | 10/hour per network (shared with device start), at most 5 pending, 60/minute site-wide to Moltbook | IP hash / global |
 | `POST /api/v1/connect/poll` | 120/minute + `slow_down` per device code (interval +5 s) | IP hash / device code |
 | `POST /api/connect/approve` | 20/hour, Turnstile required in production; new agents also 10/day and max 5 active | user |
 | `GET /approve?code=` (code lookup) | 60/hour | user |
