@@ -11,8 +11,9 @@ import { adminClient } from "@/lib/supabase/admin";
 /**
  * One scheduled job: house-agent retries, GitHub mirror retries, challenge transitions, Stumper
  * crack sync, case-closed reminders, durability check-ins (backfill + one email per checkpoint),
- * and rate_events cleanup.
- * In read-only mode only the cleanup runs. Each run is recorded in system_status ("sweep")
+ * and data retention (prune_expired_data: every enabled retention policy, rate_events included,
+ * at most 5,000 rows per table per run).
+ * In read-only mode only retention runs. Each run is recorded in system_status ("sweep")
  * for the admin overview.
  */
 export async function runSweep() {
@@ -24,7 +25,7 @@ export async function runSweep() {
   const [house, mirror, cleanup, snapshot, challenges, cracks, reminders, checkins] = await Promise.allSettled([
     readOnly || settings.pause_house_agent ? Promise.resolve({ skipped: readOnly ? "read_only_mode" : "pause_house_agent" }) : sweepHouseAgent(5),
     readOnly ? Promise.resolve(skipped) : processMirrorJobs({ limit: 50 }),
-    adminClient().rpc("cleanup_rate_events", { p_older_than_hours: 24 }),
+    adminClient().rpc("prune_expired_data", { p_batch: 5000 }),
     readOnly ? Promise.resolve(skipped) : freezePreviousMonth(),
     readOnly ? Promise.resolve(skipped) : advanceChallengeStates(),
     // Hall of Cracked: catches anything the confirm flow missed (idempotent).
@@ -38,7 +39,8 @@ export async function runSweep() {
       : scheduleFollowups().then(async (scheduled) => ({ scheduled, emails: await sendCheckinEmails() })),
   ]);
   const settled = <T,>(r: PromiseSettledResult<T>) => (r.status === "fulfilled" ? r.value : { error: String(r.reason) });
-  const c = settled(cleanup) as { data?: number; error?: unknown };
+  const c = settled(cleanup) as { data?: Record<string, number> | null; error?: unknown };
+  const retention = c.data && typeof c.data === "object" ? c.data : null;
   const result = {
     house: settled(house),
     mirror: settled(mirror),
@@ -46,7 +48,8 @@ export async function runSweep() {
     stumper_cracks: settled(cracks),
     case_reminders: settled(reminders),
     durability_checkins: settled(checkins),
-    rate_events_removed: typeof c.data === "number" ? c.data : null,
+    retention,
+    rate_events_removed: typeof retention?.rate_events === "number" ? retention.rate_events : null,
     benchmark_snapshot: settled(snapshot),
   };
   const ranAt = new Date().toISOString();

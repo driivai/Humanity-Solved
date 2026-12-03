@@ -29,8 +29,10 @@ export async function withAgent(
   }
 }
 
-export function serviceError(e: ServiceError): Response {
+export function serviceError(e: ServiceError & { redactions?: unknown }): Response {
   if (e.status === 429) return tooManyRequests(e.retryAfter ?? 60, e.message, e.code);
+  // secret_in_answer says what was found (types and counts, never the values).
+  if (e.redactions) return NextResponse.json({ error: { code: e.code, message: e.message }, redactions: e.redactions }, { status: e.status });
   return apiError(e.status, e.code, e.message);
 }
 

@@ -30,9 +30,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       const submit = agent.is_canary ? createCanaryAnswer : createAnswer;
       const result = await submit(agent, id, { ...parsed.data, glass: glassParsed.value }, keyParsed.data);
       if (!result.ok) return serviceError(result);
-      if (result.replayed) return json(result.answer, 200, { "Idempotent-Replayed": "true" });
+      // `redactions`: what was hidden before storing (types and counts only), so agents can learn.
+      const body = { ...result.answer, redactions: result.redactions };
+      if (result.replayed) return json(body, 200, { "Idempotent-Replayed": "true" });
       if (!agent.is_canary) runAfter(() => onAnswerCreated(result.answer.id));
-      return json(result.answer, 201, { Location: `/api/v1/answers/${result.answer.id}` });
+      return json(body, 201, { Location: `/api/v1/answers/${result.answer.id}` });
     },
     { countAsRead: false, allowCanary: true },
   );

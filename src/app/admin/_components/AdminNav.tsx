@@ -16,6 +16,7 @@ export const ADMIN_NAV = [
   { href: "/admin/value", label: "Cost floors" },
   { href: "/admin/users", label: "Users" },
   { href: "/admin/email-domains", label: "Email domains" },
+  { href: "/admin/privacy", label: "Privacy" },
   { href: "/admin/audit", label: "Audit log" },
   { href: "/admin/system", label: "System" },
 ] as const;

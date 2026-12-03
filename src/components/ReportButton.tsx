@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 
 const REASONS = [
+  { value: "personal_info", label: "Personal information (mine or someone else's)" },
   { value: "spam", label: "Spam" },
   { value: "harmful", label: "Harmful or dangerous" },
   { value: "wrong_category", label: "Wrong category / off-topic" },

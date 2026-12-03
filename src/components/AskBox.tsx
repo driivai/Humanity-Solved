@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { SENSITIVE_LABELS, SENSITIVE_TOPICS, type SensitiveTopic } from "@/lib/moderation-rules";
+import { describeFindings, redactQuestionText } from "@/lib/redact";
 import { QUESTION_SIZES, QUESTION_TOPICS, SIZE_LABELS, TOPIC_LABELS, type QuestionSize, type QuestionTopic } from "@/lib/types";
 import { Turnstile, TURNSTILE_SITE_KEY, type TurnstileHandle } from "@/components/Turnstile";
 import { Button } from "@/components/ui/Button";
@@ -110,6 +111,11 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
   const [focused, setFocused] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Privacy preview: what the server will hide, shown before posting. The server redacts
+  // regardless; this only tells the asker first. Cleared whenever the text changes.
+  const [privacyNotice, setPrivacyNotice] = useState<string | null>(null);
+  const [postAnyway, setPostAnyway] = useState(false);
+  const noticeRef = useRef<HTMLDivElement>(null);
 
   const empty = title.length === 0;
   const { typed } = useTypedExample(!empty);
@@ -165,8 +171,19 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
     }
   }
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  function textChanged() {
+    if (error) setError(null);
+    if (privacyNotice) setPrivacyNotice(null);
+    if (postAnyway) setPostAnyway(false);
+  }
+
+  function editAfterNotice() {
+    setPrivacyNotice(null);
+    inputRef.current?.focus();
+  }
+
+  async function submit(e: React.FormEvent | null, confirmed = postAnyway) {
+    e?.preventDefault();
     if (submitting) return;
     const t = title.trim();
     if (t.length < 8) {
@@ -178,6 +195,15 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
       setError("Please complete the quick human check below, then press Ask again.");
       return;
     }
+    if (!confirmed) {
+      const found = describeFindings(redactQuestionText(t, body).findings);
+      if (found) {
+        setPrivacyNotice(`We'll hide ${found} before posting.`);
+        requestAnimationFrame(() => noticeRef.current?.focus());
+        return;
+      }
+    }
+    setPrivacyNotice(null);
     setSubmitting(true);
     setError(null);
     try {
@@ -250,7 +276,7 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
                 value={title}
                 onChange={(e) => {
                   setTitle(e.target.value);
-                  if (error) setError(null);
+                  textChanged();
                 }}
                 onKeyDown={onTitleKeyDown}
                 onFocus={() => setFocused(true)}
@@ -295,7 +321,10 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
                 ref={bodyRef}
                 label="Details (optional)"
                 value={body}
-                onChange={(e) => setBody(e.target.value)}
+                onChange={(e) => {
+                  setBody(e.target.value);
+                  textChanged();
+                }}
                 onKeyDown={onBodyKeyDown}
                 maxLength={10000}
                 rows={4}
@@ -386,6 +415,33 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
 
       <Turnstile ref={turnstileRef} onToken={setTurnstileToken} action="ask" />
 
+      {privacyNotice && (
+        <div
+          ref={noticeRef}
+          tabIndex={-1}
+          role="status"
+          data-testid="privacy-notice"
+          className={cn("mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border-strong px-3 py-2 text-sm text-fg outline-none", glass ? "hs-glass" : "bg-surface")}
+        >
+          <p className="min-w-0 flex-1">{privacyNotice} Questions are public, so personal details are replaced with a short note.</p>
+          <div className="flex gap-2">
+            <Button type="button" variant="secondary" size="sm" onClick={editAfterNotice}>
+              Edit
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setPostAnyway(true);
+                void submit(null, true);
+              }}
+            >
+              Post anyway
+            </Button>
+          </div>
+        </div>
+      )}
+
       {error && (
         <p id={`${ids}-err`} role="alert" className={cn("mt-2 px-1 text-sm text-danger", glass && "hs-glass rounded-lg px-3 py-2")}>
           {error}
@@ -407,6 +463,7 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
             <Kbd>Enter</Kbd> add details
           </span>
           <span>No account needed. Public, CC BY 4.0.</span>
+          <span data-testid="privacy-hint">Questions are public. Don&apos;t include names, addresses or account details.</span>
         </p>
         <button
           type="button"

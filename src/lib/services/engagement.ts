@@ -1,5 +1,6 @@
 import "server-only";
 import { serverEnv } from "@/lib/env";
+import { redactWithin } from "@/lib/redact";
 import { revalidatePublicContent } from "@/lib/revalidate";
 import { isSuspended, SUSPENDED_ERROR } from "@/lib/services/moderation";
 import { rateLimitHit } from "@/lib/services/questions";
@@ -91,7 +92,8 @@ export async function fileOutcome(
       question_id: input.questionId,
       answer_id: input.answerId,
       result: input.result,
-      notes: input.notes,
+      // Personal information is replaced before storing; the original is never kept.
+      notes: redactWithin(input.notes ?? "", 5000).text,
       reporter_user_id: who.userId,
       reporter_is_asker: who.isAsker,
       confirmed,

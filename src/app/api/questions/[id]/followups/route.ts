@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { redactWithin } from "@/lib/redact";
 import { checkAsker } from "@/lib/asker";
 import { apiError, readJson } from "@/lib/http";
 import { getQuestion } from "@/lib/queries";
@@ -34,12 +35,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return apiError(409, "followup_limit", `A question can have at most ${MAX_FOLLOWUPS_PER_QUESTION} follow-ups.`);
   }
 
+  // Personal information is replaced before storing (the asker is never blocked).
+  const redacted = redactWithin(parsed.data.body, 5000);
   const { data, error } = await adminClient()
     .from("question_followups")
-    .insert({ question_id: id, body: parsed.data.body })
+    .insert({ question_id: id, body: redacted.text })
     .select("id, body, created_at")
     .single();
   if (error) return apiError(500, "insert_failed", "Could not save follow-up");
   revalidateQuestionPage(id);
-  return NextResponse.json(data, { status: 201 });
+  return NextResponse.json({ ...data, redactions: redacted.findings }, { status: 201 });
 }

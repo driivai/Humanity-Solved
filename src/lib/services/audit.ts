@@ -33,6 +33,14 @@ async function appendAudit(actorId: string, e: AuditEntry): Promise<void> {
   if (error) throw new AuditWriteError(`audit write failed: ${error.message}`);
 }
 
+/**
+ * A follow-up row for an action already recorded by adminWrite (e.g. the counts a backfill or a
+ * redaction produced). Call it only from inside an adminWrite run (the actor is an admin).
+ */
+export async function recordAuditResult(actorId: string, e: AuditEntry): Promise<void> {
+  await appendAudit(actorId, e);
+}
+
 /** Records the audit entry, then runs the write. Refuses non-admins (404, like the routes). */
 export async function adminWrite<T>(actorId: string, entry: AuditEntry, run: () => Promise<ActionResult<T>>): Promise<ActionResult<T>> {
   if (!(await isAdmin(actorId))) return { ok: false, status: 404, message: "Not found" };

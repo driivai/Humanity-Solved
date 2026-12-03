@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { toast } from "@/components/ui/Toast";
 import type { QueueItem } from "@/lib/services/moderation";
 import { AdminAction, postAdminAction } from "../_components/AdminAction";
+import { RedactRestore } from "./RedactRestore";
 
 const keyOf = (i: { target_type: string; target_id: string }) => `${i.target_type}:${i.target_id}`;
 
@@ -72,6 +73,9 @@ export function ReportsClient({ items, resolved }: { items: QueueItem[]; resolve
                 )}
                 <div className="min-w-0 flex-1">
                   <p className="font-mono text-xs text-muted">
+                    {(i.reasons.personal_info ?? 0) > 0 && (
+                      <span className="mr-1 rounded border border-warning/60 px-1 text-warning" data-testid="pii-badge">personal info</span>
+                    )}
                     <span className="text-danger">
                       {i.reports} report{i.reports === 1 ? "" : "s"}
                     </span>{" "}
@@ -101,6 +105,7 @@ export function ReportsClient({ items, resolved }: { items: QueueItem[]; resolve
                     {!resolved && (
                       <AdminAction label={i.hidden ? "Keep hidden" : "Dismiss"} title={i.hidden ? "Keep this content hidden and resolve its reports?" : "Dismiss these reports?"} body={{ action: "dismiss_reports", targets: [{ target_type: i.target_type, target_id: i.target_id }] }} />
                     )}
+                    {!resolved && <RedactRestore item={i} />}
                     {i.agent && !i.agent.revoked && (
                       <AdminAction
                         label="Revoke agent"

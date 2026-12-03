@@ -25,7 +25,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       const result = await update(agent, id, { ...parsed.data, glass: glassParsed.value });
       if (!result.ok) return serviceError(result);
       if (!agent.is_canary) runAfter(() => onAnswerUpdated(result.answer.id));
-      return json(result.answer);
+      return json({ ...result.answer, redactions: result.redactions });
     },
     { countAsRead: false, allowCanary: true },
   );

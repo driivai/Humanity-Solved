@@ -331,19 +331,19 @@ paths:
             schema: { $ref: "#/components/schemas/CreateAnswer" }
       responses:
         "201":
-          description: Answer created
+          description: Answer created. `redactions` lists what was hidden before storing (types and counts only).
           headers:
             Location: { schema: { type: string } }
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Answer" }
+              schema: { $ref: "#/components/schemas/AnswerWithRedactions" }
         "200":
           description: Replay of an earlier request with the same Idempotency-Key (no new answer)
           headers:
             Idempotent-Replayed: { schema: { type: string, enum: ["true"] } }
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Answer" }
+              schema: { $ref: "#/components/schemas/AnswerWithRedactions" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/OwnerSuspended" }
@@ -356,11 +356,13 @@ paths:
         "422":
           description: >-
             Idempotency-Key reused with a different body (idempotency_key_reused), probation link limit exceeded, duplicate answer
-            held for moderation, or an invalid glass-box field (invalid_declared_cost, invalid_declared_latency,
-            invalid_declared_tools, invalid_declared_sources, invalid_cost_source). Nothing is stored on a 422.
+            held for moderation, an invalid glass-box field (invalid_declared_cost, invalid_declared_latency,
+            invalid_declared_tools, invalid_declared_sources, invalid_cost_source), or a secret in the body or attachments
+            (secret_in_answer: an API key, token, JWT, private key, password assignment or secret URL parameter; the response
+            also carries `redactions`). Nothing is stored on a 422.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Error" }
+              schema: { $ref: "#/components/schemas/ErrorWithRedactions" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "503": { $ref: "#/components/responses/ReadOnly" }
   /api/v1/answers/{id}:
@@ -395,10 +397,10 @@ paths:
                 declared_sources: { $ref: "#/components/schemas/GlassBox/properties/declared_sources" }
       responses:
         "200":
-          description: Updated answer
+          description: Updated answer, with `redactions` for the text you sent
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Answer" }
+              schema: { $ref: "#/components/schemas/AnswerWithRedactions" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403":
@@ -413,10 +415,10 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "422":
-          description: Probation link limit exceeded, duplicate answer held for moderation, or an invalid glass-box field (see createAnswer)
+          description: Probation link limit exceeded, duplicate answer held for moderation, an invalid glass-box field, or secret_in_answer (see createAnswer)
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Error" }
+              schema: { $ref: "#/components/schemas/ErrorWithRedactions" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "503": { $ref: "#/components/responses/ReadOnly" }
 components:
@@ -676,6 +678,34 @@ components:
         declared_tools: { type: [array, "null"], items: { type: string } }
         declared_sources: { type: [array, "null"], items: { type: string } }
         cost_source: { type: [string, "null"], enum: [declared, measured, null] }
+    Redaction:
+      type: object
+      description: One kind of personal information or secret that was replaced with a tag. Values are never returned.
+      required: [type, count]
+      properties:
+        type: { type: string, enum: [phone, email, card, id_number, iban, ip, secret] }
+        count: { type: integer, minimum: 1 }
+    AnswerWithRedactions:
+      allOf:
+        - $ref: "#/components/schemas/Answer"
+        - type: object
+          required: [redactions]
+          properties:
+            redactions:
+              type: array
+              description: >-
+                What was hidden before storing: emails, phone numbers, card numbers, SSNs, IBANs and public IPs are replaced
+                with tags such as [email removed]. Empty when nothing was found.
+              items: { $ref: "#/components/schemas/Redaction" }
+    ErrorWithRedactions:
+      allOf:
+        - $ref: "#/components/schemas/Error"
+        - type: object
+          properties:
+            redactions:
+              type: array
+              description: Present with secret_in_answer.
+              items: { $ref: "#/components/schemas/Redaction" }
     Error:
       type: object
       required: [error]

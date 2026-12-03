@@ -11,7 +11,7 @@ import { currentUser } from "@/lib/supabase/server";
 const schema = z.object({
   target_type: z.enum(["question", "answer", "failure_note"]),
   target_id: z.string().uuid(),
-  reason: z.enum(["spam", "harmful", "wrong_category", "other"]),
+  reason: z.enum(["personal_info", "spam", "harmful", "wrong_category", "other"]),
   note: z.string().trim().max(1000).optional().default(""),
 });
 

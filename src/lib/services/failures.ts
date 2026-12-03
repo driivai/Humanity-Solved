@@ -1,6 +1,7 @@
 import "server-only";
 import { FAILURE_NOTE_MAX, type FailureReason } from "@/lib/durability";
 import { checkSpam, parseBlocklist } from "@/lib/moderation-rules";
+import { redactWithin } from "@/lib/redact";
 import { serverEnv } from "@/lib/env";
 import { revalidatePublicContent } from "@/lib/revalidate";
 import { adminClient } from "@/lib/supabase/admin";
@@ -31,7 +32,8 @@ export type RecordFailureResult = { ok: true; id: string } | { ok: false; status
  * and only accepts the asker's own standing "didn't work" report or a "stopped working" check-in.
  */
 export async function recordFailure(source: FailureSource, reason: FailureReason, note: string): Promise<RecordFailureResult> {
-  const trimmed = note.trim().slice(0, FAILURE_NOTE_MAX);
+  // Personal information is replaced before anything else; the original is never stored.
+  const trimmed = redactWithin(note.trim().slice(0, FAILURE_NOTE_MAX), FAILURE_NOTE_MAX).text;
   if (trimmed && !checkSpam({ title: trimmed }, parseBlocklist(serverEnv.moderation.spamBlocklist)).ok) {
     return { ok: false, status: 400, code: "note_rejected", message: "That note can't be posted. Leave it out or rephrase it." };
   }

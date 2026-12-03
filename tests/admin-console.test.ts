@@ -379,6 +379,10 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
       { action: "stumper_restore", question_id: randomUUID() },
       { action: "price_floor_upsert", model_pattern: "%qwen3-32b%", min_usd_per_answer: 99 },
       { action: "price_floor_remove", model_pattern: "%qwen3-32b%", reason: "sabotage" },
+      { action: "redact_restore", target_type: "question", target_id: q, body: "rewritten by a non-admin", manual_terms: ["x y"], reason: "sabotage" },
+      { action: "redaction_backfill" },
+      { action: "retention_set", key: "rate_events", keep_days: 3650, enabled: false, reason: "sabotage" },
+      { action: "retention_run" },
     ].map((a) => adminActionSchema.parse(a));
     expect(actions.length).toBe(adminActionSchema.options.length); // covers every action
     for (const a of actions) {
