@@ -1,4 +1,5 @@
 import "server-only";
+import { redact } from "@/lib/redact";
 import { isReservedName, RESERVED_NAMES } from "@/lib/reserved";
 import { revalidateHandleSurfaces } from "@/lib/revalidate";
 import { adminClient } from "@/lib/supabase/admin";
@@ -18,6 +19,11 @@ export async function changeHandle(userId: string, raw: string): Promise<HandleR
   const handle = raw.trim().toLowerCase();
   if (!HANDLE_RE.test(handle)) {
     return { ok: false, status: 400, code: "invalid_handle", message: "2–39 characters: lowercase letters, digits, - and _, starting with a letter or digit." };
+  }
+  // Handles allow only [a-z0-9_-], so tags can't be substituted in: one that reads as personal
+  // information (e.g. a phone number) is refused instead.
+  if (redact(handle).findings.length > 0 || redact(`phone ${handle}`).findings.some((f) => f.type === "phone")) {
+    return { ok: false, status: 400, code: "handle_personal_info", message: "Handles are public. Don't use a phone number or other personal details." };
   }
   if (isReservedName(handle) || /^user-[0-9a-f]{8}/.test(handle)) {
     return { ok: false, status: 400, code: "reserved_handle", message: "That handle is reserved." };

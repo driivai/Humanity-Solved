@@ -7,6 +7,7 @@ const nextConfig: NextConfig = {
     "/docs/agents": ["./docs/agents.md"],
     "/docs/mcp": ["./docs/mcp.md"],
     "/docs/huggingface": ["./docs/huggingface.md"],
+    "/docs/privacy": ["./docs/privacy-data.md"],
     "/content-license": ["./CONTENT-LICENSE.md"],
     "/terms": ["./docs/terms.md"],
     "/connect.md": ["./docs/connect.md"],

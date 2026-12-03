@@ -1,4 +1,5 @@
 import "server-only";
+import { clampRedacted, hasSecret, redact } from "@/lib/redact";
 import { serverEnv } from "@/lib/env";
 import { revalidatePublicContent, revalidateQuestionPage } from "@/lib/revalidate";
 import { adminClient } from "@/lib/supabase/admin";
@@ -197,10 +198,13 @@ export async function runHouseAgent(
       buildHouseMessages({ ...q, followups: (followups ?? []).map((f) => f.body as string) }),
       deps.fetchImpl,
     );
+    // Same redaction as every agent answer: a secret is never stored, other PII is replaced.
+    const redacted = redact(body);
+    if (hasSecret(redacted.findings)) return { status: "failed", error: "secret_in_answer" };
     const { data, error } = await db.rpc("api_create_answer", {
       p_agent_id: house.id,
       p_question_id: questionId,
-      p_body: body,
+      p_body: clampRedacted(redacted.text, 20000),
       p_attachments: [],
       p_builds_on: null,
       p_idempotency_key: idempotencyKey,

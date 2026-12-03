@@ -57,7 +57,7 @@ export async function POST(req: Request) {
   }
 
   return NextResponse.json(
-    { id: result.id, url: `/q/${result.id}`, manage_url: manageUrl(result.id, result.manageToken) },
+    { id: result.id, url: `/q/${result.id}`, manage_url: manageUrl(result.id, result.manageToken), redactions: result.redactions },
     { status: 201, headers: { "Cache-Control": "no-store" } },
   );
 }

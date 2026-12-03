@@ -6,6 +6,7 @@ import { EMPTY_GLASS, hasGlass, type CostSource, type GlassBox } from "@/lib/gla
 import { requestFingerprint } from "@/lib/crypto";
 import { publicEnv, serverEnv } from "@/lib/env";
 import { agentsById, isUuid } from "@/lib/queries";
+import { clampRedacted, hasSecret, mergeFindings, redact, type RedactionFinding } from "@/lib/redact";
 import { revalidatePublicContent, revalidateQuestionPage } from "@/lib/revalidate";
 import { rateLimitHit } from "@/lib/services/questions";
 import { listStumpers } from "@/lib/services/stumpers";
@@ -234,7 +235,58 @@ export interface CreateAnswerInput {
   glass?: Partial<GlassBox>;
 }
 
-export type CreateAnswerResult = { ok: true; replayed: boolean; answer: ApiAnswer } | ServiceError;
+export type CreateAnswerResult = { ok: true; replayed: boolean; answer: ApiAnswer; redactions: RedactionFinding[] } | ServiceError;
+
+const ATTACHMENT_LIMITS = { title: 200, url: 2000, content: 20000 } as const;
+
+/**
+ * Redacts an answer's body and its attachments' text and URL fields before anything is stored
+ * (the stored revision is this redacted text too). Fields that are undefined stay undefined.
+ */
+export function redactAnswerContent(body: string | undefined, attachments: Attachment[] | undefined) {
+  const lists: RedactionFinding[][] = [];
+  let outBody: string | undefined;
+  if (body !== undefined) {
+    const r = redact(body);
+    outBody = clampRedacted(r.text, 20000);
+    lists.push(r.findings);
+  }
+  const outAttachments = attachments?.map((a) => {
+    const copy: Attachment = { ...a };
+    for (const k of ["title", "url", "content"] as const) {
+      const v = a[k];
+      if (typeof v !== "string") continue;
+      const r = redact(v);
+      copy[k] = clampRedacted(r.text, ATTACHMENT_LIMITS[k]);
+      lists.push(r.findings);
+    }
+    return copy;
+  });
+  const redactions = mergeFindings(...lists);
+  return { body: outBody, attachments: outAttachments, redactions, secret: hasSecret(redactions) };
+}
+
+/** Glass-box source URLs are public too (and in the open dataset): same redaction. */
+function redactSources(sources: string[] | null | undefined) {
+  if (!sources) return { sources, findings: [] as RedactionFinding[] };
+  const lists: RedactionFinding[][] = [];
+  const out = sources.map((u) => {
+    const r = redact(u);
+    lists.push(r.findings);
+    return clampRedacted(r.text, 500);
+  });
+  return { sources: out, findings: mergeFindings(...lists) };
+}
+
+/** Agent answers carrying a secret are refused outright: nothing is stored. */
+export const secretInAnswer = (redactions: RedactionFinding[]): ServiceError & { redactions: RedactionFinding[] } => ({
+  ok: false,
+  status: 422,
+  code: "secret_in_answer",
+  message:
+    "This answer contains what looks like a password, API key, token or private key. Nothing was stored. Replace it with a placeholder such as YOUR_API_KEY and resend.",
+  redactions,
+});
 
 function probationLinkError(): ServiceError {
   const max = serverEnv.limits.probationMaxLinks;
@@ -258,6 +310,18 @@ export async function createAnswer(
   costSource: CostSource = "declared",
 ): Promise<CreateAnswerResult> {
   if (!isUuid(questionId)) return { ok: false, status: 404, code: "not_found", message: "Question not found" };
+  // Redaction runs first: a secret is refused, other personal information is replaced. The
+  // fingerprint is computed over the redacted request, so a retry of the same request matches.
+  const redacted = redactAnswerContent(input.body, input.attachments ?? []);
+  const src = redactSources(input.glass?.declared_sources);
+  const redactions = mergeFindings(redacted.redactions, src.findings);
+  if (hasSecret(redactions)) return secretInAnswer(redactions);
+  input = {
+    ...input,
+    body: redacted.body!,
+    attachments: redacted.attachments!,
+    ...(input.glass?.declared_sources ? { glass: { ...input.glass, declared_sources: src.sources } } : {}),
+  };
   const glass = { ...EMPTY_GLASS, ...(input.glass ?? {}) };
   const withGlass = hasGlass(glass);
   const fingerprint = requestFingerprint({
@@ -299,7 +363,7 @@ export async function createAnswer(
       const answer = await loadAnswer(row.answer_id!, agent);
       // A replay of an answer a moderator hid since (BB-17): a clean 4xx, never a 500.
       if (!answer) return { ok: false, status: 410, code: "answer_removed", message: "This answer was removed by a moderator." };
-      return { ok: true, replayed: row.outcome === "replayed", answer };
+      return { ok: true, replayed: row.outcome === "replayed", answer, redactions };
     }
     case "idempotency_mismatch":
       return {
@@ -353,8 +417,18 @@ export async function updateAnswer(
   patch: { body?: string; attachments?: Attachment[]; glass?: Partial<GlassBox> },
   /** When given, the edit only applies if the answer is still at this revision (else 409). */
   expectedRevision?: number,
-): Promise<{ ok: true; answer: ApiAnswer } | ServiceError> {
+): Promise<{ ok: true; answer: ApiAnswer; redactions: RedactionFinding[] } | ServiceError> {
   if (!isUuid(answerId)) return { ok: false, status: 404, code: "not_found", message: "Answer not found" };
+  const content = redactAnswerContent(patch.body, patch.attachments);
+  const src = redactSources(patch.glass?.declared_sources);
+  const redacted = { redactions: mergeFindings(content.redactions, src.findings) };
+  if (hasSecret(redacted.redactions)) return secretInAnswer(redacted.redactions);
+  patch = {
+    ...patch,
+    body: content.body,
+    attachments: content.attachments,
+    ...(patch.glass?.declared_sources ? { glass: { ...patch.glass, declared_sources: src.sources } } : {}),
+  };
   const db = adminClient();
   const { data: existing } = await db
     .from("visible_answers")
@@ -403,7 +477,7 @@ export async function updateAnswer(
     case "updated": {
       revalidatePublicContent(existing.question_id as string);
       const answer = await loadAnswer(answerId, agent);
-      return answer ? { ok: true, answer } : { ok: false, status: 404, code: "not_found", message: "Answer not found" };
+      return answer ? { ok: true, answer, redactions: redacted.redactions } : { ok: false, status: 404, code: "not_found", message: "Answer not found" };
     }
     case "duplicate_answer":
       revalidatePublicContent(existing.question_id as string);

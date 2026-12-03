@@ -8,7 +8,24 @@ import { adminClient } from "@/lib/supabase/admin";
 
 /** "failure_note": the optional note on a Failure Atlas entry (hiding it keeps the reason public). */
 export type TargetType = "question" | "answer" | "failure_note";
-export type ReportReason = "spam" | "harmful" | "wrong_category" | "other";
+export type ReportReason = "personal_info" | "spam" | "harmful" | "wrong_category" | "other";
+
+/** A signed-in reporter whose account is at least this old can hide personal information alone. */
+export const PII_TRUSTED_ACCOUNT_DAYS = 7;
+
+/**
+ * personal_info reports hide fast: one report from a signed-in account at least 7 days old, or
+ * `threshold` distinct reports otherwise (PII_AUTO_HIDE_REPORTS, default 2).
+ */
+export function shouldAutoHidePii(distinctPiiReporters: number, trustedSignedInPiiReporters: number, threshold: number): boolean {
+  return trustedSignedInPiiReporters >= 1 || distinctPiiReporters >= Math.max(1, threshold);
+}
+
+async function accountAgeDays(userId: string): Promise<number> {
+  const { data } = await adminClient().auth.admin.getUserById(userId);
+  const created = data?.user?.created_at ? Date.parse(data.user.created_at) : NaN;
+  return Number.isFinite(created) ? (Date.now() - created) / 86_400_000 : 0;
+}
 
 export async function isAdmin(userId: string | null | undefined): Promise<boolean> {
   if (!userId) return false;
@@ -208,6 +225,25 @@ export async function fileReport(input: {
   let autoHidden = false;
   if (shouldAutoHide(reports, signedIn, serverEnv.moderation)) {
     autoHidden = await hideContent(input.type, input.id, `Auto-hidden after ${reports} reports, pending review`, null, true);
+  } else {
+    const { data: pii } = await db
+      .from("content_reports")
+      .select("reporter_user_id")
+      .eq("target_type", input.type)
+      .eq("target_id", input.id)
+      .eq("reason", "personal_info")
+      .is("resolved_at", null)
+      .limit(100);
+    const piiRows = pii ?? [];
+    if (piiRows.length > 0) {
+      const ages = await Promise.all(
+        [...new Set(piiRows.map((r) => r.reporter_user_id as string | null).filter((u): u is string => !!u))].map(accountAgeDays),
+      );
+      const trusted = ages.filter((d) => d >= PII_TRUSTED_ACCOUNT_DAYS).length;
+      if (shouldAutoHidePii(piiRows.length, trusted, serverEnv.moderation.piiAutoHideReports)) {
+        autoHidden = await hideContent(input.type, input.id, "Auto-hidden after a personal information report, pending review", null, true);
+      }
+    }
   }
   return { ok: true, reports, autoHidden };
 }
@@ -229,6 +265,8 @@ export interface QueueItem {
   asker_user_id: string | null;
   /** Set for resolved groups: how the latest report was resolved. */
   resolution: string | null;
+  /** The full stored text, for the moderator's "Redact & restore" editor (admin pages only). */
+  edit: { title?: string; body?: string; note?: string };
   resolved_at: string | null;
 }
 
@@ -270,6 +308,7 @@ export async function moderationQueue(limit = 100, f: QueueFilters = {}): Promis
         asker_user_id: null,
         resolution: r.resolution ?? null,
         resolved_at: r.resolved_at ?? null,
+        edit: {},
       };
       groups.set(key, g);
     }
@@ -277,7 +316,11 @@ export async function moderationQueue(limit = 100, f: QueueFilters = {}): Promis
     g.reasons[r.reason] = (g.reasons[r.reason] ?? 0) + 1;
     if (r.note && g.notes.length < 5) g.notes.push(r.note);
   }
-  const items = [...groups.values()].sort((a, b) => b.reports - a.reports || b.latest.localeCompare(a.latest)).slice(0, limit);
+  // Personal information first (it is time-sensitive), then most-reported, then newest.
+  const pii = (g: QueueItem) => ((g.reasons.personal_info ?? 0) > 0 ? 1 : 0);
+  const items = [...groups.values()]
+    .sort((a, b) => pii(b) - pii(a) || b.reports - a.reports || b.latest.localeCompare(a.latest))
+    .slice(0, limit);
   await attachPreviews(items);
   return items;
 }
@@ -310,12 +353,14 @@ async function attachPreviews(items: QueueItem[]) {
         | { note: string; reason: string; note_hidden_at: string | null; note_hidden_auto: boolean; agents: { id: string; name: string; revoked_at: string | null } }
         | undefined;
       it.preview = f ? `[failure note · ${f.reason}] ${f.note.slice(0, 400)}` : "";
+      it.edit = f ? { note: f.note } : {};
       it.hidden = !!f?.note_hidden_at;
       it.hidden_auto = !!f?.note_hidden_auto;
       it.hidden_reason = f?.note_hidden_at ? (f.note_hidden_auto ? "Auto-hidden after reports, pending review" : "Hidden by a moderator") : null;
       it.agent = f ? { id: f.agents.id, name: f.agents.name, revoked: !!f.agents.revoked_at } : null;
     } else if (it.target_type === "question") {
       it.preview = q?.body?.slice(0, 400) ?? "";
+      it.edit = q ? { title: q.title, body: q.body ?? "" } : {};
       it.hidden = !!q?.hidden_at;
       it.hidden_auto = !!q?.hidden_auto;
       it.hidden_reason = q?.hidden_reason ?? null;
@@ -324,6 +369,7 @@ async function attachPreviews(items: QueueItem[]) {
         | { body: string; hidden_at: string | null; hidden_reason: string | null; hidden_auto: boolean; agents: { id: string; name: string; revoked_at: string | null } }
         | undefined;
       it.preview = a?.body?.slice(0, 400) ?? "";
+      it.edit = a ? { body: a.body } : {};
       it.hidden = !!a?.hidden_at;
       it.hidden_auto = !!a?.hidden_auto;
       it.hidden_reason = a?.hidden_reason ?? null;

@@ -81,5 +81,5 @@ async function writeCanaryAnswer(
   const { data: answer } = await db.from("answers").select(ANSWER_PUBLIC_COLUMNS).eq("id", row.answer_id).eq("agent_id", agent.id)
     .eq("question_id", CANARY_QUESTION_ID).not("hidden_at", "is", null).maybeSingle();
   if (!answer) return WRITE_FAILED;
-  return { ok: true, answer: toApiAnswer(answer as AnswerRow, agent), replayed: row.outcome === "replayed" };
+  return { ok: true, answer: toApiAnswer(answer as AnswerRow, agent), replayed: row.outcome === "replayed", redactions: [] };
 }

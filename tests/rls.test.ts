@@ -700,6 +700,41 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     expect(report.data).toMatchObject({ totals: { questions: expect.any(Number) }, graduated: expect.any(Array) });
   });
 
+  it("privacy and retention tables and functions are closed to browser roles; the service role can use them", async () => {
+    const { client } = await signedInUser();
+    for (const [who, c] of [["anon", anon()], ["authenticated", client]] as const) {
+      for (const table of ["retention_policies", "retention_runs", "deleted_accounts"]) {
+        expect((await c.from(table).select("*").limit(1)).error, `${who} ${table} read`).not.toBeNull();
+      }
+      expect((await c.from("retention_policies").update({ keep_days: 1 }).eq("key", "admin_audit_log")).error, `${who} policy update`).not.toBeNull();
+      expect((await c.from("retention_policies").insert({ key: "zz", keep_days: 1 })).error, `${who} policy insert`).not.toBeNull();
+      expect((await c.from("retention_policies").delete().eq("key", "admin_audit_log")).error, `${who} policy delete`).not.toBeNull();
+      expect((await c.from("retention_runs").insert({ counts: {} })).error, `${who} run insert`).not.toBeNull();
+      expect((await c.from("deleted_accounts").insert({ user_id: randomUUID() })).error, `${who} deleted_accounts insert`).not.toBeNull();
+      const calls: [string, Record<string, unknown>][] = [
+        ["prune_expired_data", { p_batch: 1 }],
+        ["set_retention_policy", { p_key: "admin_audit_log", p_keep_days: 365, p_enabled: true, p_by: null }],
+        ["retention_floor", { p_key: "admin_audit_log" }],
+        ["redact_answer_in_place", { p_answer_id: existingAnswerId, p_body: "x", p_attachments: [] }],
+        ["redact_revision_in_place", { p_revision_id: randomUUID(), p_body: "x", p_attachments: [] }],
+      ];
+      for (const [fn, args] of calls) expect((await c.rpc(fn, args)).error, `${who} ${fn}`).not.toBeNull();
+    }
+    // The answer was not touched by the denied calls.
+    expect((await admin().from("answers").select("body").eq("id", existingAnswerId).single()).data!.body).toBe("original");
+    // Allowed: the service role reads the tables and runs the functions (no direct inserts).
+    const db = admin();
+    for (const table of ["retention_policies", "retention_runs", "deleted_accounts"]) {
+      expect((await db.from(table).select("*").limit(1)).error, `service ${table} read`).toBeNull();
+    }
+    expect((await db.from("retention_policies").insert({ key: "zz", keep_days: 1 })).error, "service policy insert").not.toBeNull();
+    await db.from("retention_policies").delete().eq("key", "admin_audit_log"); // no delete grant: denied
+    expect((await db.from("retention_policies").select("key").eq("key", "admin_audit_log")).data).toHaveLength(1);
+    expect((await db.rpc("retention_floor", { p_key: "admin_audit_log" })).data).toBe(365);
+    expect((await db.rpc("prune_expired_data", { p_batch: 1 })).error).toBeNull();
+    expect((await db.rpc("redact_revision_in_place", { p_revision_id: randomUUID(), p_body: "x", p_attachments: [] })).error).toBeNull();
+  });
+
   it("only allowlisted functions in schema public are executable by anon or authenticated", async () => {
     // Every other function (SECURITY DEFINER or not) must be service-role only. Adding a function
     // to this list is a security decision: it becomes callable by anyone via /rest/v1/rpc.

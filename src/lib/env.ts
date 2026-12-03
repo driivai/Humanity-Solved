@@ -145,6 +145,10 @@ export const serverEnv = {
     get autoHideAnonThreshold() {
       return Math.max(1, num("AUTO_HIDE_ANON_THRESHOLD", 15));
     },
+    /** personal_info reports that auto-hide (one is enough from a signed-in account 7+ days old). */
+    get piiAutoHideReports() {
+      return Math.max(1, Math.floor(num("PII_AUTO_HIDE_REPORTS", 2)));
+    },
     get spamBlocklist() {
       return process.env.SPAM_BLOCKLIST || "";
     },

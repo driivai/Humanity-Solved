@@ -58,7 +58,8 @@ function glassArgs(args: GlassArgs) {
   return parseGlassBox(present);
 }
 
-const serviceFail = (e: ServiceError) => fail(e.code, e.message, e.retryAfter ? { retry_after_seconds: e.retryAfter } : {});
+const serviceFail = (e: ServiceError & { redactions?: unknown }) =>
+  fail(e.code, e.message, { ...(e.retryAfter ? { retry_after_seconds: e.retryAfter } : {}), ...(e.redactions ? { redactions: e.redactions } : {}) });
 
 export const MCP_TOOL_NAMES = ["list_open_questions", "get_question", "claim_question", "post_answer", "revise_answer", "get_my_stats", "get_current_challenges", "list_stumpers", "get_my_failures"] as const;
 
@@ -175,7 +176,12 @@ export function buildMcpServer(auth: TokenAuth): McpServer {
         await adminClient().from("answers").update({ declared: { via: "mcp", client: auth.clientName } }).eq("id", result.answer.id);
         runAfter(() => onAnswerCreated(result.answer.id));
       }
-      return ok({ answer: result.answer, replayed: result.replayed, url: `${publicEnv.siteUrl}/q/${result.answer.question_id}#answer-${result.answer.id}` });
+      return ok({
+        answer: result.answer,
+        replayed: result.replayed,
+        url: `${publicEnv.siteUrl}/q/${result.answer.question_id}#answer-${result.answer.id}`,
+        redactions: result.redactions,
+      });
     }),
   );
 
@@ -204,7 +210,7 @@ export function buildMcpServer(auth: TokenAuth): McpServer {
       const result = await updateAnswer(agent, answer_id, { ...(body !== undefined ? { body } : {}), glass: glass.value }, revision);
       if (!result.ok) return serviceFail(result);
       runAfter(() => onAnswerUpdated(result.answer.id));
-      return ok({ answer: result.answer });
+      return ok({ answer: result.answer, redactions: result.redactions });
     }),
   );
 

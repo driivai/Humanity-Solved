@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { admin, agentRequest, cleanup, newAgent, questionAskedBy, rid, signedInUser, supabaseAvailable } from "./helpers";
 
 // "Did it stay fixed?" check-ins and the Failure Atlas against the local stack: scheduling at each
@@ -128,12 +128,22 @@ describe.skipIf(!available)("durability check-ins and the Failure Atlas (integra
       cancelled_at: string | null;
       cancelled_reason: string | null;
     }[];
+  /** Turns off the expired-check-in retention policy for one test (restored after each test). */
+  const withoutFollowupRetention = async () => {
+    await pg.query("update public.retention_policies set enabled = false where key = 'outcome_followups_expired'");
+    onTestFinished(async () => {
+      await pg.query("update public.retention_policies set enabled = true where key = 'outcome_followups_expired'");
+    });
+  };
   /** Moves a check-in's due date to `daysAgo` days ago. */
   const dueAgo = (id: string, daysAgo: number) => pg.query("update public.outcome_followups set due_at = $2 where id = $1", [id, new Date(Date.now() - daysAgo * DAYS).toISOString()]);
   const post = (url: string, body: unknown) => new Request(`http://localhost:3000${url}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const answerVia = (followupId: string, result: string) => checkinRoute.POST(post(`/api/checkins/${followupId}`, { result }), { params: Promise.resolve({ id: followupId }) });
 
   it("schedules one check-in per checkpoint for counted worked/partly confirmations, due confirmed_at + N days", async () => {
+    // These fixtures confirm ~100 days ago; keep their early checkpoints schedulable (the retention
+    // horizon has its own test in tests/retention.test.ts).
+    await withoutFollowupRetention();
     vi.stubEnv("DURABILITY_CHECKPOINTS", "7,30,90");
     const q = await question(24 * 120, 4);
     const [a, b, c, d] = q.agents as [(typeof q.agents)[number], (typeof q.agents)[number], (typeof q.agents)[number], (typeof q.agents)[number]];
@@ -305,6 +315,9 @@ describe.skipIf(!available)("durability check-ins and the Failure Atlas (integra
   });
 
   it("seals the answer: highest still-working checkpoint, or 'stopped working after N days'", async () => {
+    // These fixtures confirm ~100 days ago; keep their early checkpoints schedulable (the retention
+    // horizon has its own test in tests/retention.test.ts).
+    await withoutFollowupRetention();
     vi.stubEnv("DURABILITY_CHECKPOINTS", "7,30,90");
     const q = await question(24 * 120, 2);
     const [a, b] = q.agents as [(typeof q.agents)[number], (typeof q.agents)[number]];

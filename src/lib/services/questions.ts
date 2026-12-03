@@ -3,6 +3,7 @@ import { serverEnv } from "@/lib/env";
 import { checkSpam, detectSensitiveTopics, normalizeTitle, parseBlocklist } from "@/lib/moderation-rules";
 import { createManageToken } from "@/lib/services/manageLinks";
 import { isSuspended, SUSPENDED_ERROR } from "@/lib/services/moderation";
+import { redactQuestionText, type RedactionFinding } from "@/lib/redact";
 import { adminClient } from "@/lib/supabase/admin";
 import type { AskQuestionInput } from "@/lib/validation";
 
@@ -13,7 +14,7 @@ export interface CreateQuestionContext {
 }
 
 export type CreateQuestionResult =
-  | { ok: true; id: string; manageToken: string }
+  | { ok: true; id: string; manageToken: string; redactions: RedactionFinding[] }
   | { ok: false; status: number; code: string; message: string; retryAfter?: number };
 
 export async function rateLimitHit(bucket: string, key: string, max: number, windowSeconds: number): Promise<number> {
@@ -39,12 +40,22 @@ async function isRecentDuplicate(title: string, ipHash: string): Promise<boolean
   return (qs ?? []).some((q) => normalizeTitle(q.title as string) === wanted);
 }
 
+/**
+ * Personal information in the title and body is replaced with tags before anything else sees it
+ * (spam and duplicate checks included). The original is never stored. Askers are never blocked.
+ */
+export function redactQuestion(input: AskQuestionInput): { input: AskQuestionInput; redactions: RedactionFinding[] } {
+  const r = redactQuestionText(input.title, input.body ?? "");
+  return { input: { ...input, title: r.title, body: r.body }, redactions: r.findings };
+}
+
 export async function createQuestion(
-  input: AskQuestionInput,
+  rawInput: AskQuestionInput,
   ctx: CreateQuestionContext,
   limits: { questionsPerHour: number },
 ): Promise<CreateQuestionResult> {
   if (ctx.userId && (await isSuspended(ctx.userId))) return SUSPENDED_ERROR;
+  const { input, redactions } = redactQuestion(rawInput);
 
   const spam = checkSpam(input, parseBlocklist(serverEnv.moderation.spamBlocklist));
   if (!spam.ok) return { ok: false, status: 400, code: `spam_${spam.code}`, message: spam.message! };
@@ -94,5 +105,5 @@ export async function createQuestion(
   // confirmation from the route (BB-07); nothing is stored in question_subscribers here.
   const manageToken = await createManageToken(id, "page");
 
-  return { ok: true, id, manageToken };
+  return { ok: true, id, manageToken, redactions };
 }

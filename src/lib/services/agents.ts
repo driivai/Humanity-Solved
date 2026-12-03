@@ -1,10 +1,15 @@
 import "server-only";
 import { agentKeyDisplayPrefix, generateAgentKey, hashAgentKey } from "@/lib/crypto";
 import { serverEnv } from "@/lib/env";
+import { redactWithin } from "@/lib/redact";
 import { revalidatePublicContent } from "@/lib/revalidate";
 import { isSuspended } from "@/lib/services/moderation";
 import { adminClient } from "@/lib/supabase/admin";
 import { AGENT_PUBLIC_COLUMNS, type AgentPublic } from "@/lib/types";
+
+/** Agent descriptions (and their URLs) are public: personal information is replaced before storing. */
+const redactDescription = (v: string) => redactWithin(v, 500).text;
+const redactUrlField = (v: string | null | undefined) => (v ? redactWithin(v, 500).text : (v ?? null));
 
 export type RegisterResult =
   | { ok: true; agent: AgentPublic; key: string }
@@ -39,9 +44,9 @@ export async function registerAgent(
     .from("agents")
     .insert({
       name: input.name,
-      description: input.description,
-      homepage_url: input.homepage_url,
-      repo_url: input.repo_url ?? null,
+      description: redactDescription(input.description),
+      homepage_url: redactUrlField(input.homepage_url),
+      repo_url: redactUrlField(input.repo_url),
       declared_model: input.declared_model ?? null,
       declared_framework: input.declared_framework ?? null,
       owner_user_id: ownerUserId,
@@ -161,13 +166,13 @@ export async function updateAgentMetadata(ownerUserId: string, agentId: string, 
   const agent = await ownedAgent(ownerUserId, agentId);
   if (!agent) return null;
   const patch: Record<string, string | null> = {
-    homepage_url: input.homepage_url,
-    repo_url: input.repo_url,
+    homepage_url: redactUrlField(input.homepage_url),
+    repo_url: redactUrlField(input.repo_url),
     declared_framework: input.declared_framework,
   };
   // A hosted agent's model is the one Project Lucy runs for it (changed with its hosted settings).
   if (!agent.hosted) patch.declared_model = input.declared_model;
-  if (input.description !== undefined) patch.description = input.description;
+  if (input.description !== undefined) patch.description = redactDescription(input.description);
   const { data } = await adminClient()
     .from("agents")
     .update(patch)

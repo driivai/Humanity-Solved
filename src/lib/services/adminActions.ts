@@ -6,7 +6,8 @@ import { normalizeEmailDomain } from "@/lib/disposableDomains";
 import { SENSITIVE_TOPICS } from "@/lib/moderation-rules";
 import { isReportMonth, REPORT_INTRO_MAX } from "@/lib/monthlyReports";
 import { revalidateHandleSurfaces, revalidatePublicContent, revalidateQuestionPage } from "@/lib/revalidate";
-import { adminWrite, type ActionResult } from "@/lib/services/audit";
+import { adminWrite, recordAuditResult, type ActionResult } from "@/lib/services/audit";
+import { redactAndRestore, runRedactionBackfill, runRetentionNow, setRetentionPolicy } from "@/lib/services/privacy";
 import { closeChallenge, createChallenge, publishChallenge, updateChallenge } from "@/lib/services/challenges";
 import {
   adminRevokeAgent,
@@ -127,6 +128,26 @@ export const adminActionSchema = z.discriminatedUnion("action", [
   // The unsolved wall: take an unanswerable or bad-faith question off it (it stays public), or put it back.
   z.object({ action: z.literal("stumper_remove"), question_id: z.string().uuid(), reason }),
   z.object({ action: z.literal("stumper_restore"), question_id: z.string().uuid(), reason: optionalReason }),
+  // Privacy. "Redact & restore" rewrites reported content through the redaction library (plus the
+  // moderator's manual terms) and restores it; no original is stored, the audit log gets counts.
+  z.object({
+    action: z.literal("redact_restore"),
+    ...contentTarget,
+    title: z.string().trim().min(8).max(200).optional(),
+    body: z.string().trim().max(20000).optional(),
+    note: z.string().trim().max(500).optional(),
+    manual_terms: z.array(z.string().trim().min(2).max(200)).max(20).optional().default([]),
+    reason,
+  }),
+  z.object({ action: z.literal("redaction_backfill"), reason: optionalReason }),
+  z.object({
+    action: z.literal("retention_set"),
+    key: z.string().regex(/^[a-z][a-z0-9_]{1,62}$/),
+    keep_days: z.number().int().min(1).max(3650),
+    enabled: z.boolean(),
+    reason,
+  }),
+  z.object({ action: z.literal("retention_run"), reason: optionalReason }),
 ]);
 
 export type AdminAction = z.infer<typeof adminActionSchema>;
@@ -452,5 +473,50 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
       return adminWrite(by, { action: "league.remove", targetType: "model", targetId: action.model_id, reason: r }, () =>
         removeLeagueModel(action.model_id),
       );
+    case "redact_restore": {
+      // Which fields the moderator edited is recorded; their text never is.
+      const edited = (["title", "body", "note"] as const).filter((k) => action[k] !== undefined);
+      const entry = {
+        action: `${action.target_type}.redact_restore`,
+        targetType: action.target_type,
+        targetId: action.target_id,
+        reason: r,
+        metadata: { edited, manual_terms: action.manual_terms.length },
+      };
+      return adminWrite(by, entry, async () => {
+        const res = await redactAndRestore(
+          { target_type: action.target_type, target_id: action.target_id, title: action.title, body: action.body, note: action.note, manual_terms: action.manual_terms },
+          by,
+        );
+        if (res.ok) await recordAuditResult(by, { ...entry, action: `${entry.action}.result`, metadata: { counts: res.data?.counts ?? {} } });
+        return res;
+      });
+    }
+    case "redaction_backfill": {
+      const entry = { action: "privacy.redaction_backfill", reason: r };
+      return adminWrite(by, entry, async () => {
+        const state = await runRedactionBackfill();
+        await recordAuditResult(by, {
+          ...entry,
+          action: "privacy.redaction_backfill.result",
+          metadata: { counts: state.counts, rows_changed: state.rows_changed, handles_flagged: state.handles_flagged, finished: !!state.finished_at, step: state.step },
+        });
+        return { ok: true, data: { finished: !!state.finished_at, rows_changed: state.rows_changed, counts: state.counts, handles_flagged: state.handles_flagged } };
+      });
+    }
+    case "retention_set":
+      return adminWrite(
+        by,
+        { action: "retention.set_policy", targetType: "setting", targetId: action.key, reason: r, metadata: { keep_days: action.keep_days, enabled: action.enabled } },
+        () => setRetentionPolicy(action.key, action.keep_days, action.enabled, by),
+      );
+    case "retention_run": {
+      const entry = { action: "retention.run", reason: r };
+      return adminWrite(by, entry, async () => {
+        const res = await runRetentionNow();
+        if (res.ok) await recordAuditResult(by, { ...entry, action: "retention.run.result", metadata: { counts: res.data ?? {} } });
+        return res;
+      });
+    }
   }
 }
