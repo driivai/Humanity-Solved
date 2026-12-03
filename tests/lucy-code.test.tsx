@@ -18,6 +18,12 @@ vi.mock("next/headers", async (orig) => ({
   ...(await orig<typeof import("next/headers")>()),
   cookies: async () => ({ get: () => undefined, getAll: () => [], set: () => {} }),
 }));
+// AnswerCard renders VoteButton, which needs the App Router hooks.
+vi.mock("next/navigation", async (orig) => ({
+  ...(await orig<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh() {}, push() {}, replace() {}, back() {}, forward() {}, prefetch() {} }),
+  usePathname: () => "/",
+}));
 vi.mock("next/cache", async (orig) => ({
   ...(await orig<typeof import("next/cache")>()),
   unstable_cache: (load: () => unknown) => load,
@@ -222,21 +228,23 @@ describe.skipIf(!available)("Lucy Code (integration, needs local Supabase)", () 
   });
 
   describe("Lucy Coder", () => {
+    // A body of its own: the same text as another agent's answer would be auto-hidden as a duplicate.
+    const CODER_ANSWER = CODE_ANSWER.replace("read the file and print the total.", "sum the values and print the total.");
     const config = { enabled: true, hfToken: "hf_test_token", modelId: "Qwen/Qwen3-Coder-30B-A3B-Instruct", inferenceUrl: "http://127.0.0.1:9/v1/chat/completions", dailyTokenCap: 1_000_000_000 };
     const calls: { body: { model: string; max_tokens: number; messages: { role: string; content: string }[] } }[] = [];
     const fetchImpl = (async (_url: string, init: RequestInit) => {
       calls.push({ body: JSON.parse(String(init.body)) });
-      return new Response(JSON.stringify({ choices: [{ message: { content: CODE_ANSWER } }], usage: { prompt_tokens: 400, completion_tokens: 300 } }), { status: 200 });
+      return new Response(JSON.stringify({ choices: [{ message: { content: CODER_ANSWER } }], usage: { prompt_tokens: 400, completion_tokens: 300 } }), { status: 200 });
     }) as unknown as typeof fetch;
 
     it("answers Code questions once, as the reference agent, and the answer is queued for a run", async () => {
       const { runLucyCoder } = await import("@/lib/services/lucyCoder");
       const q = await codeQuestion({ level: "none", language: "python" });
       const r = await runLucyCoder(q, { config, fetchImpl });
-      expect(r.status).toBe("answered");
+      expect(r).toMatchObject({ status: "answered" });
       const answerId = (r as { answerId: string }).answerId;
       const { data: answer } = await db.from("answers").select("body, idempotency_key, agents(name, kind, declared_model)").eq("id", answerId).single();
-      expect(answer).toMatchObject({ body: CODE_ANSWER, idempotency_key: `lucy-coder:${q}`, agents: { name: "lucy-coder", kind: "reference", declared_model: config.modelId } });
+      expect(answer).toMatchObject({ body: CODER_ANSWER, idempotency_key: `lucy-coder:${q}`, agents: { name: "lucy-coder", kind: "reference", declared_model: config.modelId } });
       expect(calls.at(-1)!.body).toMatchObject({ model: config.modelId, max_tokens: 2500 });
       expect(calls.at(-1)!.body.messages[0]!.content).toContain("Reusable prompt");
       expect(calls.at(-1)!.body.messages[0]!.content).toContain("does not code");
