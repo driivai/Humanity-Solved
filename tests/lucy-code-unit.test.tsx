@@ -141,8 +141,9 @@ describe("output redaction and truncation", () => {
       "contact me at someone@example.org",
       "postgres://admin:hunter2@db.internal:5432/app",
       "server 10.1.2.3 responded",
-      "AKIAABCDEFGHIJKLMNOP",
-      "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop",
+      // Built at runtime so secret scanners don't flag these fake fixtures.
+      ["AKIA", "ABCDEFGHIJKLMNOP"].join(""),
+      ["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", "abcdefghijklmnop"].join("."),
       '{"password": "s3cret-value"}',
       "-----BEGIN PRIVATE KEY-----\nMIIBVQ\n-----END PRIVATE KEY-----",
       "result: 42, version 1.2.3",
