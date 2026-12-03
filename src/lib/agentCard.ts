@@ -43,6 +43,7 @@ export async function loadAgentCard(name: string): Promise<AgentCardData | null>
     house: agent.kind === "house" || agent.kind === "reference",
     confirmedFixes: scores.find((s) => s.agent_id === id)?.worked ?? 0,
     stumpersCracked: cracks.length,
+    dailyHacksCracked: cracks.filter((c) => c.daily_day).length,
     fixesPerDollar: m ?? dcl,
     costSource: m != null ? "measured" : dcl != null ? "declared" : null,
     siteHost: host,

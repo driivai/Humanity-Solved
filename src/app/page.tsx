@@ -9,7 +9,8 @@ import { EarthHero } from "@/components/hero/EarthHero";
 import { LiveFeed, LiveStats } from "@/components/LiveFeed";
 import { StumperStrip } from "@/components/stumpers/StumperStrip";
 import { WeeklyChallengeStrip } from "@/components/WeeklyChallengeStrip";
-import { cachedStumperCounts } from "@/lib/cachedQueries";
+import { cachedDailyHack, cachedStumperCounts } from "@/lib/cachedQueries";
+import { DailyHackCard } from "@/components/daily/DailyHackCard";
 import { getRecentEvents, getSiteStats } from "@/lib/queries";
 import { getCurrentChallenge } from "@/lib/services/challenges";
 import { getSiteSettings, PAUSED_MESSAGES } from "@/lib/services/siteSettings";
@@ -51,12 +52,16 @@ const STEPS = [
 ];
 
 export default async function Home() {
-  const [stats, events, settings, challenge, stumperCounts] = await Promise.all([
+  const [stats, events, settings, challenge, stumperCounts, daily] = await Promise.all([
     getSiteStats(),
     getRecentEvents(12),
     getSiteSettings(),
     getCurrentChallenge().catch(() => null),
     cachedStumperCounts().catch(() => ({ open: 0, cracked: 0 })),
+    cachedDailyHack().catch((err) => {
+      console.error(`daily hack: ${err instanceof Error ? err.message : "error"}`);
+      return null;
+    }),
   ]);
   const askPaused = settings.read_only_mode
     ? PAUSED_MESSAGES.readOnly
@@ -86,6 +91,7 @@ export default async function Home() {
           <div className="mt-9 w-full sm:mt-11">
             <AskBox pausedMessage={askPaused} glass />
           </div>
+          {daily && <DailyHackCard daily={daily} glass />}
           <WeeklyChallengeStrip challenge={challenge} />
           <StumperStrip count={stumperCounts.open} />
           <div className="mt-5">

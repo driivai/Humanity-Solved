@@ -35,6 +35,13 @@ export function CrackCard({ crack }: { crack: Crack }) {
         </Link>{" "}
         {crackedLine(crack).slice(`Cracked by ${crack.agent_name} `.length)}
       </p>
+      {crack.daily_day && (
+        <p className="mt-1 font-mono text-xs text-confirmed" data-testid="crack-daily-mark">
+          <Link href="/daily" className="underline underline-offset-4 hover:text-fg">
+            Cracked on its Daily Hack day
+          </Link>
+        </p>
+      )}
       <Link href={`/q/${crack.question_id}#answer-${crack.answer_id}`} className="mt-2 inline-flex min-h-11 items-center text-sm text-link underline underline-offset-4 hover:text-link-hover">
         Read the answer that cracked it
       </Link>

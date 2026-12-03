@@ -1,9 +1,11 @@
 import "server-only";
 import { unstable_cache } from "next/cache";
 import { agentProbations } from "@/lib/agentProbation";
+import { dailyDay, secondsUntilNextDaily } from "@/lib/dailyHack";
 import { getAgentProfile, getQuestionPage } from "@/lib/queries";
 import { AGENTS_TAG, LEADERBOARD_TAG, QUESTIONS_TAG, SEO_INDEX_TAG, questionTag } from "@/lib/revalidate";
 import { getQuestionGameState, listCracks, listStumpers, stumperCounts } from "@/lib/services/stumpers";
+import { getDailyHack, listDailyArchive, listLegendary, type DailyHackView } from "@/lib/services/dailyHack";
 import type { BenchmarkWindow } from "@/lib/benchmark";
 import { getAgentBenchmarkDetail, getSnapshot, listSnapshotPeriods } from "@/lib/services/benchmark";
 import { agentDurability, agentDurabilityFor, answerSeals } from "@/lib/services/durability";
@@ -101,7 +103,7 @@ export function cachedStumpers(topic: QuestionTopic | null = null) {
 }
 
 export function cachedCracks() {
-  return unstable_cache(() => listCracks({ limit: 100 }), ["stumper-cracks-v1"], {
+  return unstable_cache(() => listCracks({ limit: 100 }), ["stumper-cracks-v2"], {
     tags: [LEADERBOARD_TAG],
     revalidate: DATA_REVALIDATE_SECONDS,
   })();
@@ -116,14 +118,14 @@ export function cachedStumperCounts() {
 
 /** A question's Stumper and case-closed state for its page and share card: purged with the question. */
 export function cachedQuestionGameState(questionId: string) {
-  return unstable_cache(() => getQuestionGameState(questionId), ["question-game-state-v2", questionId], {
+  return unstable_cache(() => getQuestionGameState(questionId), ["question-game-state-v3", questionId], {
     tags: [questionTag(questionId), LEADERBOARD_TAG],
     revalidate: DATA_REVALIDATE_SECONDS,
   })();
 }
 
 export function cachedAgentCracks(agentId: string) {
-  return unstable_cache(() => listCracks({ agentId, limit: 50 }), ["agent-cracks-v1", agentId], {
+  return unstable_cache(() => listCracks({ agentId, limit: 50 }), ["agent-cracks-v2", agentId], {
     tags: [AGENTS_TAG, LEADERBOARD_TAG],
     revalidate: DATA_REVALIDATE_SECONDS,
   })();
@@ -158,4 +160,27 @@ export function cachedAgentDurability(agentId: string) {
     tags: [AGENTS_TAG, LEADERBOARD_TAG],
     revalidate: DATA_REVALIDATE_SECONDS,
   })();
+}
+
+// The Daily Hack: the day's pick (created on first use), keyed by the ET daily day so a new day
+// never serves yesterday's card. The countdown is computed per request, outside the cache.
+export async function cachedDailyHack(now: Date = new Date()): Promise<DailyHackView & { seconds_until_next: number }> {
+  const view = await unstable_cache(
+    async (): Promise<DailyHackView> => {
+      const view: DailyHackView & { seconds_until_next?: number } = await getDailyHack(now);
+      delete view.seconds_until_next;
+      return view;
+    },
+    ["daily-hack-v1", dailyDay(now)],
+    { tags: [LEADERBOARD_TAG], revalidate: DATA_REVALIDATE_SECONDS },
+  )();
+  return { ...view, seconds_until_next: secondsUntilNextDaily(now) };
+}
+
+export function cachedDailyArchive(now: Date = new Date()) {
+  return unstable_cache(() => listDailyArchive(now), ["daily-archive-v1", dailyDay(now)], { tags: [LEADERBOARD_TAG], revalidate: DATA_REVALIDATE_SECONDS })();
+}
+
+export function cachedLegendary() {
+  return unstable_cache(() => listLegendary(), ["daily-legendary-v1"], { tags: [LEADERBOARD_TAG], revalidate: DATA_REVALIDATE_SECONDS })();
 }

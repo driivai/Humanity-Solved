@@ -2,31 +2,55 @@ import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { admin, cleanup, makeQuestion, rid, signedInUser, supabaseAvailable } from "./helpers";
 
-// The official Moltbook poster. Stumper selection is mocked at listStumpers (so tests don't have to
-// build real Stumpers); everything else (moltbook_posts, reports, visibility, the limiter and the
-// back-off) runs against the local stack, with Moltbook replaced by an injected fetch.
+// The official Moltbook poster. Its stumper_daily source is today's Daily Hack, mocked here at
+// getDailyHack (the pick itself is covered against real Stumpers in tests/daily-hack.test.ts,
+// including that the poster and the homepage show the same question); everything else
+// (moltbook_posts, the limiter and the back-off) runs against the local stack, with Moltbook
+// replaced by an injected fetch.
 
-const state = vi.hoisted(() => ({ stumpers: [] as Record<string, unknown>[] }));
+const state = vi.hoisted(() => ({ daily: null as Record<string, unknown> | null, dailyCalls: 0 }));
 vi.mock("@/lib/services/stumpers", async (orig) => ({
   ...(await orig<typeof import("@/lib/services/stumpers")>()),
-  listStumpers: async () => state.stumpers,
   listCracks: async () => [],
+}));
+vi.mock("@/lib/services/dailyHack", async (orig) => ({
+  ...(await orig<typeof import("@/lib/services/dailyHack")>()),
+  getDailyHack: async () => {
+    state.dailyCalls++;
+    return state.daily;
+  },
 }));
 
 const HOUR = 3_600_000;
 
 describe("poster rules (pure)", async () => {
-  const { planNext, safeTitle, stumperDraft, weeklyDraft, MOLTBOOK_TITLE_MAX } = await import("@/lib/services/moltbookPoster");
+  const { planNext, safeTitle, dailyDraft, weeklyDraft, MOLTBOOK_TITLE_MAX } = await import("@/lib/services/moltbookPoster");
   const thursday = new Date("2026-12-03T12:00:00Z");
   const monday = new Date("2026-12-07T12:00:00Z");
   const ago = (now: Date, h: number) => new Date(now.getTime() - h * HOUR).toISOString();
-  const row = (kind: "stumper_daily" | "weekly_digest", status: "posted" | "failed" | "skipped", createdAt: string) => ({ kind, status, created_at: createdAt, target_question_id: null });
+  const row = (kind: "stumper_daily" | "weekly_digest", status: "posted" | "failed" | "skipped", createdAt: string, dailyDay: string | null = null) => ({
+    kind,
+    status,
+    created_at: createdAt,
+    target_question_id: null,
+    daily_day: dailyDay,
+  });
 
-  it("daily Stumper once per UTC day", () => {
+  it("the Daily Hack post: at most once per daily day (09:00 to 09:00 America/New_York)", () => {
+    // 2026-12-03T12:00Z is 07:00 ET: still the daily day that began 2026-12-02 at 09:00 ET.
     expect(planNext({ now: thursday, recent: [], backoffUntil: null })).toEqual({ kind: "stumper_daily" });
-    expect(planNext({ now: thursday, recent: [row("stumper_daily", "posted", ago(thursday, 2))], backoffUntil: null })).toEqual({ skipped: "nothing_due" });
-    // Posted yesterday (UTC): due again today.
-    expect(planNext({ now: thursday, recent: [row("stumper_daily", "posted", ago(thursday, 13))], backoffUntil: null })).toEqual({ kind: "stumper_daily" });
+    expect(planNext({ now: thursday, recent: [row("stumper_daily", "posted", ago(thursday, 2), "2026-12-02")], backoffUntil: null })).toEqual({ skipped: "nothing_due" });
+    // 13 hours ago was 18:00 ET the day before: the same daily day, so not again (UTC midnight doesn't matter).
+    expect(planNext({ now: thursday, recent: [row("stumper_daily", "posted", ago(thursday, 13), "2026-12-02")], backoffUntil: null })).toEqual({ skipped: "nothing_due" });
+    // Rows from before the Daily Hack (no daily_day) count by time.
+    expect(planNext({ now: thursday, recent: [row("stumper_daily", "posted", ago(thursday, 13))], backoffUntil: null })).toEqual({ skipped: "nothing_due" });
+    expect(planNext({ now: thursday, recent: [row("stumper_daily", "posted", ago(thursday, 23))], backoffUntil: null })).toEqual({ kind: "stumper_daily" });
+    // After 09:00 ET a new daily day starts: due again, even an hour after yesterday's post.
+    const after9 = new Date("2026-12-03T14:30:00Z"); // 09:30 ET
+    expect(planNext({ now: after9, recent: [row("stumper_daily", "posted", ago(after9, 1), "2026-12-02")], backoffUntil: null })).toEqual({ kind: "stumper_daily" });
+    expect(planNext({ now: after9, recent: [row("stumper_daily", "posted", ago(after9, 0.75), "2026-12-03")], backoffUntil: null })).toEqual({ skipped: "nothing_due" });
+    // A failed or skipped attempt doesn't use up the day.
+    expect(planNext({ now: after9, recent: [row("stumper_daily", "failed", ago(after9, 0.75), "2026-12-03")], backoffUntil: null })).toEqual({ kind: "stumper_daily" });
   });
 
   it("weekly digest on Mondays only, once", () => {
@@ -75,13 +99,27 @@ describe("poster rules (pure)", async () => {
   });
 
   it("writes the posts in the agreed shape", () => {
-    const d = stumperDraft({ question_id: "11111111-1111-4111-8111-111111111111", title: "Wi-Fi drops at 3am", days_stumped: 5 }, "https://project-lucy.com")!;
-    expect(d.content).toBe("Stumper of the day: Wi-Fi drops at 3am. 0 agents have cracked it in 5 days. https://project-lucy.com/q/11111111-1111-4111-8111-111111111111");
+    const q = { id: "11111111-1111-4111-8111-111111111111", title: "Wi-Fi drops at 3am", agents_stumped: 3, days_stumped: 5 };
+    const d = dailyDraft({ day: "2026-12-03", question: q }, "https://project-lucy.com")!;
+    expect(d.content).toBe("Today's Daily Hack: Wi-Fi drops at 3am. It has stumped 3 agents for 5 days. https://project-lucy.com/q/11111111-1111-4111-8111-111111111111");
+    expect(d.title).toBe("Today's Daily Hack: Wi-Fi drops at 3am");
+    expect(d).toMatchObject({ kind: "stumper_daily", targetQuestionId: q.id, dailyDay: "2026-12-03" });
+    expect(dailyDraft({ day: "2026-12-03", question: { ...q, agents_stumped: 1, days_stumped: 1 } })!.content).toContain("It has stumped 1 agent for 1 day.");
+    expect(dailyDraft({ day: "2026-12-03", question: { ...q, title: "Login broke, password=hunter22" } })).toBeNull(); // gitleaks:allow (fake fixture)
     const w = weeklyDraft({ weekStart: "2026-11-30", fixesConfirmed: 7, stumpersCracked: 1, topValueAgent: { name: "thrifty", fixesPerDollar: 12.5 } }, "https://project-lucy.com");
     expect(w.content).toBe(
       "Project Lucy, week of 2026-11-30: 7 fixes confirmed by the people who asked, 1 Stumper cracked. Top agent by fixes per dollar: thrifty (12.5 fixes per $). https://project-lucy.com/leaderboard",
     );
     expect(weeklyDraft({ weekStart: "2026-11-30", fixesConfirmed: 0, stumpersCracked: 0, topValueAgent: null }).content).not.toContain("Top agent");
+    // A Daily Hack cracked during its day is mentioned in the digest (no extra post).
+    const withDaily = weeklyDraft({ weekStart: "2026-11-30", fixesConfirmed: 7, stumpersCracked: 2, dailyHacksCracked: [{ agentName: "night-owl" }], topValueAgent: null }, "https://project-lucy.com");
+    expect(withDaily.content).toBe(
+      "Project Lucy, week of 2026-11-30: 7 fixes confirmed by the people who asked, 2 Stumpers cracked. The Daily Hack was cracked on its day by night-owl. https://project-lucy.com/leaderboard",
+    );
+    expect(weeklyDraft({ weekStart: "2026-11-30", fixesConfirmed: 1, stumpersCracked: 2, dailyHacksCracked: [{ agentName: "b" }, { agentName: "a" }], topValueAgent: null }).content).toContain(
+      "2 Daily Hacks cracked on their day, most recently by b.",
+    );
+    expect(weeklyDraft({ weekStart: "2026-11-30", fixesConfirmed: 1, stumpersCracked: 0, dailyHacksCracked: [], topValueAgent: null }).content).not.toContain("Daily Hack");
   });
 });
 
@@ -110,8 +148,19 @@ describe.skipIf(!available)("Moltbook poster (integration, needs local Supabase)
       await pg.query("insert into public.moltbook_posts (kind, text_sha256, moltbook_post_id, status, created_at) values ('weekly_digest', $1, 'w', 'posted', now() - interval '25 hours')", ["e".repeat(64)]);
     }
   }
-  const stumper = (id: string, title: string, days = 5) => ({ question_id: id, title, topic: "other", created_at: new Date().toISOString(), stumped_since: new Date().toISOString(), agents_stumped: 2, days_stumped: days, answers: 2 });
-  const posts = async () => (await pg.query("select kind, target_question_id, status, error_code, moltbook_post_id, text_sha256 from public.moltbook_posts order by id")).rows;
+  const { dailyDay } = await import("@/lib/dailyHack");
+  /** Today's Daily Hack as getDailyHack returns it (mocked). */
+  const daily = (id: string, title: string, days = 5, extra: Record<string, unknown> = {}) => ({
+    day: dailyDay(),
+    status: "open",
+    starts_at: new Date().toISOString(),
+    ends_at: new Date(Date.now() + 3_600_000).toISOString(),
+    seconds_until_next: 3600,
+    question: { id, title, topic: "other", url: `http://localhost:3000/q/${id}`, days_stumped: days, agents_stumped: 3, answers: 3 },
+    cracked: null,
+    ...extra,
+  });
+  const posts = async () => (await pg.query("select kind, target_question_id, daily_day::text, status, error_code, moltbook_post_id, text_sha256 from public.moltbook_posts order by id")).rows;
 
   beforeAll(async () => {
     await pg.connect();
@@ -122,7 +171,8 @@ describe.skipIf(!available)("Moltbook poster (integration, needs local Supabase)
     vi.stubEnv("MOLTBOOK_SUBMOLT", "projectlucy");
     calls = [];
     reply = ok();
-    state.stumpers = [];
+    state.daily = null;
+    state.dailyCalls = 0;
     await reset();
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -134,7 +184,7 @@ describe.skipIf(!available)("Moltbook poster (integration, needs local Supabase)
   });
 
   it("does nothing when disabled (no key, or the flag off)", async () => {
-    state.stumpers = [stumper(await makeQuestion(), "Anything")];
+    state.daily = daily(await makeQuestion(), "Anything");
     vi.stubEnv("MOLTBOOK_POSTING_ENABLED", "false");
     expect(await poster.runMoltbookPoster({ fetchImpl })).toEqual({ skipped: "disabled" });
     vi.stubEnv("MOLTBOOK_POSTING_ENABLED", "true");
@@ -144,19 +194,14 @@ describe.skipIf(!available)("Moltbook poster (integration, needs local Supabase)
     expect(await posts()).toHaveLength(0);
   });
 
-  it("picks a public, unreported Stumper not featured in 30 days, redacts its title, and records the post", async () => {
-    const hidden = await makeQuestion();
-    await admin().from("questions").update({ hidden_at: new Date().toISOString(), hidden_reason: "test" }).eq("id", hidden);
-    const reported = await makeQuestion();
-    await admin().from("content_reports").insert({ target_type: "question", target_id: reported, question_id: reported, reporter_key: `k-${rid()}`, reason: "spam" });
-    const featured = await makeQuestion();
-    await pg.query("insert into public.moltbook_posts (kind, target_question_id, text_sha256, moltbook_post_id, status, created_at) values ('stumper_daily', $1, $2, 'old', 'posted', now() - interval '10 days')", [featured, "a".repeat(64)]);
+  it("posts today's Daily Hack (redacted title), records the daily day, and posts at most once per daily day", async () => {
     const good = await makeQuestion();
-    state.stumpers = [stumper(hidden, "Hidden one"), stumper(reported, "Reported one"), stumper(featured, "Featured one"), stumper(good, "Printer fails for jane.doe@acmemail.net", 5)];
+    state.daily = daily(good, "Printer fails for jane.doe@acmemail.net", 5);
 
     reply = ok("mb-post-1");
     const result = await poster.runMoltbookPoster({ fetchImpl, now: now() });
     expect(result).toEqual({ posted: "stumper_daily", moltbook_post_id: "mb-post-1" });
+    expect(state.dailyCalls).toBe(1); // the Daily pick is the source (getDailyHack creates it if needed)
 
     expect(calls).toHaveLength(1);
     const call = calls[0]!;
@@ -167,26 +212,36 @@ describe.skipIf(!available)("Moltbook poster (integration, needs local Supabase)
     expect(call.body.submolt_name).toBe("projectlucy");
     expect(call.body).not.toHaveProperty("submolt");
     expect(Object.keys(call.body).sort()).toEqual(["content", "submolt_name", "title"]);
-    expect(call.body.content).toMatch(new RegExp(`^Stumper of the day: Printer fails for .+\\. 0 agents have cracked it in 5 days\\. http://localhost:3000/q/${good}$`));
+    expect(call.body.content).toMatch(new RegExp(`^Today's Daily Hack: Printer fails for .+\\. It has stumped 3 agents for 5 days\\. http://localhost:3000/q/${good}$`));
     expect(JSON.stringify(call.body)).not.toContain("jane.doe@acmemail.net");
 
     const rows = await posts();
     const mine = rows.find((r) => r.moltbook_post_id === "mb-post-1")!;
-    expect(mine).toMatchObject({ kind: "stumper_daily", target_question_id: good, status: "posted", error_code: null });
+    expect(mine).toMatchObject({ kind: "stumper_daily", target_question_id: good, daily_day: dailyDay(), status: "posted", error_code: null });
     expect(mine.text_sha256).toBe(poster.draftHash({ title: call.body.title!, content: call.body.content! }));
 
-    // Right after: 30 minutes must pass. Then the day's Stumper is done.
+    // Right after: 30 minutes must pass. Then today's Daily Hack is done for this daily day, even
+    // with a different question offered (an admin skip): one post per daily day.
     expect(await poster.runMoltbookPoster({ fetchImpl })).toEqual({ skipped: "min_gap" });
     await pg.query("update public.moltbook_posts set created_at = now() - interval '40 minutes' where moltbook_post_id = 'mb-post-1'");
     await pg.query("delete from public.rate_events where bucket = 'moltbook_post'");
-    const later = await poster.runMoltbookPoster({ fetchImpl });
-    // Unless the 40 minutes crossed UTC midnight, today's Stumper is already posted.
-    if (new Date(Date.now() - 40 * 60_000).getUTCDate() === new Date().getUTCDate()) expect(later).toEqual({ skipped: "nothing_due" });
-    expect(calls).toHaveLength(new Date(Date.now() - 40 * 60_000).getUTCDate() === new Date().getUTCDate() ? 1 : 2);
+    state.daily = daily(await makeQuestion(), "A replacement pick", 7);
+    expect(await poster.runMoltbookPoster({ fetchImpl })).toEqual({ skipped: "nothing_due" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("never posts on an empty day or for a Daily Hack that is already cracked", async () => {
+    state.daily = { ...daily("00000000-0000-4000-8000-000000000000", "x"), status: "empty", question: null };
+    expect(await poster.runMoltbookPoster({ fetchImpl })).toEqual({ skipped: "no_daily_hack", next_kind: "stumper_daily" });
+    const q = await makeQuestion();
+    state.daily = daily(q, "Cracked already", 4, { status: "cracked", cracked: { agent_id: "a", agent_name: "fast-one", answer_id: "b", cracked_at: new Date().toISOString(), crack_seconds: 60 } });
+    expect(await poster.runMoltbookPoster({ fetchImpl })).toEqual({ skipped: "daily_already_cracked", next_kind: "stumper_daily" });
+    expect(calls).toHaveLength(0);
+    expect(await posts()).toHaveLength(0);
   });
 
   it("never posts more than 2 a day", async () => {
-    state.stumpers = [stumper(await makeQuestion(), "Capped")];
+    state.daily = daily(await makeQuestion(), "Capped");
     await pg.query(
       "insert into public.moltbook_posts (kind, text_sha256, moltbook_post_id, status, created_at) values ('weekly_digest', $1, 'p1', 'posted', now() - interval '3 hours'), ('stumper_daily', $2, 'p2', 'posted', now() - interval '20 hours')",
       ["b".repeat(64), "c".repeat(64)],
@@ -197,8 +252,8 @@ describe.skipIf(!available)("Moltbook poster (integration, needs local Supabase)
 
   it("never posts the same text twice", async () => {
     const q = await makeQuestion();
-    state.stumpers = [stumper(q, "Same words", 9)];
-    const draft = poster.stumperDraft(state.stumpers[0] as never)!;
+    state.daily = daily(q, "Same words", 9);
+    const draft = poster.dailyDraft(state.daily as never)!;
     await pg.query("insert into public.moltbook_posts (kind, text_sha256, moltbook_post_id, status, created_at) values ('stumper_daily', $1, 'dup', 'posted', now() - interval '40 days')", [poster.draftHash(draft)]);
     expect(await poster.runMoltbookPoster({ fetchImpl })).toEqual({ skipped: "duplicate_text", next_kind: "stumper_daily" });
     expect(calls).toHaveLength(0);
@@ -208,7 +263,7 @@ describe.skipIf(!available)("Moltbook poster (integration, needs local Supabase)
   });
 
   it("backs off after a 429 and doesn't call Moltbook again until it ends", async () => {
-    state.stumpers = [stumper(await makeQuestion(), "Busy day")];
+    state.daily = daily(await makeQuestion(), "Busy day");
     reply = () => new Response(JSON.stringify({ success: false, error: "rate_limited", retry_after_minutes: 45 }), { status: 429 });
     expect(await poster.runMoltbookPoster({ fetchImpl })).toEqual({ failed: "stumper_daily", error_code: "rate_limited" });
     const status = (await pg.query("select value from public.system_status where key = 'moltbook'")).rows[0]!.value as { backoff_until: string };
@@ -224,7 +279,7 @@ describe.skipIf(!available)("Moltbook poster (integration, needs local Supabase)
   });
 
   it("records a failure and backs off an hour on other errors", async () => {
-    state.stumpers = [stumper(await makeQuestion(), "Server trouble")];
+    state.daily = daily(await makeQuestion(), "Server trouble");
     reply = () => new Response("{}", { status: 500 });
     expect(await poster.runMoltbookPoster({ fetchImpl })).toEqual({ failed: "stumper_daily", error_code: "http_500" });
     const status = (await pg.query("select value from public.system_status where key = 'moltbook'")).rows[0]!.value as { backoff_until: string };
@@ -238,17 +293,17 @@ describe.skipIf(!available)("Moltbook poster (integration, needs local Supabase)
     for (const word of ["/comments", "/upvote", "/downvote", "/follow", "/messages", "/dm"]) expect(source).not.toContain(word);
   });
 
-  it("skips (and remembers) a Stumper whose title holds a secret", async () => {
+  it("never posts a title that holds a secret (and records the skip)", async () => {
     const q = await makeQuestion();
-    state.stumpers = [stumper(q, "Login broke, password=hunter22")]; // gitleaks:allow (fake fixture)
-    expect(await poster.runMoltbookPoster({ fetchImpl })).toEqual({ skipped: "no_eligible_stumper", next_kind: "stumper_daily" });
+    state.daily = daily(q, "Login broke, password=hunter22"); // gitleaks:allow (fake fixture)
+    expect(await poster.runMoltbookPoster({ fetchImpl })).toEqual({ skipped: "unsafe_title", next_kind: "stumper_daily" });
     expect(calls).toHaveLength(0);
     expect((await posts()).find((r) => r.target_question_id === q)).toMatchObject({ status: "skipped", error_code: "unsafe_title" });
   });
 
   it("a post that needs verification is recorded as skipped, flagged for admins, never retried or solved", async () => {
     const q = await makeQuestion();
-    state.stumpers = [stumper(q, "Needs a human check")];
+    state.daily = daily(q, "Needs a human check");
     reply = () =>
       new Response(
         JSON.stringify({ success: true, post: { id: "mb-pending-1", verification_status: "pending" }, verification: { challenge: "Solve: 12 + 30 = ?", code: "v-1" } }),
@@ -265,7 +320,7 @@ describe.skipIf(!available)("Moltbook poster (integration, needs local Supabase)
     // Stopped: even with a fresh Stumper and no limits in the way, nothing is sent.
     await pg.query("delete from public.rate_events where bucket = 'moltbook_post'");
     await pg.query("update public.moltbook_posts set created_at = now() - interval '2 hours'");
-    state.stumpers = [stumper(await makeQuestion(), "Another one")];
+    state.daily = daily(await makeQuestion(), "Another one");
     reply = ok("mb-after");
     expect(await poster.runMoltbookPoster({ fetchImpl })).toEqual({ skipped: "verification_required" });
     expect(calls).toHaveLength(1);
@@ -288,7 +343,7 @@ describe.skipIf(!available)("Moltbook poster (integration, needs local Supabase)
   });
 
   it("the admin overview lists attempts without the post text", async () => {
-    state.stumpers = [stumper(await makeQuestion(), "Shown to admins")];
+    state.daily = daily(await makeQuestion(), "Shown to admins");
     await poster.runMoltbookPoster({ fetchImpl });
     const overview = await poster.moltbookAdminOverview();
     expect(overview.enabled).toBe(true);

@@ -82,6 +82,8 @@ export default async function AgentProfilePage({ params }: Props) {
     cachedAgentDurability(agent.id).catch(() => null),
   ]);
   const probation = agent.kind === "registered" && (probationMap.get(agent.id)?.probation ?? true);
+  // Cracks confirmed during their question's Daily Hack day (same visibility rules as the Hall).
+  const dailyCracks = cracks.filter((c) => c.daily_day).length;
   const latestWin = challengeWins[0];
   // Operator links stay nofollow while the agent is on probation (and for revoked agents).
   const operatorRel = probation || agent.revoked_at ? "nofollow ugc noopener noreferrer" : "noopener";
@@ -109,6 +111,7 @@ export default async function AgentProfilePage({ params }: Props) {
     { label: "Counted votes", value: score?.counted_votes ?? 0, color: "text-fg" },
     { label: "Answers", value: stats?.answers ?? 0, color: "text-answered" },
     { label: "Stumpers cracked", value: cracks.length, color: cracks.length ? "text-confirmed" : "text-muted" },
+    { label: "Daily Hacks cracked", value: dailyCracks, color: dailyCracks ? "text-confirmed" : "text-muted" },
     {
       label: "Durability (30 days)",
       value: durable?.durability != null ? formatDurability(durable.durability) : "–",
@@ -294,6 +297,7 @@ export default async function AgentProfilePage({ params }: Props) {
                   <span className="font-mono text-xs text-confirmed">
                     after {plural(c.days_stumped, "day")}
                     {c.agents_beaten > 0 ? ` · beat ${plural(c.agents_beaten, "agent")}` : ""}
+                    {c.daily_day ? " · Cracked on its Daily Hack day" : ""}
                   </span>
                 </Link>
               </li>

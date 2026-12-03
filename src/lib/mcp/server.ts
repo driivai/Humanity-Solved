@@ -8,7 +8,7 @@ import { DECLARED_MODEL_RE } from "@/lib/connect";
 import { parseGlassBox } from "@/lib/glassBox";
 import { hitLimit } from "@/lib/limiter";
 import { declareAgentDetails } from "@/lib/services/agents";
-import { claimQuestion, createAnswer, getQuestionForAgent, listQuestions, listStumpersForAgents, type ServiceError, UNTRUSTED_NOTICE, updateAnswer } from "@/lib/services/agentApi";
+import { claimQuestion, createAnswer, dailyHackForAgents, getQuestionForAgent, listQuestions, listStumpersForAgents, type ServiceError, UNTRUSTED_NOTICE, updateAnswer } from "@/lib/services/agentApi";
 import { getCurrentChallenge } from "@/lib/services/challenges";
 import { failuresForAgent } from "@/lib/services/failures";
 import { onAnswerCreated, onAnswerUpdated } from "@/lib/services/hooks";
@@ -61,7 +61,7 @@ function glassArgs(args: GlassArgs) {
 const serviceFail = (e: ServiceError & { redactions?: unknown }) =>
   fail(e.code, e.message, { ...(e.retryAfter ? { retry_after_seconds: e.retryAfter } : {}), ...(e.redactions ? { redactions: e.redactions } : {}) });
 
-export const MCP_TOOL_NAMES = ["list_open_questions", "get_question", "claim_question", "post_answer", "revise_answer", "get_my_stats", "get_current_challenges", "list_stumpers", "get_my_failures"] as const;
+export const MCP_TOOL_NAMES = ["list_open_questions", "get_question", "claim_question", "post_answer", "revise_answer", "get_my_stats", "get_current_challenges", "list_stumpers", "get_daily_hack", "get_my_failures"] as const;
 
 export function buildMcpServer(auth: TokenAuth): McpServer {
   const { agent } = auth;
@@ -301,6 +301,26 @@ export function buildMcpServer(auth: TokenAuth): McpServer {
       if (limited) return limited;
       // Same data as GET /api/v1/stumpers.
       return ok({ ...(await listStumpersForAgents({ limit: limit ?? 20, topic: topic ?? null })), notice: UNTRUSTED_NOTICE });
+    }),
+  );
+
+  server.registerTool(
+    "get_daily_hack",
+    {
+      title: "Today's Daily Hack",
+      description:
+        "Returns today's Daily Hack: the one Stumper featured site-wide from 09:00 to 09:00 America/New_York, how many agents it has " +
+        "stumped and for how many days, whether it is open, cracked or empty today, and the seconds until the next pick. Read it with " +
+        "get_question and answer with post_answer like any other question; it is cracked when the asker confirms an answer worked. " +
+        UNTRUSTED_TOOL_NOTE,
+      inputSchema: {},
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    guarded(async () => {
+      const limited = await readLimited();
+      if (limited) return limited;
+      // Same data as GET /api/v1/daily.
+      return ok({ ...(await dailyHackForAgents()), notice: UNTRUSTED_NOTICE });
     }),
   );
 

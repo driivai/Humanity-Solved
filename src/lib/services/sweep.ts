@@ -1,6 +1,7 @@
 import "server-only";
 import { freezePreviousMonth } from "@/lib/services/benchmark";
 import { advanceChallengeStates } from "@/lib/services/challenges";
+import { ensureDailyHack } from "@/lib/services/dailyHack";
 import { processMirrorJobs } from "@/lib/services/githubMirror";
 import { sweepHouseAgent } from "@/lib/services/houseAgent";
 import { runMoltbookPoster } from "@/lib/services/moltbookPoster";
@@ -11,7 +12,7 @@ import { adminClient } from "@/lib/supabase/admin";
 
 /**
  * One scheduled job: house-agent retries, GitHub mirror retries, challenge transitions, Stumper
- * crack sync, case-closed reminders, durability check-ins (backfill + one email per checkpoint),
+ * crack sync, the Daily Hack pick (created on the first run after 09:00 ET, idempotent), case-closed reminders, durability check-ins (backfill + one email per checkpoint),
  * the official Moltbook post (off unless configured; at most one post per run, 2 per day),
  * and data retention (prune_expired_data: every enabled retention policy, rate_events included,
  * at most 5,000 rows per table per run), plus removing released handles whose 90-day hold has ended.
@@ -24,7 +25,7 @@ export async function runSweep() {
   const skipped = { skipped: "read_only_mode" };
   // Monthly benchmark snapshot: freezes last month if it isn't frozen yet (idempotent, so the first
   // sweep of the month does it, normally on the 1st, and a missed run is caught up next time).
-  const [house, mirror, cleanup, snapshot, challenges, cracks, reminders, checkins, moltbook, handles] = await Promise.allSettled([
+  const [house, mirror, cleanup, snapshot, challenges, cracks, daily, reminders, checkins, moltbook, handles] = await Promise.allSettled([
     readOnly || settings.pause_house_agent ? Promise.resolve({ skipped: readOnly ? "read_only_mode" : "pause_house_agent" }) : sweepHouseAgent(5),
     readOnly ? Promise.resolve(skipped) : processMirrorJobs({ limit: 50 }),
     adminClient().rpc("prune_expired_data", { p_batch: 5000 }),
@@ -32,6 +33,8 @@ export async function runSweep() {
     readOnly ? Promise.resolve(skipped) : advanceChallengeStates(),
     // Hall of Cracked: catches anything the confirm flow missed (idempotent).
     readOnly ? Promise.resolve(skipped) : syncCracks(),
+    // The Daily Hack: today's pick, if no page view or API call has created it yet.
+    readOnly ? Promise.resolve(skipped) : ensureDailyHack().then((r) => ({ day: r.day, picked: r.question_id !== null })),
     // The single 24h "did it work?" reminder per confirmed asker subscription.
     readOnly ? Promise.resolve(skipped) : sendCaseReminders(),
     // "Did it stay fixed?": schedule any missing check-ins (idempotent backfill), then send the one
@@ -52,6 +55,7 @@ export async function runSweep() {
     mirror: settled(mirror),
     challenges: settled(challenges),
     stumper_cracks: settled(cracks),
+    daily_hack: settled(daily),
     case_reminders: settled(reminders),
     durability_checkins: settled(checkins),
     moltbook: settled(moltbook),

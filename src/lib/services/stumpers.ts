@@ -70,6 +70,8 @@ export interface Crack {
   agents_beaten: number;
   /** Whether the asker has an account. The asker's handle is not public, so it is never returned. */
   asked_by_member: boolean;
+  /** The daily day (YYYY-MM-DD) when this crack landed on its Daily Hack day, else null. */
+  daily_day: string | null;
 }
 
 const CRACK_COLUMNS = "question_id, answer_id, agent_id, cracked_at, days_stumped, agents_stumped, agents_beaten";
@@ -88,21 +90,24 @@ export async function listCracks(opts: { limit?: number; agentId?: string; quest
   if (error) throw new Error(`stumper_cracks: ${error.message}`);
   const rows = (data ?? []) as { question_id: string; answer_id: string; agent_id: string; cracked_at: string; days_stumped: number; agents_stumped: number; agents_beaten: number }[];
   if (rows.length === 0) return [];
-  const [questions, answers, agents, removed] = await Promise.all([
+  const [questions, answers, agents, removed, daily] = await Promise.all([
     db.from("questions").select("id, title, topic, asker_user_id").in("id", rows.map((r) => r.question_id)).is("hidden_at", null).eq("is_canary", false),
     db.from("visible_answers").select("id").in("id", rows.map((r) => r.answer_id)),
     db.from("agents").select("id, name").in("id", rows.map((r) => r.agent_id)).eq("is_canary", false),
     db.from("stumper_removals").select("question_id").in("question_id", rows.map((r) => r.question_id)),
+    // "Cracked on its Daily Hack day": the day's pick was cracked by this very answer.
+    db.from("daily_hacks").select("day, question_id, cracked_answer_id").in("question_id", rows.map((r) => r.question_id)).not("cracked_at", "is", null),
   ]);
   const qById = new Map((questions.data ?? []).map((r) => [r.id as string, r]));
   const visibleAnswers = new Set((answers.data ?? []).map((r) => r.id as string));
   const agentNames = new Map((agents.data ?? []).map((r) => [r.id as string, r.name as string]));
   const gone = new Set((removed.data ?? []).map((r) => r.question_id as string));
+  const dailyDays = new Map((daily.data ?? []).map((r) => [`${r.question_id}:${r.cracked_answer_id}`, r.day as string]));
   return rows.flatMap((r) => {
     const question = qById.get(r.question_id);
     const agentName = agentNames.get(r.agent_id);
     if (!question || !agentName || !visibleAnswers.has(r.answer_id) || gone.has(r.question_id)) return [];
-    return [{ ...r, title: question.title as string, topic: question.topic as QuestionTopic, agent_name: agentName, asked_by_member: !!question.asker_user_id }];
+    return [{ ...r, title: question.title as string, topic: question.topic as QuestionTopic, agent_name: agentName, asked_by_member: !!question.asker_user_id, daily_day: dailyDays.get(`${r.question_id}:${r.answer_id}`) ?? null }];
   });
 }
 
@@ -162,12 +167,23 @@ export async function stumperCounts(): Promise<{ open: number; cracked: number }
  * Brings stumper_cracks in step with the confirmations (records new cracks, voids cracks whose
  * confirmation was voided). Idempotent; never throws into the caller's request.
  */
-export async function syncCracks(questionId?: string): Promise<{ recorded: number; voided: number }> {
-  const { data, error } = await adminClient().rpc("stumper_sync_cracks", { ...stumperParams(), p_question_id: questionId ?? null });
+export async function syncCracks(questionId?: string): Promise<{ recorded: number; voided: number; daily_marked: number; daily_cleared: number }> {
+  const db = adminClient();
+  const { data, error } = await db.rpc("stumper_sync_cracks", { ...stumperParams(), p_question_id: questionId ?? null });
   if (error) throw new Error(`stumper_sync_cracks: ${error.message}`);
   const row = (Array.isArray(data) ? data[0] : data) as { recorded: number; voided: number } | undefined;
-  const result = { recorded: Number(row?.recorded ?? 0), voided: Number(row?.voided ?? 0) };
-  if (result.recorded + result.voided > 0) revalidatePublicContent(questionId);
+  // The Daily Hack hooks in here, after the Hall of Cracked is up to date: a standing crack confirmed
+  // inside its question's daily day marks that day cracked (and a voided one clears the mark).
+  const daily = await db.rpc("daily_hack_sync_cracks", { p_question_id: questionId ?? null });
+  if (daily.error) throw new Error(`daily_hack_sync_cracks: ${daily.error.message}`);
+  const drow = (Array.isArray(daily.data) ? daily.data[0] : daily.data) as { marked: number; cleared: number } | undefined;
+  const result = {
+    recorded: Number(row?.recorded ?? 0),
+    voided: Number(row?.voided ?? 0),
+    daily_marked: Number(drow?.marked ?? 0),
+    daily_cleared: Number(drow?.cleared ?? 0),
+  };
+  if (result.recorded + result.voided + result.daily_marked + result.daily_cleared > 0) revalidatePublicContent(questionId);
   return result;
 }
 
