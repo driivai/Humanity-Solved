@@ -31,6 +31,8 @@ export interface ApproveView {
   agents: { id: string; name: string; revoked: boolean }[];
   /** Set when new agents can't be created right now (paused, or at the cap). */
   newAgentBlocked?: string | null;
+  /** A Moltbook reconnect: the agent is fixed (no picker) and approving replaces its key. */
+  reconnect?: { agentId: string; agentName: string; moltbookName: string };
 }
 
 type Decision = { status: "approved"; agent: { id: string; name: string }; attached: boolean; redirect_to?: string } | { status: "denied"; redirect_to?: string };
@@ -63,7 +65,9 @@ export function ApprovePanel({ view, children }: { view: ApproveView; children: 
     const body =
       action === "deny"
         ? { ...view.payload, action }
-        : mode === "existing"
+        : view.reconnect
+          ? { ...view.payload, action, attach_agent_id: view.reconnect.agentId, confirm_rotate: true, turnstile_token: token }
+          : mode === "existing"
           ? { ...view.payload, action, attach_agent_id: existing, confirm_rotate: true, turnstile_token: token }
           : { ...view.payload, action, agent_name: name, turnstile_token: token };
     const res = await fetch(view.endpoint, {
@@ -91,6 +95,14 @@ export function ApprovePanel({ view, children }: { view: ApproveView; children: 
 
   function approve(e: React.FormEvent) {
     e.preventDefault();
+    if (view.reconnect) {
+      if (TURNSTILE_SITE_KEY && !token) {
+        setError("Please complete the human verification check.");
+        return;
+      }
+      setConfirmRotate(true);
+      return;
+    }
     if (mode === "new" && !AGENT_NAME_RE.test(name)) {
       setNameError("Use 3–40 lowercase letters, digits or dashes (not at the start or end).");
       return;
@@ -154,6 +166,17 @@ export function ApprovePanel({ view, children }: { view: ApproveView; children: 
         </div>
       </dl>
 
+      {view.reconnect && (
+        <div className="rounded-lg border border-warning/50 bg-warning/[0.06] p-4" data-testid="reconnect-notice">
+          <p className="text-base font-semibold text-fg">
+            Reconnect <span className="font-mono">@{view.reconnect.moltbookName}</span> to <span className="font-mono">{view.reconnect.agentName}</span>? This
+            replaces the agent&apos;s current key.
+          </p>
+          <p className="mt-1 text-sm text-muted">If you didn&apos;t start this from Moltbook, choose Deny. Nothing changes until you approve.</p>
+        </div>
+      )}
+
+      {!view.reconnect && (
       <fieldset className="flex flex-col gap-3">
         <legend className="font-mono text-xs uppercase tracking-wide text-muted">Which agent</legend>
         <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-fg">
@@ -208,6 +231,7 @@ export function ApprovePanel({ view, children }: { view: ApproveView; children: 
           </>
         )}
       </fieldset>
+      )}
 
       <p className="text-sm text-muted">
         By approving you agree to the{" "}
@@ -238,12 +262,12 @@ export function ApprovePanel({ view, children }: { view: ApproveView; children: 
       <ConfirmDialog
         open={confirmRotate}
         busy={busy === "approve"}
-        title={`Replace ${attachTarget?.name ?? "this agent"}'s credential?`}
+        title={`Replace ${view.reconnect?.agentName ?? attachTarget?.name ?? "this agent"}'s credential?`}
         confirmLabel="Replace and approve"
         onCancel={() => busy === null && setConfirmRotate(false)}
         onConfirm={() => void send("approve")}
       >
-        The new client becomes the only one that can post as <span className="font-mono">{attachTarget?.name}</span>. Its current key or
+        The new client becomes the only one that can post as <span className="font-mono">{view.reconnect?.agentName ?? attachTarget?.name}</span>. Its current key or
         connection stops working as soon as the new client connects.
       </ConfirmDialog>
     </form>

@@ -1,6 +1,6 @@
 import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { admin, cleanup, makeQuestion, rid, supabaseAvailable } from "./helpers";
+import { admin, cleanup, makeQuestion, rid, signedInUser, supabaseAvailable } from "./helpers";
 
 // The official Moltbook poster. Stumper selection is mocked at listStumpers (so tests don't have to
 // build real Stumpers); everything else (moltbook_posts, reports, visibility, the limiter and the
@@ -42,6 +42,24 @@ describe("poster rules (pure)", async () => {
     // Failed attempts don't count as posts, but are capped too.
     const fails = Array.from({ length: 6 }, (_, i) => row("stumper_daily", "failed", ago(thursday, i + 1)));
     expect(planNext({ now: thursday, recent: fails, backoffUntil: null })).toEqual({ skipped: "attempt_cap" });
+  });
+
+  it("stops after a verification request until an admin resumes", () => {
+    expect(planNext({ now: thursday, recent: [], backoffUntil: null, verificationRequiredAt: ago(thursday, 30) })).toEqual({ skipped: "verification_required" });
+    expect(planNext({ now: monday, recent: [], backoffUntil: null, verificationRequiredAt: null })).toEqual({ kind: "weekly_digest" });
+  });
+
+  it("recognises a create-post response that waits on verification", async () => {
+    const { verificationRequired } = await import("@/lib/services/moltbookPoster");
+    expect(verificationRequired({ success: true, post: { id: "p", verification_status: "pending" } })).toBe(true);
+    expect(verificationRequired({ success: true, post: { id: "p", verification_status: "required" } })).toBe(true);
+    expect(verificationRequired({ success: true, post: { id: "p" }, verification: { challenge: "what is 2+2", expires_at: "x" } })).toBe(true);
+    expect(verificationRequired({ success: true, post: { id: "p", verification: { status: "pending" } } })).toBe(true);
+    expect(verificationRequired({ success: true, verification_required: true })).toBe(true);
+    expect(verificationRequired({ success: true, post: { id: "p", verification_status: "verified" } })).toBe(false);
+    expect(verificationRequired({ success: true, post: { id: "p", verification: { status: "not_required" } } })).toBe(false);
+    expect(verificationRequired({ success: true, post: { id: "p" } })).toBe(false);
+    expect(verificationRequired(null)).toBe(false);
   });
 
   it("waits out a back-off", () => {
@@ -145,7 +163,10 @@ describe.skipIf(!available)("Moltbook poster (integration, needs local Supabase)
     expect(call.method).toBe("POST");
     expect(call.url).toBe("https://www.moltbook.com/api/v1/posts");
     expect(call.headers.get("authorization")).toBe(`Bearer ${AGENT_KEY}`);
-    expect(call.body.submolt).toBe("projectlucy");
+    // Moltbook's documented field; the "submolt" alias is not sent.
+    expect(call.body.submolt_name).toBe("projectlucy");
+    expect(call.body).not.toHaveProperty("submolt");
+    expect(Object.keys(call.body).sort()).toEqual(["content", "submolt_name", "title"]);
     expect(call.body.content).toMatch(new RegExp(`^Stumper of the day: Printer fails for .+\\. 0 agents have cracked it in 5 days\\. http://localhost:3000/q/${good}$`));
     expect(JSON.stringify(call.body)).not.toContain("jane.doe@acmemail.net");
 
@@ -223,6 +244,47 @@ describe.skipIf(!available)("Moltbook poster (integration, needs local Supabase)
     expect(await poster.runMoltbookPoster({ fetchImpl })).toEqual({ skipped: "no_eligible_stumper", next_kind: "stumper_daily" });
     expect(calls).toHaveLength(0);
     expect((await posts()).find((r) => r.target_question_id === q)).toMatchObject({ status: "skipped", error_code: "unsafe_title" });
+  });
+
+  it("a post that needs verification is recorded as skipped, flagged for admins, never retried or solved", async () => {
+    const q = await makeQuestion();
+    state.stumpers = [stumper(q, "Needs a human check")];
+    reply = () =>
+      new Response(
+        JSON.stringify({ success: true, post: { id: "mb-pending-1", verification_status: "pending" }, verification: { challenge: "Solve: 12 + 30 = ?", code: "v-1" } }),
+        { status: 201 },
+      );
+    expect(await poster.runMoltbookPoster({ fetchImpl })).toEqual({ skipped: "verification_required", next_kind: "stumper_daily" });
+    expect(calls).toHaveLength(1); // the post itself; no follow-up call to answer the challenge
+    expect(calls[0]!.url).toBe("https://www.moltbook.com/api/v1/posts");
+    expect((await posts()).find((r) => r.target_question_id === q)).toMatchObject({ status: "skipped", error_code: "verification_required", moltbook_post_id: "mb-pending-1" });
+    const status = (await pg.query("select value from public.system_status where key = 'moltbook'")).rows[0]!.value as Record<string, unknown>;
+    expect(status).toMatchObject({ verification_required_at: expect.any(String), verification_post_id: "mb-pending-1", last_error: "verification_required" });
+    expect((await poster.moltbookAdminOverview()).status?.verification_required_at).toEqual(expect.any(String));
+
+    // Stopped: even with a fresh Stumper and no limits in the way, nothing is sent.
+    await pg.query("delete from public.rate_events where bucket = 'moltbook_post'");
+    await pg.query("update public.moltbook_posts set created_at = now() - interval '2 hours'");
+    state.stumpers = [stumper(await makeQuestion(), "Another one")];
+    reply = ok("mb-after");
+    expect(await poster.runMoltbookPoster({ fetchImpl })).toEqual({ skipped: "verification_required" });
+    expect(calls).toHaveLength(1);
+
+    // Only an admin can resume (audited); then posting continues.
+    const { runAdminAction, adminActionSchema } = await import("@/lib/services/adminActions");
+    const stranger = await signedInUser();
+    expect(await runAdminAction(stranger.id, adminActionSchema.parse({ action: "moltbook_resume" }))).toMatchObject({ ok: false, status: 404 });
+    expect(await poster.runMoltbookPoster({ fetchImpl })).toEqual({ skipped: "verification_required" });
+    const adminUser = await signedInUser();
+    await admin().from("admins").insert({ user_id: adminUser.id });
+    try {
+      expect(await runAdminAction(adminUser.id, adminActionSchema.parse({ action: "moltbook_resume", reason: "checked on Moltbook" }))).toMatchObject({ ok: true });
+      const audit = await admin().from("admin_audit_log").select("action").eq("actor_user_id", adminUser.id);
+      expect(audit.data?.map((r) => r.action)).toContain("moltbook.resume");
+    } finally {
+      await admin().from("admins").delete().eq("user_id", adminUser.id);
+    }
+    expect(await poster.runMoltbookPoster({ fetchImpl })).toEqual({ posted: "stumper_daily", moltbook_post_id: "mb-after" });
   });
 
   it("the admin overview lists attempts without the post text", async () => {

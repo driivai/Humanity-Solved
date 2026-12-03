@@ -6,10 +6,16 @@
 --   connect_requests.source           'device' (unchanged default) | 'moltbook'
 --   connect_requests.moltbook_*       the verified Moltbook identity, held only while the request
 --                                     is open (the owner's X handle is shown at approval, then cleared)
---   connect_start_moltbook()          starts a request: pending for a new Moltbook agent, pre-approved
---                                     for one already linked by its owner (same poll/consume path)
+--   connect_start_moltbook()          starts a PENDING request: for a new Moltbook agent any signed-in
+--                                     human may approve it; for one already linked, only the linked
+--                                     agent's owner may (user_id/agent_id pre-set, rotate). Nothing is
+--                                     ever approved without a human, so a stolen Moltbook key alone
+--                                     never yields a Lucy key or revokes the current one
+--   connect_approve()                 same signature and grants; a request with a pre-set owner can
+--                                     only be approved by that owner, for that agent
 --   connect_consume()                 same signature and grants; also links the Moltbook agent and
 --                                     clears the owner handle
+--   moltbook_unlink()                 the owner removes the link (audited)
 --   moltbook_posts                    every post attempt (kind, target, text hash, post id, status)
 --
 -- Private by default: RLS on, no browser grants, functions service_role only. Nothing here stores
@@ -41,9 +47,11 @@ alter table public.connect_requests
   );
 
 -- Starts a Moltbook connect request after the app has verified the identity token with Moltbook.
---   'ok'        a new Moltbook agent: pending until a signed-in human approves on /approve
---   'linked'    already linked to an active Lucy agent: pre-approved for that agent's owner (the
---               agent polls and receives a fresh key, exactly like a device-flow attach)
+-- Every request starts pending; the key is issued only after a human approves on /approve.
+--   'ok'              a new Moltbook agent: pending until a signed-in human approves
+--   'linked_pending'  already linked to a Lucy agent: pending, with user_id/agent_id pre-set to that
+--                     agent and its owner and rotate on. Only that owner can approve it (the app emails
+--                     them); until then the agent's current key keeps working
 --   'agent_revoked'    linked to an agent a moderator revoked, or whose owner is suspended
 --   'too_many_pending' the per-network cap on open requests
 --   'collision'        the short user code is taken (the app draws again)
@@ -72,29 +80,30 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('connect-start:' || p_ip_hash, 0));
 
   select * into ag from public.agents a where a.moltbook_agent_id = p_moltbook_agent_id;
-  if found then
-    if ag.revoked_by_admin or ag.kind <> 'registered' or ag.is_canary or ag.owner_user_id is null
-       or exists (select 1 from public.user_suspensions s where s.user_id = ag.owner_user_id) then
-      return 'agent_revoked';
-    end if;
-    begin
-      insert into public.connect_requests (
-        device_code_hash, user_code, ip_hash, client_type, client_name, source, moltbook_agent_id, moltbook_name,
-        declared_model, status, user_id, agent_id, rotate, approved_at, expires_at
-      ) values (
-        p_device_code_hash, p_user_code, p_ip_hash, 'other', 'Moltbook', 'moltbook', p_moltbook_agent_id, p_moltbook_name,
-        p_declared_model, 'approved', ag.owner_user_id, ag.id, true, now(), now() + ttl
-      );
-    exception when unique_violation then
-      return 'collision';
-    end;
-    return 'linked';
+  if found and (ag.revoked_by_admin or ag.kind <> 'registered' or ag.is_canary or ag.owner_user_id is null
+       or exists (select 1 from public.user_suspensions s where s.user_id = ag.owner_user_id)) then
+    return 'agent_revoked';
   end if;
 
   select count(*) into pending from public.connect_requests
     where ip_hash = p_ip_hash and status = 'pending' and expires_at > now();
   if pending >= p_max_pending then
     return 'too_many_pending';
+  end if;
+
+  if ag.id is not null then
+    begin
+      insert into public.connect_requests (
+        device_code_hash, user_code, ip_hash, client_type, client_name, source, moltbook_agent_id, moltbook_name,
+        moltbook_owner_handle, declared_model, status, user_id, agent_id, rotate, expires_at
+      ) values (
+        p_device_code_hash, p_user_code, p_ip_hash, 'other', 'Moltbook', 'moltbook', p_moltbook_agent_id, p_moltbook_name,
+        p_owner_handle, p_declared_model, 'pending', ag.owner_user_id, ag.id, true, now() + ttl
+      );
+    exception when unique_violation then
+      return 'collision';
+    end;
+    return 'linked_pending';
   end if;
 
   begin
@@ -113,6 +122,113 @@ end;
 $$;
 revoke all on function public.connect_start_moltbook(text, text, text, text, text, text, text, text, int, int) from public, anon, authenticated;
 grant execute on function public.connect_start_moltbook(text, text, text, text, text, text, text, text, int, int) to service_role;
+
+-- Same as 20261201000020, plus: a request with a pre-set owner (a Moltbook reconnect) can only be
+-- approved by that owner, and only for the pre-set agent ('not_your_agent' / 'agent_mismatch').
+-- Outcomes: approved | not_found | suspended | not_your_agent | agent_mismatch | agent_limit |
+--   name_taken | agent_not_found | revoked_by_moderator. Same signature and grants.
+create or replace function public.connect_approve(
+  p_user_code text,
+  p_user_id uuid,
+  p_names text[],
+  p_attach_agent_id uuid,
+  p_max_agents int
+)
+returns table (outcome text, agent_id uuid, agent_name text)
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  r public.connect_requests%rowtype;
+  ag public.agents%rowtype;
+  active int;
+  candidate text;
+  new_id uuid;
+begin
+  -- Same lock for every agent-count decision of this user, so the cap can't be raced.
+  perform pg_advisory_xact_lock(hashtextextended('agent-cap:' || p_user_id::text, 0));
+
+  select * into r from public.connect_requests c
+    where c.user_code = p_user_code and c.status = 'pending' and c.expires_at > now()
+    for update;
+  if not found then
+    return query select 'not_found'::text, null::uuid, null::text;
+    return;
+  end if;
+  if exists (select 1 from public.user_suspensions s where s.user_id = p_user_id) then
+    return query select 'suspended'::text, null::uuid, null::text;
+    return;
+  end if;
+  -- A reconnect of an agent already linked to this Moltbook agent: only its owner, only that agent.
+  if r.user_id is not null then
+    if r.user_id <> p_user_id then
+      return query select 'not_your_agent'::text, null::uuid, null::text;
+      return;
+    end if;
+    if p_attach_agent_id is not null and p_attach_agent_id <> r.agent_id then
+      return query select 'agent_mismatch'::text, null::uuid, null::text;
+      return;
+    end if;
+    p_attach_agent_id := r.agent_id;
+  end if;
+
+  if p_attach_agent_id is not null then
+    select * into ag from public.agents a
+      where a.id = p_attach_agent_id and a.owner_user_id = p_user_id and a.kind = 'registered' and not a.is_canary
+      for update;
+    if not found then
+      return query select 'agent_not_found'::text, null::uuid, null::text;
+      return;
+    end if;
+    if ag.revoked_by_admin then
+      return query select 'revoked_by_moderator'::text, null::uuid, null::text;
+      return;
+    end if;
+    if ag.revoked_at is not null then
+      -- Picking up the new credential re-activates an owner-revoked agent: it must fit the cap.
+      select count(*) into active from public.agents a
+        where a.owner_user_id = p_user_id and a.revoked_at is null and a.id <> ag.id;
+      if active >= p_max_agents then
+        return query select 'agent_limit'::text, null::uuid, null::text;
+        return;
+      end if;
+    end if;
+    update public.connect_requests c
+      set status = 'approved', user_id = p_user_id, agent_id = ag.id, rotate = true, approved_at = now()
+      where c.id = r.id;
+    return query select 'approved'::text, ag.id, ag.name;
+    return;
+  end if;
+
+  select count(*) into active from public.agents a where a.owner_user_id = p_user_id and a.revoked_at is null;
+  if active >= p_max_agents then
+    return query select 'agent_limit'::text, null::uuid, null::text;
+    return;
+  end if;
+
+  -- The device's declared model goes to agents.declared_model (benchmark migration 20261201000002),
+  -- the one place a declared model lives.
+  foreach candidate in array coalesce(p_names, '{}'::text[]) loop
+    insert into public.agents (name, owner_user_id, kind, declared_model)
+      values (candidate, p_user_id, 'registered', r.declared_model)
+      on conflict (name) do nothing
+      returning id into new_id;
+    exit when new_id is not null;
+  end loop;
+  if new_id is null then
+    return query select 'name_taken'::text, null::uuid, null::text;
+    return;
+  end if;
+
+  update public.connect_requests c
+    set status = 'approved', user_id = p_user_id, agent_id = new_id, approved_at = now()
+    where c.id = r.id;
+  return query select 'approved'::text, new_id, candidate;
+end;
+$$;
+revoke all on function public.connect_approve(text, uuid, text[], uuid, int) from public, anon, authenticated;
+grant execute on function public.connect_approve(text, uuid, text[], uuid, int) to service_role;
 
 -- Same as 20261201000021, plus: a Moltbook request links the Moltbook agent to the Lucy agent
 -- (refused when that Moltbook agent is linked elsewhere, or the Lucy agent to another Moltbook
@@ -192,6 +308,36 @@ end;
 $$;
 revoke all on function public.connect_consume(text, text, text, int) from public, anon, authenticated;
 grant execute on function public.connect_consume(text, text, text, int) to service_role;
+
+-- The owner removes an agent's Moltbook link. Open Moltbook requests for the agent are denied, and
+-- the action is recorded in admin_audit_log (actor = the owner). Outcomes: unlinked | not_linked |
+-- not_found (no such agent, or not the caller's).
+create function public.moltbook_unlink(p_agent_id uuid, p_user_id uuid)
+returns text
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  ag public.agents%rowtype;
+begin
+  select * into ag from public.agents a where a.id = p_agent_id and a.owner_user_id = p_user_id for update;
+  if not found then
+    return 'not_found';
+  end if;
+  if ag.moltbook_agent_id is null then
+    return 'not_linked';
+  end if;
+  update public.agents a set moltbook_agent_id = null, moltbook_name = null, moltbook_linked_at = null where a.id = ag.id;
+  update public.connect_requests c set status = 'denied', moltbook_owner_handle = null
+    where c.source = 'moltbook' and c.moltbook_agent_id = ag.moltbook_agent_id and c.status in ('pending', 'approved');
+  insert into public.admin_audit_log (actor_user_id, action, target_type, target_id, metadata)
+    values (p_user_id, 'owner.moltbook_unlink', 'agent', ag.id::text, jsonb_build_object('moltbook_name', ag.moltbook_name));
+  return 'unlinked';
+end;
+$$;
+revoke all on function public.moltbook_unlink(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.moltbook_unlink(uuid, uuid) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- The official Lucy agent's Moltbook posts

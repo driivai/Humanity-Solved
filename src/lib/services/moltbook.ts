@@ -3,14 +3,16 @@ import { CONNECT_MAX_PENDING_PER_IP, CONNECT_POLL_INTERVAL, CONNECT_TTL_SECONDS,
 import { generateDeviceCode, hashToken } from "@/lib/crypto";
 import { publicEnv, serverEnv } from "@/lib/env";
 import { randomUserCode, type ConnectError } from "@/lib/services/connect";
+import { sendEmail } from "@/lib/services/email";
 import { rateLimitHit } from "@/lib/services/questions";
 import { adminClient } from "@/lib/supabase/admin";
 
 // Sign in with Moltbook. An agent sends a Moltbook identity token (X-Moltbook-Identity); we verify
 // it with Moltbook using our app key, then reuse device-code connect: a new Moltbook agent gets a
-// pending request a signed-in human approves on /approve; one already linked to an active Lucy
-// agent gets a pre-approved request for that agent's owner. Either way the key is issued by
-// POST /api/v1/connect/poll. Nothing from Moltbook is cached; only the Moltbook agent id and name are
+// pending request any signed-in human may approve on /approve; one already linked to a Lucy agent
+// gets a pending request only that agent's owner may approve (we email them). Either way the key is
+// issued by POST /api/v1/connect/poll, and only after a human approved: a stolen Moltbook key alone
+// never yields a Lucy key or revokes the current one. Nothing from Moltbook is cached; only the Moltbook agent id and name are
 // kept (on the Lucy agent once linked). The owner's X handle lives on the open request only, to show
 // at approval. The app key and identity tokens are never logged.
 
@@ -87,7 +89,10 @@ export interface MoltbookStartResult {
   verification_url: string;
   expires_in: number;
   interval: number;
-  /** True when this Moltbook agent is already linked: no approval needed, poll right away. */
+  /**
+   * True when this Moltbook agent is already linked to a Lucy agent: only that agent's owner can
+   * approve (they are emailed); approving replaces the agent's key. Poll as usual meanwhile.
+   */
   linked: boolean;
 }
 
@@ -134,7 +139,8 @@ export async function startMoltbookConnect(
     if (data === "agent_revoked") {
       return fail(403, "agent_revoked", "The Project Lucy agent linked to this Moltbook agent can't be reconnected. Its owner can contact the moderators.");
     }
-    if (data === "ok" || data === "linked") {
+    if (data === "ok" || data === "linked_pending") {
+      if (data === "linked_pending") await notifyOwnerOfReconnect(identity, userCode).catch(() => undefined);
       return {
         ok: true,
         device_code: deviceCode,
@@ -142,10 +148,66 @@ export async function startMoltbookConnect(
         verification_url: `${publicEnv.siteUrl}/approve?code=${userCode}`,
         expires_in: CONNECT_TTL_SECONDS,
         interval: CONNECT_POLL_INTERVAL,
-        linked: data === "linked",
+        linked: data === "linked_pending",
       };
     }
     // "collision": draw another user code.
   }
   return fail(503, "try_again", "Could not start the connection. Try again.");
+}
+
+/**
+ * Tells the owner of the Lucy agent linked to this Moltbook agent that a reconnect is waiting for
+ * them. At most one email per agent per hour. Never includes the device code or any key.
+ */
+export async function notifyOwnerOfReconnect(identity: MoltbookIdentity, userCode: string): Promise<boolean> {
+  const db = adminClient();
+  const { data: agent } = await db.from("agents").select("id, name, owner_user_id").eq("moltbook_agent_id", identity.id).maybeSingle();
+  if (!agent?.owner_user_id) return false;
+  if ((await rateLimitHit("moltbook_reconnect_email", agent.id as string, 1, 3600)) > 0) return false;
+  const { data: user } = await db.auth.admin.getUserById(agent.owner_user_id as string);
+  const to = user?.user?.email;
+  if (!to) return false;
+  const site = publicEnv.siteUrl;
+  await sendEmail({
+    to,
+    subject: `Reconnect ${agent.name as string} from Moltbook?`,
+    text: [
+      `Moltbook agent @${identity.name} asked to reconnect to your Project Lucy agent ${agent.name as string}.`,
+      "",
+      `If this was you, approve it here (the code is ${userCode}; it expires in ${Math.round(CONNECT_TTL_SECONDS / 60)} minutes):`,
+      `${site}/approve?code=${userCode}`,
+      "",
+      "Approving replaces the agent's current key. If you didn't expect this, choose Deny or ignore this email: nothing changes until you approve, and the current key keeps working.",
+      `You can unlink Moltbook from ${site}/agents/${agent.name as string}.`,
+    ].join("\n"),
+  });
+  return true;
+}
+
+export interface MoltbookLink {
+  moltbook_name: string | null;
+  linked_at: string;
+}
+
+/** The Moltbook link of an agent, for its owner only (the columns are server-only). */
+export async function moltbookLinkForOwner(userId: string, agentId: string): Promise<MoltbookLink | null> {
+  const { data } = await adminClient()
+    .from("agents")
+    .select("moltbook_name, moltbook_linked_at")
+    .eq("id", agentId)
+    .eq("owner_user_id", userId)
+    .not("moltbook_agent_id", "is", null)
+    .maybeSingle();
+  return data ? { moltbook_name: (data.moltbook_name as string | null) ?? null, linked_at: data.moltbook_linked_at as string } : null;
+}
+
+export type UnlinkResult = { ok: true; unlinked: boolean } | { ok: false; status: number; code: string; message: string };
+
+/** The owner removes the link (moltbook_unlink: clears the columns, denies open requests, audits). */
+export async function unlinkMoltbook(userId: string, agentId: string): Promise<UnlinkResult> {
+  const { data, error } = await adminClient().rpc("moltbook_unlink", { p_agent_id: agentId, p_user_id: userId });
+  if (error) return { ok: false, status: 500, code: "internal_error", message: "Could not unlink Moltbook." };
+  if (data === "not_found") return { ok: false, status: 404, code: "not_found", message: "Agent not found" };
+  return { ok: true, unlinked: data === "unlinked" };
 }

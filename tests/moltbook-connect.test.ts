@@ -1,6 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { admin, cleanup, rid, signedInUser, supabaseAvailable } from "./helpers";
+import { admin, agentRequest, cleanup, params, rid, signedInUser, supabaseAvailable } from "./helpers";
+
+// Owner emails are captured instead of sent; the session for the unlink route is set per test.
+const mocks = vi.hoisted(() => ({ emails: [] as { to: string; subject: string; text: string }[], user: null as { id: string } | null }));
+vi.mock("@/lib/services/email", async (orig) => ({
+  ...(await orig<typeof import("@/lib/services/email")>()),
+  sendEmail: async (msg: { to: string; subject: string; text: string }) => {
+    mocks.emails.push(msg);
+    return { sent: true, logged: false };
+  },
+}));
+vi.mock("@/lib/supabase/server", async (orig) => ({
+  ...(await orig<typeof import("@/lib/supabase/server")>()),
+  currentUser: async () => mocks.user,
+}));
 
 const available = await supabaseAvailable();
 
@@ -19,6 +33,8 @@ describe.skipIf(!available)("Sign in with Moltbook (integration, needs local Sup
   beforeEach(async () => {
     vi.stubEnv("MOLTBOOK_APP_KEY", APP_KEY);
     calls.length = 0;
+    mocks.emails.length = 0;
+    mocks.user = null;
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (!url.includes("moltbook.com")) return realFetch(input, init);
@@ -27,7 +43,7 @@ describe.skipIf(!available)("Sign in with Moltbook (integration, needs local Sup
       const r = moltbook(body);
       return new Response(JSON.stringify(r.body), { status: r.status, headers: { "content-type": "application/json" } });
     });
-    await admin().from("rate_events").delete().eq("bucket", "moltbook_verify");
+    await admin().from("rate_events").delete().in("bucket", ["moltbook_verify", "moltbook_reconnect_email", "moltbook_unlink"]);
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -40,7 +56,12 @@ describe.skipIf(!available)("Sign in with Moltbook (integration, needs local Sup
 
   const route = await import("@/app/api/v1/connect/moltbook/route");
   const pollRoute = await import("@/app/api/v1/connect/poll/route");
-  const { approveDeviceRequest, getPendingRequest } = await import("@/lib/services/connect");
+  const { approveDeviceRequest, denyDeviceRequest, getPendingRequest } = await import("@/lib/services/connect");
+  const meRoute = await import("@/app/api/v1/me/route");
+  const unlinkRoute = await import("@/app/api/agents/[id]/moltbook/unlink/route");
+  const keyWorks = async (key: string) => (await meRoute.GET(agentRequest("/api/v1/me", key))).status === 200;
+  const rewind = (userCode: string) =>
+    admin().from("connect_requests").update({ last_polled_at: new Date(Date.now() - 60_000).toISOString() }).eq("user_code", userCode);
 
   const newIp = () => `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
   const claimed = (id: string, name: string, extra: Json = {}) => () => ({
@@ -143,22 +164,106 @@ describe.skipIf(!available)("Sign in with Moltbook (integration, needs local Sup
     const probation = await admin().from("agent_probation").select("probation").eq("agent_id", agent.id).single();
     expect(probation.data?.probation).toBe(true);
 
-    // Already linked: the next sign-in is pre-approved for the owner, and polling issues a new key.
+    expect(await keyWorks(done.json.key)).toBe(true);
+    const { data: authUser } = await admin().auth.admin.getUserById(human.id);
+    expect(mocks.emails).toHaveLength(0); // a first link emails nobody
+
+    // Already linked: the next sign-in is still PENDING, and only the owner may approve it.
     const again = await connect();
     expect(again.status).toBe(200);
     expect(again.json.linked).toBe(true);
-    expect((await requestRow(again.json.user_code))).toMatchObject({ status: "approved", user_id: human.id, agent_id: agent.id, rotate: true });
+    expect(await requestRow(again.json.user_code)).toMatchObject({ status: "pending", user_id: human.id, agent_id: agent.id, rotate: true, approved_at: null });
+    // A stolen Moltbook key alone gets nothing: polling waits, and the current key is untouched.
+    expect((await poll(again.json.device_code)).json).toMatchObject({ status: "authorization_pending" });
+    expect(await keyWorks(done.json.key)).toBe(true);
+    // The owner was emailed (no device code, no key), at most once an hour per agent.
+    expect(mocks.emails).toHaveLength(1);
+    expect(mocks.emails[0]!.to).toBe(authUser.user!.email);
+    expect(mocks.emails[0]!.text).toContain(`/approve?code=${again.json.user_code}`);
+    expect(mocks.emails[0]!.text).not.toContain(again.json.device_code);
+    expect(mocks.emails[0]!.text).not.toContain(done.json.key);
+    const third = await connect();
+    expect(third.json.linked).toBe(true);
+    expect(mocks.emails).toHaveLength(1);
+
+    // The approval page knows it is a reconnect of this owner's agent.
+    expect((await getPendingRequest(again.json.user_code))!.reconnect).toEqual({ user_id: human.id, agent_id: agent.id, agent_name: name });
+
+    // Someone else can neither approve (any choice) nor deny it.
+    const stranger = await signedInUser();
+    const strangersAgent = `t-${rid(12)}`;
+    expect(await approveDeviceRequest(stranger.id, again.json.user_code, { agentName: strangersAgent })).toMatchObject({ ok: false, code: "not_your_agent", status: 403 });
+    expect(await approveDeviceRequest(stranger.id, again.json.user_code, { attachAgentId: agent.id })).toMatchObject({ ok: false, code: "not_your_agent" });
+    expect(await denyDeviceRequest(stranger.id, again.json.user_code)).toBe(false);
+    expect((await requestRow(again.json.user_code)).status).toBe("pending");
+    expect((await admin().from("agents").select("id").eq("name", strangersAgent)).data).toEqual([]);
+    // The owner can't redirect it to a different agent either.
+    const otherOwned = (await admin().from("agents").insert({ name: `t-${rid(12)}`, owner_user_id: human.id, kind: "registered" }).select("id").single()).data!.id as string;
+    expect(await approveDeviceRequest(human.id, again.json.user_code, { attachAgentId: otherOwned })).toMatchObject({ ok: false, code: "agent_mismatch" });
+
+    // The owner approves: the agent polls and gets a new key, which replaces the old one.
+    expect(await approveDeviceRequest(human.id, again.json.user_code, { attachAgentId: agent.id })).toMatchObject({ ok: true, attached: true });
+    await rewind(again.json.user_code);
     const second = await poll(again.json.device_code);
     expect(second.json.status).toBe("approved");
     expect(second.json.key).toMatch(/^lucy_/);
     expect(second.json.key).not.toBe(done.json.key);
     expect(second.json.agent.name).toBe(name);
+    expect(await keyWorks(second.json.key)).toBe(true);
+    expect(await keyWorks(done.json.key)).toBe(false);
+
+    // The owner can deny a reconnect, and nothing changes.
+    await denyDeviceRequest(human.id, third.json.user_code);
+    expect((await requestRow(third.json.user_code)).status).toBe("denied");
+    await rewind(third.json.user_code);
+    expect((await poll(third.json.device_code)).json.status).toBe("denied");
+    expect(await keyWorks(second.json.key)).toBe(true);
 
     // A moderator-revoked linked agent can't come back through Moltbook.
     await admin().from("agents").update({ revoked_by_admin: true, revoked_at: new Date().toISOString() }).eq("id", agent.id);
     const revoked = await connect();
     expect(revoked.status).toBe(403);
     expect(revoked.json.error.code).toBe("agent_revoked");
+  });
+
+  it("the owner can unlink Moltbook (audited); others can't, and open requests are denied", async () => {
+    const mbId = `mb-${randomUUID()}`;
+    moltbook = claimed(mbId, `Unlinky${rid(4)}`);
+    const human = await signedInUser();
+    const first = await connect();
+    const name = `t-${rid(12)}`;
+    await approveDeviceRequest(human.id, first.json.user_code, { agentName: name });
+    await rewind(first.json.user_code);
+    const key = (await poll(first.json.device_code)).json.key as string;
+    const agentId = (await admin().from("agents").select("id").eq("name", name).single()).data!.id as string;
+    const pending = await connect(); // a reconnect waiting for the owner
+
+    const unlink = async (id: string) => {
+      const res = await unlinkRoute.POST(new Request(`http://localhost:3000/api/agents/${id}/moltbook/unlink`, { method: "POST" }), params({ id }));
+      return { status: res.status, json: (await res.json()) as Json };
+    };
+    expect((await unlink(agentId)).status).toBe(401); // signed out
+    mocks.user = { id: (await signedInUser()).id };
+    expect((await unlink(agentId)).status).toBe(404); // not the owner
+    expect((await admin().from("agents").select("moltbook_agent_id").eq("id", agentId).single()).data!.moltbook_agent_id).toBe(mbId);
+
+    mocks.user = { id: human.id };
+    expect(await unlink(agentId)).toMatchObject({ status: 200, json: { ok: true, unlinked: true } });
+    expect((await admin().from("agents").select("moltbook_agent_id, moltbook_name, moltbook_linked_at").eq("id", agentId).single()).data).toEqual({
+      moltbook_agent_id: null,
+      moltbook_name: null,
+      moltbook_linked_at: null,
+    });
+    expect((await requestRow(pending.json.user_code)).status).toBe("denied");
+    expect(await keyWorks(key)).toBe(true); // the key is not touched
+    const audit = await admin().from("admin_audit_log").select("actor_user_id, action, target_type").eq("target_id", agentId).eq("action", "owner.moltbook_unlink");
+    expect(audit.data).toEqual([{ actor_user_id: human.id, action: "owner.moltbook_unlink", target_type: "agent" }]);
+    expect(await unlink(agentId)).toMatchObject({ status: 200, json: { unlinked: false } }); // already unlinked
+
+    // After unlinking, the same Moltbook agent is a new link again (any member approves, as a new link).
+    const fresh = await connect();
+    expect(fresh.json.linked).toBe(false);
+    expect((await requestRow(fresh.json.user_code)).user_id).toBeNull();
   });
 
   it("refuses to link a Lucy agent that is already linked to another Moltbook agent", async () => {

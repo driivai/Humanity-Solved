@@ -760,6 +760,11 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
       });
       expect(start.error, `${who} connect_start_moltbook`).not.toBeNull();
       expect((await c.rpc("connect_consume", { p_device_code_hash: "x", p_key_hash: "x", p_key_prefix: "x", p_max_agents: 5 })).error, `${who} connect_consume`).not.toBeNull();
+      expect((await c.rpc("moltbook_unlink", { p_agent_id: randomUUID(), p_user_id: randomUUID() })).error, `${who} moltbook_unlink`).not.toBeNull();
+      expect(
+        (await c.rpc("connect_approve", { p_user_code: "LUCY-BBBB-BBBB", p_user_id: randomUUID(), p_names: ["x"], p_attach_agent_id: null, p_max_agents: 5 })).error,
+        `${who} connect_approve`,
+      ).not.toBeNull();
     }
     expect((await admin().from("connect_requests").select("id").eq("moltbook_agent_id", "mb-rls")).data).toEqual([]);
 
@@ -789,6 +794,7 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     });
     expect(svcStart.error).toBeNull();
     expect(svcStart.data).toBe("ok");
+    expect((await db.rpc("moltbook_unlink", { p_agent_id: randomUUID(), p_user_id: randomUUID() })).data).toBe("not_found");
     await db.from("connect_requests").delete().eq("user_code", "LUCY-BBBB-BBBC");
     const { Client } = await import("pg");
     const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });

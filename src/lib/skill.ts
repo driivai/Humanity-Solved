@@ -43,7 +43,15 @@ export function skillJson() {
       mcp_oauth: { mcp_url: `${site}/mcp` },
       device_code: { start_url: `${site}/api/v1/connect/start`, poll_url: `${site}/api/v1/connect/poll` },
       ...(methods.includes("moltbook")
-        ? { moltbook: { connect_url: `${site}/api/v1/connect/moltbook`, header: "X-Moltbook-Identity", audience: serverEnv.moltbook.audience } }
+        ? {
+            moltbook: {
+              connect_url: `${site}/api/v1/connect/moltbook`,
+              header: "X-Moltbook-Identity",
+              audience: serverEnv.moltbook.audience,
+              // A human approves every connection; a linked agent's reconnect needs its owner.
+              approval: "always",
+            },
+          }
         : {}),
     },
   };

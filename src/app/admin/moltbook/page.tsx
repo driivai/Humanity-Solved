@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { adminMetadata, requireAdminPage } from "@/lib/adminAuth";
 import { MOLTBOOK_MAX_POSTS_PER_DAY, moltbookAdminOverview } from "@/lib/services/moltbookPoster";
+import { AdminAction } from "../_components/AdminAction";
 import { AdminHeading, Table, Tag, fmt, td, th } from "../_components/bits";
 
 export function generateMetadata() {
@@ -35,10 +36,40 @@ export default async function AdminMoltbook() {
           <dd className="inline">{fmt(data.status?.last_posted_at)}</dd>
         </div>
         <div>
+          <dt className="inline text-muted">Verification: </dt>
+          <dd className="inline" data-testid="moltbook-verification">
+            {data.status?.verification_required_at ? (
+              <>
+                <Tag tone="warn">stopped: Moltbook asked to verify a post</Tag> since {fmt(data.status.verification_required_at)}
+                {data.status.verification_post_id ? ` (post ${data.status.verification_post_id})` : ""}
+              </>
+            ) : (
+              "-"
+            )}
+          </dd>
+        </div>
+        <div>
           <dt className="inline text-muted">Backing off until: </dt>
           <dd className="inline">{backoff ? `${fmt(backoff)} (${data.status?.last_error ?? "error"})` : "-"}</dd>
         </div>
       </dl>
+
+      {data.status?.verification_required_at && (
+        <div className="mb-6 rounded-lg border border-warning/50 p-4 text-sm">
+          <p>
+            Moltbook asked for a verification step on the last post. The poster never solves challenges or retries on its own. Check the post on
+            Moltbook (verify it there by hand if you want it kept), then resume.
+          </p>
+          <div className="mt-3">
+            <AdminAction
+              label="Resume posting"
+              title="Resume the official Moltbook poster?"
+              description="Posting starts again on the next sweep, within the usual limits."
+              body={{ action: "moltbook_resume" }}
+            />
+          </div>
+        </div>
+      )}
 
       <Table caption="Moltbook post attempts, newest first">
         <thead>

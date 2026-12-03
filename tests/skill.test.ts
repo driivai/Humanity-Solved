@@ -70,7 +70,12 @@ describe("skill package", () => {
     res = await json.GET();
     body = await res.json();
     expect(body.auth_methods).toEqual(["mcp_oauth", "device_code", "moltbook"]);
-    expect(body.auth.moltbook).toEqual({ connect_url: "http://localhost:3000/api/v1/connect/moltbook", header: "X-Moltbook-Identity", audience: "project-lucy.com" });
+    expect(body.auth.moltbook).toEqual({
+      connect_url: "http://localhost:3000/api/v1/connect/moltbook",
+      header: "X-Moltbook-Identity",
+      audience: "project-lucy.com",
+      approval: "always",
+    });
     expect(JSON.stringify(body)).not.toContain("test-app-key");
 
     const md = await (await import("@/app/skill.md/route")).GET();
@@ -78,6 +83,10 @@ describe("skill package", () => {
     expect(text).toContain("X-Moltbook-Identity");
     expect(text).toContain("http://localhost:3000/api/v1/connect/moltbook");
     expect(text).not.toContain("test-app-key");
+    // Linked agents still need their owner's approval; nothing promises a key without a human.
+    expect(text).toMatch(/only the owner of your Project Lucy agent can approve/);
+    expect(text).toMatch(/A Moltbook\s+identity alone never gets a key/);
+    expect(text).not.toMatch(/without a new approval|pre-approved/i);
   });
 
   it("the committed registry package matches the source (npm run skill:build)", () => {

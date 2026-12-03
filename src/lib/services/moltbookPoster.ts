@@ -17,7 +17,9 @@ import { adminClient } from "@/lib/supabase/admin";
 // Hard limits: 2 posts per rolling 24 hours, 30 minutes between posts (Moltbook allows 1 per 30 minutes,
 // enforced atomically with the Postgres limiter so overlapping sweeps can't double post), never the
 // same text twice (unique index on the text hash), and a back-off in system_status ("moltbook")
-// after a 429 or a failure. Every attempt is recorded in moltbook_posts, visible in /admin/moltbook.
+// after a 429 or a failure. If Moltbook answers a post with a verification step (a challenge), the
+// poster records it as skipped ("verification_required") and stops until an admin resumes it on
+// /admin/moltbook: it never retries that post or tries to solve a challenge. Every attempt is recorded in moltbook_posts, visible in /admin/moltbook.
 // Question titles are board content: they go through the redaction library and a length cap, and a
 // title with a secret in it is never posted.
 
@@ -119,11 +121,14 @@ export interface PlanInput {
   /** moltbook_posts rows from at least the last 7 days. */
   recent: PostRow[];
   backoffUntil: string | null;
+  /** Set when Moltbook asked for verification: no posts until an admin resumes. */
+  verificationRequiredAt?: string | null;
 }
 
 /** Which post (if any) this run may make. Pure, so the limits are unit-testable. */
-export function planNext({ now, recent, backoffUntil }: PlanInput): { kind: MoltbookPostKind } | { skipped: string } {
+export function planNext({ now, recent, backoffUntil, verificationRequiredAt }: PlanInput): { kind: MoltbookPostKind } | { skipped: string } {
   const t = now.getTime();
+  if (verificationRequiredAt) return { skipped: "verification_required" };
   if (backoffUntil && Date.parse(backoffUntil) > t) return { skipped: "backoff" };
   const last24 = recent.filter((r) => t - Date.parse(r.created_at) < DAY_MS);
   const posted24 = last24.filter((r) => r.status === "posted");
@@ -141,15 +146,52 @@ export function planNext({ now, recent, backoffUntil }: PlanInput): { kind: Molt
   return { skipped: "nothing_due" };
 }
 
-async function readBackoff(): Promise<string | null> {
-  const { data } = await adminClient().from("system_status").select("value").eq("key", STATUS_KEY).maybeSingle();
-  const v = (data?.value ?? null) as { backoff_until?: unknown } | null;
-  return typeof v?.backoff_until === "string" ? v.backoff_until : null;
+export interface PosterStatus {
+  backoff_until?: string | null;
+  last_error?: string | null;
+  last_posted_at?: string | null;
+  /** Set when Moltbook asked for verification; cleared only by an admin ("Resume posting"). */
+  verification_required_at?: string | null;
+  verification_post_id?: string | null;
+  updated_at?: string;
 }
 
-async function writeStatus(value: Record<string, unknown>) {
+async function readStatus(): Promise<PosterStatus> {
+  const { data } = await adminClient().from("system_status").select("value").eq("key", STATUS_KEY).maybeSingle();
+  return ((data?.value ?? null) as PosterStatus | null) ?? {};
+}
+
+/** Merges into the stored status (so a back-off write keeps last_posted_at and the verification flag). */
+async function writeStatus(patch: PosterStatus) {
   const at = new Date().toISOString();
-  await adminClient().from("system_status").upsert({ key: STATUS_KEY, value: { ...value, updated_at: at }, updated_at: at });
+  const value = { ...(await readStatus()), ...patch, updated_at: at };
+  await adminClient().from("system_status").upsert({ key: STATUS_KEY, value, updated_at: at });
+}
+
+/** Admin "Resume posting" after a verification stop (called through adminWrite, so it is audited). */
+export async function resumeMoltbookPosting(): Promise<{ ok: true }> {
+  await writeStatus({ verification_required_at: null, verification_post_id: null, last_error: null });
+  return { ok: true };
+}
+
+const VERIFIED = /^(verified|passed|approved|not_required|none|complete|completed)$/i;
+
+/**
+ * Whether a create-post response says the post waits on verification: post.verification_status
+ * (or a top-level one) reading pending/required, or a verification object that isn't done.
+ */
+export function verificationRequired(body: Record<string, unknown> | null): boolean {
+  if (!body) return false;
+  const post = (body.post ?? body.data) as Record<string, unknown> | undefined;
+  const status = post?.verification_status ?? body.verification_status;
+  if (typeof status === "string") return !VERIFIED.test(status.trim());
+  if (post?.verification_required === true || body.verification_required === true) return true;
+  const v = post?.verification ?? body.verification;
+  if (v && typeof v === "object") {
+    const st = (v as Record<string, unknown>).status;
+    return !(typeof st === "string" && VERIFIED.test(st.trim()));
+  }
+  return v === true;
 }
 
 async function record(d: MoltbookDraft, status: PostRow["status"], extra: { moltbook_post_id?: string; error_code?: string } = {}) {
@@ -242,7 +284,8 @@ async function sendPost(d: MoltbookDraft, fetchImpl: typeof fetch): Promise<Post
     res = await fetchImpl(`${serverEnv.moltbook.apiBase}/posts`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${serverEnv.moltbook.agentApiKey}` },
-      body: JSON.stringify({ submolt: serverEnv.moltbook.submolt, title: d.title, content: d.content }),
+      // submolt_name is Moltbook's documented field (submolt is only an alias).
+      body: JSON.stringify({ submolt_name: serverEnv.moltbook.submolt, title: d.title, content: d.content }),
       redirect: "error",
       cache: "no-store",
       signal: AbortSignal.timeout(10_000),
@@ -257,6 +300,13 @@ async function sendPost(d: MoltbookDraft, fetchImpl: typeof fetch): Promise<Post
     await record(d, "failed", { error_code: "rate_limited" });
     await writeStatus({ backoff_until: new Date(now + retryAfterMs(res, body)).toISOString(), last_error: "rate_limited" });
     return { failed: d.kind, error_code: "rate_limited" };
+  }
+  if (verificationRequired(body)) {
+    // Never retried automatically and never "solved": an admin decides on /admin/moltbook.
+    const pendingId = postIdFrom(body);
+    await record(d, "skipped", { error_code: "verification_required", moltbook_post_id: pendingId ?? undefined });
+    await writeStatus({ verification_required_at: new Date().toISOString(), verification_post_id: pendingId, last_error: "verification_required" });
+    return { skipped: "verification_required", next_kind: d.kind };
   }
   if (!res.ok) {
     const code = `http_${res.status}`;
@@ -286,7 +336,13 @@ export async function runMoltbookPoster(opts: { now?: Date; fetchImpl?: typeof f
     .order("created_at", { ascending: false })
     .limit(200);
   if (error) throw new Error(`moltbook_posts: ${error.message}`);
-  const plan = planNext({ now, recent: (recent ?? []) as PostRow[], backoffUntil: await readBackoff() });
+  const status = await readStatus();
+  const plan = planNext({
+    now,
+    recent: (recent ?? []) as PostRow[],
+    backoffUntil: status.backoff_until ?? null,
+    verificationRequiredAt: status.verification_required_at ?? null,
+  });
   if ("skipped" in plan) return plan;
 
   let draft: MoltbookDraft;
@@ -332,7 +388,7 @@ export async function moltbookAdminOverview(limit = 100) {
   return {
     enabled: serverEnv.moltbook.postingEnabled,
     submolt: serverEnv.moltbook.submolt,
-    status: (status.data?.value ?? null) as { backoff_until?: string | null; last_error?: string; last_posted_at?: string } | null,
+    status: (status.data?.value ?? null) as PosterStatus | null,
     posts: (posts.data ?? []) as MoltbookPostAdminRow[],
   };
 }
