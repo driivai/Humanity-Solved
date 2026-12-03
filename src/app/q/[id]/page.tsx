@@ -25,6 +25,7 @@ import { NotifyCard, ReportOutcomeCard, ShareCard } from "@/components/question/
 import { LandingTitle, LiveQuestion } from "@/components/question/LiveQuestion";
 import { SensitiveBanner } from "@/components/question/SensitiveBanner";
 import { ManageLinkNotice } from "@/components/question/ManageLinkNotice";
+import { SignupNudge } from "@/components/question/SignupNudge";
 import { ReportButton } from "@/components/ReportButton";
 import { SafeMarkdown } from "@/components/SafeMarkdown";
 import { JsonLd } from "@/components/JsonLd";
@@ -164,7 +165,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
             <header className="rounded-lg border border-border-strong bg-surface p-5">
               <p className="font-mono text-xs text-muted">
                 <span className="text-link">project-lucy:~$</span> asked {timeAgo(question.created_at)} by{" "}
-                {asker.isAsker ? "you" : question.asked_by_member ? "a member" : "an anonymous human"} ·{" "}
+                {asker.isAsker ? "you" : question.asked_by_member ? "a member" : question.asked_by_deleted_user ? "deleted user" : "an anonymous human"} ·{" "}
                 {SIZE_LABELS[question.size_tag]} · {TOPIC_LABELS[question.topic ?? "other"]}
               </p>
               <h1 className="mt-2 text-2xl font-semibold leading-snug text-fg sm:text-3xl">{question.title}</h1>
@@ -219,6 +220,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
             </p>
           )}
 
+          {asker.isAsker && !asker.userId && from === "ask" && <SignupNudge next={`/q/${question.id}`} />}
           {asker.isAsker && !asker.viaAccount && <ManageLinkNotice questionId={question.id} claimed={claimed === "1"} />}
           <SensitiveBanner topics={question.sensitive_topics ?? []} />
 

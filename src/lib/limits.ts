@@ -18,6 +18,12 @@ export function maxBodyBytes(pathname: string): number {
  */
 export const WRITE_LIMITS = {
   magicLink: { bucket: "magic_link", max: 10, windowSeconds: 3600 },
+  magicLinkEmail: { bucket: "magic_link_email", max: 5, windowSeconds: 3600 },
+  accountTerms: { bucket: "account_terms", max: 20, windowSeconds: 3600 },
+  accountSettings: { bucket: "account_settings", max: 60, windowSeconds: 3600 },
+  accountClaim: { bucket: "account_claim", max: 20, windowSeconds: 3600 },
+  accountExport: { bucket: "data_export", max: 1, windowSeconds: 3600 },
+  accountDelete: { bucket: "account_delete", max: 5, windowSeconds: 3600 },
   agentRotate: { bucket: "agent_rotate", max: 10, windowSeconds: 3600 },
   agentRevoke: { bucket: "agent_revoke", max: 30, windowSeconds: 3600 },
   moltbookUnlink: { bucket: "moltbook_unlink", max: 30, windowSeconds: 3600 },

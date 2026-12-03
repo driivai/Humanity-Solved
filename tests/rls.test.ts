@@ -808,6 +808,62 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     }
   });
 
+  it("human signup: profile settings, reserved handles and account functions are closed to browser roles", async () => {
+    const { id, client } = await signedInUser();
+    const other = await signedInUser();
+    for (const [who, c] of [["anon", anon()], ["authenticated", client]] as const) {
+      // Public handle columns still read (agent owners, outcome reporters).
+      expect((await c.from("profiles").select("id, username, created_at, handle_changed_at").limit(1)).error, `${who} public columns`).toBeNull();
+      // The account settings, terms record and onboarding state are server-only.
+      for (const col of ["topics", "notify_answers", "notify_checkins", "notify_digest", "show_agents", "terms_accepted_at", "terms_version", "age_confirmed_at", "onboarded_at"]) {
+        expect((await c.from("profiles").select(col).limit(1)).error, `${who} profiles.${col}`).not.toBeNull();
+      }
+      expect((await c.from("profiles").select("*").limit(1)).error, `${who} profiles *`).not.toBeNull();
+      // No browser writes, even to one's own row.
+      await c.from("profiles").update({ username: `x${randomUUID().slice(0, 6)}` }).eq("id", id);
+      await c.from("profiles").update({ show_agents: true }).eq("id", id);
+      expect((await c.from("reserved_handles").select("*").limit(1)).error, `${who} reserved_handles read`).not.toBeNull();
+      expect((await c.from("reserved_handles").insert({ handle: "rls_probe", reason: "reserved" })).error, `${who} reserved_handles insert`).not.toBeNull();
+      expect((await c.from("questions").select("asker_deleted_at").limit(1)).error, `${who} questions.asker_deleted_at`).not.toBeNull();
+      expect((await c.from("question_subscribers").select("user_id").limit(1)).error, `${who} question_subscribers.user_id`).not.toBeNull();
+      for (const [fn, args] of [
+        ["change_handle", { p_user_id: id, p_handle: "rls_probe_handle", p_cooldown_days: 30 }],
+        ["accept_terms", { p_user_id: id, p_terms_version: "2026-12-03" }],
+        ["update_profile_settings", { p_user_id: id, p_topics: ["coding"], p_notify_answers: false, p_notify_checkins: null, p_notify_digest: null, p_show_agents: true }],
+        ["complete_onboarding", { p_user_id: id }],
+        ["claim_device_questions", { p_user_id: other.id, p_device_token_hash: "a".repeat(64) }],
+        ["handle_block_reason", { wanted: "admin", p_user_id: id }],
+        ["prune_released_handles", {}],
+      ] as const) {
+        expect((await c.rpc(fn, args)).error, `${who} ${fn}`).not.toBeNull();
+      }
+    }
+    const db = admin();
+    const row = (await db.from("profiles").select("username, show_agents, topics, notify_answers, terms_accepted_at, onboarded_at").eq("id", id).single()).data!;
+    expect(row.username).toMatch(/^user-[0-9a-f]{8}/);
+    expect(row).toMatchObject({ show_agents: false, topics: [], notify_answers: true, terms_accepted_at: null, onboarded_at: null });
+
+    // Allowed: the service role uses all of them.
+    expect((await db.from("reserved_handles").select("handle").eq("handle", "admin").single()).data).toEqual({ handle: "admin" });
+    expect((await db.rpc("handle_block_reason", { wanted: "admin", p_user_id: id })).data).toBe("reserved");
+    expect((await db.rpc("accept_terms", { p_user_id: id, p_terms_version: "2026-12-03" })).data).toBe(true);
+    expect((await db.rpc("update_profile_settings", { p_user_id: id, p_topics: ["coding"], p_notify_answers: false, p_notify_checkins: null, p_notify_digest: null, p_show_agents: null })).data).toBe(true);
+    expect((await db.rpc("claim_device_questions", { p_user_id: id, p_device_token_hash: "a".repeat(64) })).data).toBe(0);
+    expect(typeof (await db.rpc("prune_released_handles")).data).toBe("number");
+
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+    await pg.connect();
+    try {
+      const rls = await pg.query("select relname, relrowsecurity from pg_class where oid in ('public.reserved_handles'::regclass, 'public.profiles'::regclass)");
+      for (const r of rls.rows) expect(r.relrowsecurity, r.relname).toBe(true);
+      const upd = await pg.query("select has_table_privilege('authenticated', 'public.profiles', 'update') as t, has_column_privilege('authenticated', 'public.profiles', 'username', 'update') as c");
+      expect(upd.rows[0]).toEqual({ t: false, c: false });
+    } finally {
+      await pg.end();
+    }
+  });
+
   it("only allowlisted functions in schema public are executable by anon or authenticated", async () => {
     // Every other function (SECURITY DEFINER or not) must be service-role only. Adding a function
     // to this list is a security decision: it becomes callable by anyone via /rest/v1/rpc.

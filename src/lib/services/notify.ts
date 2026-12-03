@@ -1,5 +1,6 @@
 import "server-only";
 import { publicEnv } from "@/lib/env";
+import { usersWithAnswersMuted } from "@/lib/services/account";
 import { sendEmail } from "@/lib/services/email";
 import { adminClient } from "@/lib/supabase/admin";
 
@@ -24,12 +25,15 @@ export async function notifySubscribers(questionId: string, fetchImpl: typeof fe
   if (!q || q.status !== "confirmed") return 0;
   const { data: subs } = await db
     .from("question_subscribers")
-    .select("email")
+    .select("email, user_id")
     .eq("question_id", questionId)
     .is("notified_at", null)
     .not("confirmed_at", "is", null);
+  // Subscriptions that moved to an account follow its "email me about answers" setting.
+  const muted = await usersWithAnswersMuted((subs ?? []).map((s) => s.user_id as string));
   let sent = 0;
   for (const s of subs ?? []) {
+    if (s.user_id && muted.has(s.user_id as string)) continue;
     const r = await sendEmail({ to: s.email, ...solvedEmail(questionId) }, fetchImpl);
     if (r.sent || r.logged) {
       await db.from("question_subscribers").update({ notified_at: new Date().toISOString() }).eq("question_id", questionId).eq("email", s.email);

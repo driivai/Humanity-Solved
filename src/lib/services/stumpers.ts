@@ -1,6 +1,7 @@
 import "server-only";
 import { serverEnv } from "@/lib/env";
 import { revalidatePublicContent } from "@/lib/revalidate";
+import { mutedQuestionIds } from "@/lib/services/account";
 import { sendEmail } from "@/lib/services/email";
 import { askerStumperRank, caseStats, casesToNudge, CASE_NUDGE_AFTER_HOURS, type AskerCase, type AskerStumperRank, type CaseStats } from "@/lib/stumpers";
 import { adminClient } from "@/lib/supabase/admin";
@@ -333,8 +334,12 @@ export async function sendCaseReminders(fetchImpl: typeof fetch = fetch, limit =
   if (!serverEnv.notify.resendApiKey) return { skipped: "email_not_configured" };
   const { data, error } = await adminClient().rpc("claim_case_reminders", { p_after_hours: CASE_NUDGE_AFTER_HOURS, p_limit: limit });
   if (error) throw new Error(`claim_case_reminders: ${error.message}`);
+  const rows = (data ?? []) as { question_id: string; email: string }[];
+  // An account asker who turned check-in reminders off gets none (the one reminder is spent).
+  const muted = await mutedQuestionIds(rows.map((r) => r.question_id), "notify_checkins");
   let sent = 0;
-  for (const row of (data ?? []) as { question_id: string; email: string }[]) {
+  for (const row of rows) {
+    if (muted.has(row.question_id)) continue;
     const r = await sendEmail({ to: row.email, ...caseReminderEmail(row.question_id) }, fetchImpl);
     if (r.sent) sent++;
   }

@@ -1,33 +1,33 @@
 import "server-only";
-import { redact } from "@/lib/redact";
-import { isReservedName, RESERVED_NAMES } from "@/lib/reserved";
+import { HANDLE_COOLDOWN_DAYS, HANDLE_PROBLEM_MESSAGES, HANDLE_RE, HANDLE_RULES, handleProblem } from "@/lib/handles";
+import { RESERVED_NAMES } from "@/lib/reserved";
 import { revalidateHandleSurfaces } from "@/lib/revalidate";
 import { adminClient } from "@/lib/supabase/admin";
 
 // Words nobody can take as a handle (agent names are also refused, in SQL).
-// Same list as agent names (BB-16).
+// Same list as agent names (BB-16); src/lib/handles.ts adds route names and the [a-z0-9_] spellings.
 export const RESERVED_HANDLES = RESERVED_NAMES;
 
-export const HANDLE_RE = /^[a-z0-9][a-z0-9_-]{1,38}$/;
-export const HANDLE_COOLDOWN_DAYS = 30;
+export { HANDLE_COOLDOWN_DAYS, HANDLE_RE };
 
 export type HandleResult =
   | { ok: true; username: string }
   | { ok: false; status: number; code: string; message: string; retryAfter?: number };
 
+const CODES = { invalid: "invalid_handle", personal_info: "handle_personal_info", reserved: "reserved_handle" } as const;
+
 export async function changeHandle(userId: string, raw: string): Promise<HandleResult> {
   const handle = raw.trim().toLowerCase();
-  if (!HANDLE_RE.test(handle)) {
-    return { ok: false, status: 400, code: "invalid_handle", message: "2–39 characters: lowercase letters, digits, - and _, starting with a letter or digit." };
+  const current = await getProfile(userId);
+  // Keeping the current handle is always allowed (onboarding confirms a suggested one this way).
+  if (current && current.username.toLowerCase() === handle) {
+    if (!HANDLE_RE.test(handle) && /^user-[0-9a-f]{8}/.test(handle)) {
+      return { ok: false, status: 400, code: "reserved_handle", message: "Pick a handle of your own." };
+    }
+    return { ok: true, username: current.username };
   }
-  // Handles allow only [a-z0-9_-], so tags can't be substituted in: one that reads as personal
-  // information (e.g. a phone number) is refused instead.
-  if (redact(handle).findings.length > 0 || redact(`phone ${handle}`).findings.some((f) => f.type === "phone")) {
-    return { ok: false, status: 400, code: "handle_personal_info", message: "Handles are public. Don't use a phone number or other personal details." };
-  }
-  if (isReservedName(handle) || /^user-[0-9a-f]{8}/.test(handle)) {
-    return { ok: false, status: 400, code: "reserved_handle", message: "That handle is reserved." };
-  }
+  const problem = handleProblem(handle);
+  if (problem) return { ok: false, status: 400, code: CODES[problem], message: HANDLE_PROBLEM_MESSAGES[problem] };
   const { data, error } = await adminClient().rpc("change_handle", {
     p_user_id: userId,
     p_handle: handle,
@@ -42,7 +42,7 @@ export async function changeHandle(userId: string, raw: string): Promise<HandleR
     case "taken":
       return { ok: false, status: 409, code: "handle_taken", message: "That handle is taken." };
     case "reserved":
-      return { ok: false, status: 400, code: "reserved_handle", message: "That handle is reserved (it matches an agent name)." };
+      return { ok: false, status: 400, code: "reserved_handle", message: "That handle is reserved (a reserved word, an agent's name, or recently released)." };
     case "too_soon":
       return {
         ok: false,
@@ -52,7 +52,7 @@ export async function changeHandle(userId: string, raw: string): Promise<HandleR
         retryAfter: row.retry_after_seconds,
       };
     case "invalid":
-      return { ok: false, status: 400, code: "invalid_handle", message: "Invalid handle." };
+      return { ok: false, status: 400, code: "invalid_handle", message: HANDLE_RULES };
     default:
       return { ok: false, status: 404, code: "not_found", message: "Profile not found" };
   }

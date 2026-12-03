@@ -1,19 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { browserClient } from "@/lib/supabase/browser";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Field";
 import { ConfirmedIcon } from "@/components/ui/icons";
+import { Turnstile, TURNSTILE_SITE_KEY, type TurnstileHandle } from "@/components/Turnstile";
+import { authCallbackUrl } from "@/lib/authRedirect";
 import { OAUTH_PROVIDER_LABELS, type OAuthProvider } from "@/lib/authProviders";
 
-export function LoginForm({ next, providers }: { next: string; providers: OAuthProvider[] }) {
+/**
+ * /join: "Continue with GitHub", "Continue with Google" (each only when its flag is set), then
+ * "Email me a sign-in link" (always). `callbackBase` is computed on the server (authRedirectBase),
+ * so the redirect is the site or preview URL, never whatever origin this tab happens to be on.
+ */
+export function JoinForm({ next, providers, callbackBase }: { next: string; providers: OAuthProvider[]; callbackBase: string }) {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
   const [oauthBusy, setOauthBusy] = useState<OAuthProvider | null>(null);
   const [oauthError, setOauthError] = useState<string | null>(null);
-  const redirectTo = () => `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const turnstileRef = useRef<TurnstileHandle>(null);
+  const redirectTo = () => authCallbackUrl(callbackBase, next);
 
   // The provider sends the browser back to /auth/callback, which re-checks `next` with safeRedirectPath.
   async function oauth(provider: OAuthProvider) {
@@ -34,13 +43,19 @@ export function LoginForm({ next, providers }: { next: string; providers: OAuthP
       setError("Enter the email address you want the link sent to.");
       return;
     }
+    if (TURNSTILE_SITE_KEY && !turnstileToken) {
+      setState("error");
+      setError("Please complete the human check first.");
+      return;
+    }
     setState("sending");
     setError(null);
     const response = await fetch("/api/auth/magic-link", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email, next }),
+      body: JSON.stringify({ email, next, turnstile_token: turnstileToken }),
     }).catch(() => null);
+    turnstileRef.current?.reset();
     if (!response?.ok) {
       const data = await response?.json().catch(() => null);
       setState("error");
@@ -115,6 +130,7 @@ export function LoginForm({ next, providers }: { next: string; providers: OAuthP
           error={state === "error" ? error : null}
           hint="We email you a one-time sign-in link. No password."
         />
+        <Turnstile ref={turnstileRef} onToken={setTurnstileToken} action="sign_in" />
         <Button type="submit" size="lg" loading={state === "sending"} loadingText="Sending…">
           Email me a sign-in link
         </Button>

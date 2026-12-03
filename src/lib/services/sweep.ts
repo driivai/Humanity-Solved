@@ -14,7 +14,7 @@ import { adminClient } from "@/lib/supabase/admin";
  * crack sync, case-closed reminders, durability check-ins (backfill + one email per checkpoint),
  * the official Moltbook post (off unless configured; at most one post per run, 2 per day),
  * and data retention (prune_expired_data: every enabled retention policy, rate_events included,
- * at most 5,000 rows per table per run).
+ * at most 5,000 rows per table per run), plus removing released handles whose 90-day hold has ended.
  * In read-only mode only retention runs. Each run is recorded in system_status ("sweep")
  * for the admin overview.
  */
@@ -24,7 +24,7 @@ export async function runSweep() {
   const skipped = { skipped: "read_only_mode" };
   // Monthly benchmark snapshot: freezes last month if it isn't frozen yet (idempotent, so the first
   // sweep of the month does it, normally on the 1st, and a missed run is caught up next time).
-  const [house, mirror, cleanup, snapshot, challenges, cracks, reminders, checkins, moltbook] = await Promise.allSettled([
+  const [house, mirror, cleanup, snapshot, challenges, cracks, reminders, checkins, moltbook, handles] = await Promise.allSettled([
     readOnly || settings.pause_house_agent ? Promise.resolve({ skipped: readOnly ? "read_only_mode" : "pause_house_agent" }) : sweepHouseAgent(5),
     readOnly ? Promise.resolve(skipped) : processMirrorJobs({ limit: 50 }),
     adminClient().rpc("prune_expired_data", { p_batch: 5000 }),
@@ -41,6 +41,8 @@ export async function runSweep() {
       : scheduleFollowups().then(async (scheduled) => ({ scheduled, emails: await sendCheckinEmails() })),
     // Posts only, never in read-only mode; runMoltbookPoster returns { skipped: "disabled" } unless configured.
     readOnly ? Promise.resolve(skipped) : runMoltbookPoster(),
+    // Housekeeping (expired holds are already ignored by change_handle), so it runs in read-only mode too.
+    adminClient().rpc("prune_released_handles").then((r) => (r.error ? { error: r.error.message } : { removed: r.data as number })),
   ]);
   const settled = <T,>(r: PromiseSettledResult<T>) => (r.status === "fulfilled" ? r.value : { error: String(r.reason) });
   const c = settled(cleanup) as { data?: Record<string, number> | null; error?: unknown };
@@ -53,6 +55,7 @@ export async function runSweep() {
     case_reminders: settled(reminders),
     durability_checkins: settled(checkins),
     moltbook: settled(moltbook),
+    released_handles: settled(handles),
     retention,
     rate_events_removed: typeof retention?.rate_events === "number" ? retention.rate_events : null,
     benchmark_snapshot: settled(snapshot),

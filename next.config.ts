@@ -20,6 +20,15 @@ const nextConfig: NextConfig = {
     "/reports/[month]/opengraph-image": ["./src/assets/fonts/*.woff"],
     "/league/opengraph-image": ["./src/assets/fonts/*.woff"],
   },
+  // Moved pages. Query strings pass through (/login?next=... keeps `next`, which /join re-checks
+  // with safeRedirectPath). Temporary (307) so the old paths can be reused later.
+  async redirects() {
+    return [
+      { source: "/login", destination: "/join", permanent: false },
+      { source: "/settings", destination: "/me/settings", permanent: false },
+      { source: "/privacy", destination: "/docs/privacy", permanent: false },
+    ];
+  },
   // Security headers. The page Content-Security-Policy is NOT here: it uses a per-request
   // nonce, so src/middleware.ts sets it (see src/lib/csp.ts and docs/security.md).
   async headers() {

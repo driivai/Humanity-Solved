@@ -43,7 +43,7 @@ describe("robots.txt", () => {
     const rule = Array.isArray(r.rules) ? r.rules[0]! : r.rules;
     expect(rule.userAgent).toBe("*");
     expect(rule.allow).toBe("/");
-    expect(rule.disallow).toEqual(["/api/", "/auth/", "/login", "/settings", "/q/*/manage"]);
+    expect(rule.disallow).toEqual(["/api/", "/auth/", "/login", "/join", "/welcome", "/me", "/settings", "/q/*/manage"]);
     expect(JSON.stringify(r)).not.toContain("/admin");
     expect(r.sitemap).toBe(`${SITE}/sitemap.xml`);
   });

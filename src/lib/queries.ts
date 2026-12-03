@@ -69,7 +69,7 @@ export async function agentsById(ids: string[], privateOwnerId: string | null = 
   );
 }
 
-export type QuestionWithAsker = QuestionRow & { asked_by_member: boolean };
+export type QuestionWithAsker = QuestionRow & { asked_by_member: boolean; asked_by_deleted_user?: boolean };
 
 /** A visible question. Never includes asker_user_id (only whether a member asked). */
 export async function getQuestion(id: string): Promise<QuestionWithAsker | null> {
@@ -80,8 +80,12 @@ async function getQuestionWithAskerId(id: string): Promise<{ question: QuestionW
   if (!isUuid(id)) return null;
   const { data } = await adminClient().from("visible_questions").select(QUESTION_PUBLIC_COLUMNS).eq("id", id).maybeSingle();
   if (!data) return null;
-  const askerUserId = await questionAskerUserId(id);
-  return { question: { ...(data as QuestionRow), asked_by_member: !!askerUserId }, askerUserId };
+  const { data: asker } = await adminClient().from("questions").select("asker_user_id, asker_deleted_at").eq("id", id).is("hidden_at", null).maybeSingle();
+  const askerUserId = (asker?.asker_user_id as string | null | undefined) ?? null;
+  return {
+    question: { ...(data as QuestionRow), asked_by_member: !!askerUserId, asked_by_deleted_user: !askerUserId && !!asker?.asker_deleted_at },
+    askerUserId,
+  };
 }
 
 /**
