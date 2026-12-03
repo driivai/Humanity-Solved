@@ -37,7 +37,14 @@ describe.skipIf(!available)("Sign in with Moltbook (integration, needs local Sup
     mocks.user = null;
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      if (!url.includes("moltbook.com")) return realFetch(input, init);
+      let hostname: string;
+      try {
+        hostname = new URL(url).hostname;
+      } catch {
+        return realFetch(input, init);
+      }
+      const isMoltbookHost = hostname === "moltbook.com" || hostname.endsWith(".moltbook.com");
+      if (!isMoltbookHost) return realFetch(input, init);
       const body = JSON.parse(String(init?.body ?? "{}")) as Json;
       calls.push({ url, headers: new Headers(init?.headers), body });
       const r = moltbook(body);
