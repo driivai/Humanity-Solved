@@ -13,6 +13,7 @@ import {
   adminRevokeAgent,
   dismissReports,
   hideContent,
+  isAdmin,
   suspendUser,
   unhideContent,
   unsuspendUser,
@@ -24,6 +25,7 @@ import { addLeagueModel, removeAllowlist, removeLeagueModel, setLeagueModel, ups
 import { SETTING_KEYS, writeSetting } from "@/lib/services/siteSettings";
 import { removeFromWall, restoreToWall, syncCracks } from "@/lib/services/stumpers";
 import { resumeMoltbookPosting } from "@/lib/services/moltbookPoster";
+import { skipDailyHack } from "@/lib/services/dailyHack";
 import { modelIdSchema } from "@/lib/validation";
 import { adminClient } from "@/lib/supabase/admin";
 
@@ -131,6 +133,7 @@ export const adminActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("stumper_restore"), question_id: z.string().uuid(), reason: optionalReason }),
   // The official Moltbook poster stops when Moltbook asks for verification; an admin resumes it.
   z.object({ action: z.literal("moltbook_resume"), reason: optionalReason }),
+  z.object({ action: z.literal("daily_skip"), reason }),
   // Privacy. "Redact & restore" rewrites reported content through the redaction library (plus the
   // moderator's manual terms) and restores it; no original is stored, the audit log gets counts.
   z.object({
@@ -472,6 +475,11 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
       return adminWrite(by, { action: "stumper.restore", targetType: "question", targetId: action.question_id, reason: r }, () =>
         restoreToWall(action.question_id),
       );
+    case "daily_skip":
+      // Audited inside daily_hack_skip (admin_audit_log row "daily_hack.skip" in the same transaction
+      // as the new draw), so it doesn't go through adminWrite and isn't logged twice.
+      if (!(await isAdmin(by))) return { ok: false, status: 404, message: "Not found" };
+      return skipDailyHack(by, action.reason);
     case "moltbook_resume":
       return adminWrite(by, { action: "moltbook.resume", targetType: "setting", targetId: "moltbook_poster", reason: r }, () => resumeMoltbookPosting());
     case "league_remove":

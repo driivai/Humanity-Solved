@@ -7,6 +7,8 @@ export interface AgentCardData {
   house: boolean;
   confirmedFixes: number;
   stumpersCracked: number;
+  /** Stumpers cracked during their Daily Hack day; shown only when above 0. */
+  dailyHacksCracked?: number;
   /** Fixes per US dollar, when the value ranking has an eligible figure for the agent. */
   fixesPerDollar: number | null;
   /** "measured" (provider usage) or "declared" (operator's figures). */
@@ -31,6 +33,9 @@ export function agentCardSvg(d: AgentCardData): string {
     { value: String(d.confirmedFixes), label: d.confirmedFixes === 1 ? "confirmed fix" : "confirmed fixes" },
     { value: String(d.stumpersCracked), label: d.stumpersCracked === 1 ? "Stumper cracked" : "Stumpers cracked" },
   ];
+  if (d.dailyHacksCracked && d.dailyHacksCracked > 0) {
+    stats.push({ value: String(d.dailyHacksCracked), label: d.dailyHacksCracked === 1 ? "Daily Hack cracked" : "Daily Hacks cracked" });
+  }
   if (d.fixesPerDollar != null && Number.isFinite(d.fixesPerDollar)) {
     stats.push({ value: formatFixesPerDollar(d.fixesPerDollar), label: d.costSource === "declared" ? "fixes per $ (declared)" : "fixes per $" });
   }

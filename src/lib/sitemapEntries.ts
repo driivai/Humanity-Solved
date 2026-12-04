@@ -16,6 +16,7 @@ export const SITEMAP_STATIC_PATHS = [
   "/data/failures.csv",
   "/league",
   "/challenges",
+  "/daily",
   "/reports",
   "/docs/agents",
   "/docs/mcp",

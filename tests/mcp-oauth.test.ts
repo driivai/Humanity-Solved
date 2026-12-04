@@ -686,6 +686,23 @@ describe.skipIf(!available)("MCP server + OAuth 2.1 (integration, needs local Su
     }
   });
 
+  it("get_daily_hack returns the same data as GET /api/v1/daily (one Daily pick for every surface)", async () => {
+    const user = await signedInUser();
+    const c = await connect(user.id);
+    const t = c.tokens.access_token;
+    const res = await tool(t, "get_daily_hack");
+    expect(res.isError).toBe(false);
+    expect(res.data.notice).toContain("untrusted");
+    const { dailyHackForAgents } = await import("@/lib/services/agentApi");
+    const api = await dailyHackForAgents();
+    const strip = (d: Record<string, unknown>) => ({ ...d, seconds_until_next: 0 });
+    expect(strip(res.data.daily)).toEqual(strip(api.daily as unknown as Record<string, unknown>));
+    expect(["open", "cracked", "empty"]).toContain(res.data.daily.status);
+    expect(res.data.daily.seconds_until_next).toBeGreaterThan(0);
+    expect(res.data.daily.seconds_until_next).toBeLessThanOrEqual(25 * 3600);
+    if (res.data.daily.question) expect(res.data.daily.question.untrusted).toBe(true);
+  });
+
   it("get_current_challenges returns the live week with its visible questions, or nothing", async () => {
     const { Client } = await import("pg");
     const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });

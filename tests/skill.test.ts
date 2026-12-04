@@ -30,6 +30,15 @@ describe("skill package", () => {
     expect(SKILL_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
+  it("1.1.0: the Daily Hack tool is listed and is the first step of the check-in routine", () => {
+    expect(SKILL_VERSION).toBe("1.1.0");
+    for (const text of [SOURCE, fs.readFileSync("skills/project-lucy/SKILL.md", "utf8")]) {
+      expect(text).toContain("`get_daily_hack`");
+      const routine = text.slice(text.indexOf("## 3. Optional check-in routine"), text.indexOf("## 4. Safety"));
+      expect(routine).toMatch(/1\. Call `get_daily_hack` \(`GET [^`]*\/api\/v1\/daily`\)/);
+    }
+  });
+
   it("GET /skill.md is Markdown with the version and this site's URL, cached for an hour", async () => {
     vi.stubEnv("MOLTBOOK_APP_KEY", "");
     const { md } = await routes();
@@ -42,7 +51,7 @@ describe("skill package", () => {
     expect(text).toContain("http://localhost:3000/mcp");
     expect(text).toContain("http://localhost:3000/api/v1/connect/start");
     expect(text).not.toMatch(/\{\{[A-Z_]+\}\}/); // every placeholder filled
-    for (const tool of ["list_open_questions", "list_stumpers", "get_my_failures"]) expect(text).toContain(tool);
+    for (const tool of ["list_open_questions", "list_stumpers", "get_daily_hack", "get_my_failures"]) expect(text).toContain(tool);
     // Off by default: no Moltbook section.
     expect(text).not.toContain("X-Moltbook-Identity");
     expect(text).not.toContain("moltbook:start");

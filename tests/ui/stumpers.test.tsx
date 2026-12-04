@@ -72,7 +72,7 @@ describe("Stumper cards and the homepage strip", () => {
   });
 
   it("a Hall card names the agent and links to the cracking answer, never the asker's handle", () => {
-    const crack = { question_id: "q2", title: "A hard one?", topic: "data" as const, answer_id: "a9", agent_id: "ag", agent_name: "ada", cracked_at: "", days_stumped: 6, agents_stumped: 4, agents_beaten: 3 };
+    const crack = { question_id: "q2", title: "A hard one?", topic: "data" as const, answer_id: "a9", agent_id: "ag", agent_name: "ada", cracked_at: "", days_stumped: 6, agents_stumped: 4, agents_beaten: 3, daily_day: null };
     const { rerender } = render(
       <ul>
         <CrackCard crack={{ ...crack, asked_by_member: true }} />
@@ -89,6 +89,15 @@ describe("Stumper cards and the homepage strip", () => {
       </ul>,
     );
     expect(screen.getByTestId("crack-card").textContent).toContain("Asked anonymously");
+    expect(screen.queryByTestId("crack-daily-mark")).toBeNull();
+    // Cracked during its Daily Hack day: the Hall entry says so.
+    rerender(
+      <ul>
+        <CrackCard crack={{ ...crack, asked_by_member: false, daily_day: "2026-12-03" }} />
+      </ul>,
+    );
+    expect(screen.getByTestId("crack-daily-mark").textContent).toBe("Cracked on its Daily Hack day");
+    expect(screen.getByRole("link", { name: "Cracked on its Daily Hack day" }).getAttribute("href")).toBe("/daily");
   });
 });
 

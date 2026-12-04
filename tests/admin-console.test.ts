@@ -384,6 +384,7 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
       { action: "retention_set", key: "rate_events", keep_days: 3650, enabled: false, reason: "sabotage" },
       { action: "retention_run" },
       { action: "moltbook_resume", reason: "sabotage" },
+      { action: "daily_skip", reason: "sabotage" },
     ].map((a) => adminActionSchema.parse(a));
     expect(actions.length).toBe(adminActionSchema.options.length); // covers every action
     for (const a of actions) {

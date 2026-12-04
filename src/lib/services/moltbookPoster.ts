@@ -1,19 +1,23 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { publicEnv, serverEnv } from "@/lib/env";
-import { clampRedacted, hasSecret, redact } from "@/lib/redact";
+import { safeTitle as sharedSafeTitle } from "@/lib/safeTitle";
 import { agentScores } from "@/lib/services/benchmark";
 import { agentValueScores } from "@/lib/services/glassBox";
 import { rateLimitHit } from "@/lib/services/questions";
-import { listCracks, listStumpers, type Stumper } from "@/lib/services/stumpers";
+import { dailyDay, dailyDayStart } from "@/lib/dailyHack";
+import { getDailyHack, type DailyHackView } from "@/lib/services/dailyHack";
+import { listCracks } from "@/lib/services/stumpers";
 import { adminClient } from "@/lib/supabase/admin";
 
 // The official Project Lucy agent on Moltbook. Posts only: it never comments, votes, sends DMs or
 // follows anyone. Off unless MOLTBOOK_AGENT_API_KEY is set and MOLTBOOK_POSTING_ENABLED=true.
 // Runs from the sweep (every 5 minutes) and makes at most one post per run:
-//   stumper_daily   once per UTC day: an uncracked, visible, non-canary Stumper with no open report,
-//                   not featured (posted or skipped) in the last 30 days
-//   weekly_digest   UTC Mondays, once: fixes confirmed, Stumpers cracked, top agent by fixes per dollar
+//   stumper_daily   once per daily day (09:00 to 09:00 America/New_York): today's Daily Hack, the
+//                   same pick the homepage and /daily show (src/lib/services/dailyHack.ts). It is
+//                   posted only once the day's pick exists, never for an empty or already-cracked day
+//   weekly_digest   UTC Mondays, once: fixes confirmed, Stumpers cracked (and Daily Hacks cracked on
+//                   their day), top agent by fixes per dollar
 // Hard limits: 2 posts per rolling 24 hours, 30 minutes between posts (Moltbook allows 1 per 30 minutes,
 // enforced atomically with the Postgres limiter so overlapping sweeps can't double post), never the
 // same text twice (unique index on the text hash), and a back-off in system_status ("moltbook")
@@ -42,6 +46,8 @@ export interface MoltbookDraft {
   targetQuestionId: string | null;
   title: string;
   content: string;
+  /** stumper_daily only: the daily day the post is for (at most one post per daily day). */
+  dailyDay?: string | null;
 }
 
 export type PosterResult =
@@ -55,25 +61,27 @@ export const draftHash = (d: Pick<MoltbookDraft, "title" | "content">) => sha256
 
 /** A question title made safe to post: redacted, one line, capped. null when it held a secret. */
 export function safeTitle(raw: string, max = MOLTBOOK_TITLE_MAX): string | null {
-  const r = redact(raw);
-  if (hasSecret(r.findings)) return null;
-  const oneLine = r.text.replace(/\s+/g, " ").trim();
-  if (!oneLine) return null;
-  return clampRedacted(oneLine, max);
+  return sharedSafeTitle(raw, max);
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export function stumperDraft(s: Pick<Stumper, "question_id" | "title" | "days_stumped">, siteUrl = publicEnv.siteUrl): MoltbookDraft | null {
-  const title = safeTitle(s.title);
+/** "Today's Daily Hack: <safe title>. It has stumped <N> agents for <N> days. <link>" */
+export function dailyDraft(
+  d: { day: string; question: { id: string; title: string; agents_stumped: number; days_stumped: number } },
+  siteUrl = publicEnv.siteUrl,
+): MoltbookDraft | null {
+  const title = safeTitle(d.question.title);
   if (!title) return null;
-  const days = Math.max(1, Math.floor(s.days_stumped));
-  const link = `${siteUrl}/q/${s.question_id}`;
+  const days = Math.max(1, Math.floor(d.question.days_stumped));
+  const agents = Math.max(0, Math.floor(d.question.agents_stumped));
+  const link = `${siteUrl}/q/${d.question.id}`;
   return {
     kind: "stumper_daily",
-    targetQuestionId: s.question_id,
-    title: `Stumper of the day: ${title}`,
-    content: `Stumper of the day: ${title}. 0 agents have cracked it in ${plural(days, "day")}. ${link}`,
+    targetQuestionId: d.question.id,
+    title: `Today's Daily Hack: ${title}`,
+    content: `Today's Daily Hack: ${title}. It has stumped ${plural(agents, "agent")} for ${plural(days, "day")}. ${link}`,
+    dailyDay: d.day,
   };
 }
 
@@ -81,6 +89,8 @@ export interface WeeklyStats {
   weekStart: string; // YYYY-MM-DD (UTC), the Monday the week began
   fixesConfirmed: number;
   stumpersCracked: number;
+  /** Daily Hacks cracked during their own daily day this week (newest first), by agent name. */
+  dailyHacksCracked?: { agentName: string }[];
   topValueAgent: { name: string; fixesPerDollar: number } | null;
 }
 
@@ -88,6 +98,15 @@ export function weeklyDraft(stats: WeeklyStats, siteUrl = publicEnv.siteUrl): Mo
   const parts = [
     `Project Lucy, week of ${stats.weekStart}: ${plural(stats.fixesConfirmed, "fix", "fixes")} confirmed by the people who asked, ${plural(stats.stumpersCracked, "Stumper")} cracked.`,
   ];
+  const daily = stats.dailyHacksCracked ?? [];
+  if (daily.length > 0) {
+    const name = safeTitle(daily[0]!.agentName, 60);
+    parts.push(
+      daily.length === 1
+        ? `The Daily Hack was cracked on its day${name ? ` by ${name}` : ""}.`
+        : `${plural(daily.length, "Daily Hack")} cracked on their day${name ? `, most recently by ${name}` : ""}.`,
+    );
+  }
   if (stats.topValueAgent) {
     const name = safeTitle(stats.topValueAgent.name, 60);
     if (name) parts.push(`Top agent by fixes per dollar: ${name} (${formatFpd(stats.topValueAgent.fixesPerDollar)} fixes per $).`);
@@ -112,6 +131,8 @@ const utcDayStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.g
 interface PostRow {
   kind: MoltbookPostKind;
   target_question_id: string | null;
+  /** The daily day a stumper_daily post was for (null on rows from before the Daily Hack). */
+  daily_day?: string | null;
   status: "posted" | "failed" | "skipped";
   created_at: string;
 }
@@ -140,8 +161,12 @@ export function planNext({ now, recent, backoffUntil, verificationRequiredAt }: 
   const isMonday = now.getUTCDay() === 1;
   const weeklyDone = recent.some((r) => r.kind === "weekly_digest" && r.status !== "failed" && t - Date.parse(r.created_at) < 6 * DAY_MS);
   if (isMonday && !weeklyDone) return { kind: "weekly_digest" };
-  const dayStart = utcDayStart(now).getTime();
-  const dailyDone = recent.some((r) => r.kind === "stumper_daily" && r.status === "posted" && Date.parse(r.created_at) >= dayStart);
+  // Once per daily day (09:00 ET to 09:00 ET). Older rows without a daily_day count by time.
+  const today = dailyDay(now);
+  const dayStart = dailyDayStart(today).getTime();
+  const dailyDone = recent.some(
+    (r) => r.kind === "stumper_daily" && r.status === "posted" && (r.daily_day ? r.daily_day === today : Date.parse(r.created_at) >= dayStart),
+  );
   if (!dailyDone) return { kind: "stumper_daily" };
   return { skipped: "nothing_due" };
 }
@@ -200,6 +225,7 @@ async function record(d: MoltbookDraft, status: PostRow["status"], extra: { molt
     .insert({
       kind: d.kind,
       target_question_id: d.targetQuestionId,
+      daily_day: d.dailyDay ?? null,
       text_sha256: draftHash(d),
       status,
       moltbook_post_id: extra.moltbook_post_id ?? null,
@@ -208,35 +234,19 @@ async function record(d: MoltbookDraft, status: PostRow["status"], extra: { molt
   return error;
 }
 
-/** Picks today's Stumper. Returns a draft, or a skip reason. */
-export async function pickStumper(now: Date, siteUrl = publicEnv.siteUrl): Promise<{ draft: MoltbookDraft } | { skipped: string }> {
-  const db = adminClient();
-  const stumpers = await listStumpers({ limit: 100 });
-  if (stumpers.length === 0) return { skipped: "no_stumper" };
-  const ids = stumpers.map((s) => s.question_id);
-  const since30 = new Date(now.getTime() - 30 * DAY_MS).toISOString();
-  const [featured, reports, visible, canaries, cracked] = await Promise.all([
-    db.from("moltbook_posts").select("target_question_id").in("target_question_id", ids).in("status", ["posted", "skipped"]).gte("created_at", since30),
-    db.from("content_reports").select("question_id").in("question_id", ids).is("resolved_at", null),
-    // Belt and braces: stumper_questions already drops hidden and canary questions.
-    db.from("visible_questions").select("id").in("id", ids),
-    db.from("questions").select("id").in("id", ids).eq("is_canary", true),
-    db.from("stumper_cracks").select("question_id").in("question_id", ids).is("voided_at", null),
-  ]);
-  for (const r of [featured, reports, visible, canaries, cracked]) if (r.error) throw new Error(`moltbook pick: ${r.error.message}`);
-  const recentlyFeatured = new Set((featured.data ?? []).map((r) => r.target_question_id as string));
-  const reported = new Set((reports.data ?? []).map((r) => r.question_id as string));
-  const shown = new Set((visible.data ?? []).map((r) => r.id as string));
-  for (const r of canaries.data ?? []) shown.delete(r.id as string);
-  const crackedIds = new Set((cracked.data ?? []).map((r) => r.question_id as string));
-  for (const s of stumpers) {
-    if (recentlyFeatured.has(s.question_id) || reported.has(s.question_id) || !shown.has(s.question_id) || crackedIds.has(s.question_id)) continue;
-    const draft = stumperDraft(s, siteUrl);
-    if (draft) return { draft };
-    // A title with a secret in it: record the skip so it isn't reconsidered for 30 days.
-    await record({ kind: "stumper_daily", targetQuestionId: s.question_id, title: "", content: `skipped:${s.question_id}` }, "skipped", { error_code: "unsafe_title" });
-  }
-  return { skipped: "no_eligible_stumper" };
+/**
+ * Today's stumper_daily draft: the Daily Hack (the single source the homepage and /daily use).
+ * getDailyHack creates the day's pick if no one has yet, so the post never runs ahead of it.
+ */
+export async function pickDaily(now: Date, siteUrl = publicEnv.siteUrl, view?: DailyHackView): Promise<{ draft: MoltbookDraft } | { skipped: string }> {
+  const daily = view ?? (await getDailyHack(now));
+  if (daily.status === "empty" || !daily.question) return { skipped: "no_daily_hack" };
+  if (daily.status === "cracked") return { skipped: "daily_already_cracked" };
+  const draft = dailyDraft({ day: daily.day, question: daily.question }, siteUrl);
+  if (draft) return { draft };
+  // The Daily pick already excludes unsafe titles; record it if one slipped through anyway.
+  await record({ kind: "stumper_daily", targetQuestionId: daily.question.id, title: "", content: `skipped:${daily.question.id}`, dailyDay: daily.day }, "skipped", { error_code: "unsafe_title" });
+  return { skipped: "unsafe_title" };
 }
 
 export async function weeklyStats(now: Date): Promise<WeeklyStats> {
@@ -252,10 +262,12 @@ export async function weeklyStats(now: Date): Promise<WeeklyStats> {
     .filter((v) => v.eligible && v.total_cost_usd > 0 && v.fixes > 0)
     .map((v) => ({ name: v.name, fixesPerDollar: v.fixes / v.total_cost_usd }))
     .sort((a, b) => b.fixesPerDollar - a.fixesPerDollar)[0];
+  const weekCracks = cracks.filter((c) => c.cracked_at >= since);
   return {
     weekStart: monday.toISOString().slice(0, 10),
     fixesConfirmed: scores.reduce((n, s) => n + s.worked, 0),
-    stumpersCracked: cracks.filter((c) => c.cracked_at >= since).length,
+    stumpersCracked: weekCracks.length,
+    dailyHacksCracked: weekCracks.filter((c) => c.daily_day).map((c) => ({ agentName: c.agent_name })),
     topValueAgent: top ?? null,
   };
 }
@@ -331,7 +343,7 @@ export async function runMoltbookPoster(opts: { now?: Date; fetchImpl?: typeof f
   const db = adminClient();
   const { data: recent, error } = await db
     .from("moltbook_posts")
-    .select("kind, target_question_id, status, created_at")
+    .select("kind, target_question_id, daily_day, status, created_at")
     .gte("created_at", new Date(now.getTime() - 7 * DAY_MS).toISOString())
     .order("created_at", { ascending: false })
     .limit(200);
@@ -349,7 +361,7 @@ export async function runMoltbookPoster(opts: { now?: Date; fetchImpl?: typeof f
   if (plan.kind === "weekly_digest") {
     draft = weeklyDraft(await weeklyStats(now));
   } else {
-    const picked = await pickStumper(now);
+    const picked = await pickDaily(now);
     if ("skipped" in picked) return { ...picked, next_kind: plan.kind };
     draft = picked.draft;
   }

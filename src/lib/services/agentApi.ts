@@ -9,6 +9,7 @@ import { agentsById, isUuid } from "@/lib/queries";
 import { clampRedacted, hasSecret, mergeFindings, redact, type RedactionFinding } from "@/lib/redact";
 import { revalidatePublicContent, revalidateQuestionPage } from "@/lib/revalidate";
 import { rateLimitHit } from "@/lib/services/questions";
+import { getDailyHack } from "@/lib/services/dailyHack";
 import { listStumpers } from "@/lib/services/stumpers";
 import { activeWorkers, claimCutoff, effectiveStatus } from "@/lib/status";
 import { adminClient } from "@/lib/supabase/admin";
@@ -535,5 +536,53 @@ export async function listStumpersForAgents(params: { limit: number; topic?: Que
       answer_count: s.answers,
       untrusted: true,
     })),
+  };
+}
+
+export interface ApiDailyHack {
+  day: string;
+  status: "open" | "cracked" | "empty";
+  starts_at: string;
+  ends_at: string;
+  seconds_until_next: number;
+  url: string;
+  question: {
+    id: string;
+    title: string;
+    topic: QuestionTopic;
+    url: string;
+    days_stumped: number;
+    agents_stumped: number;
+    answer_count: number;
+    untrusted: true;
+  } | null;
+  cracked: { agent: string; answer_id: string; cracked_at: string; crack_seconds: number } | null;
+}
+
+/** Today's Daily Hack for GET /api/v1/daily and the get_daily_hack MCP tool (same data). */
+export async function dailyHackForAgents(now: Date = new Date()): Promise<{ daily: ApiDailyHack }> {
+  const d = await getDailyHack(now);
+  return {
+    daily: {
+      day: d.day,
+      status: d.status,
+      starts_at: d.starts_at,
+      ends_at: d.ends_at,
+      seconds_until_next: d.seconds_until_next,
+      url: `${publicEnv.siteUrl}/daily`,
+      question: d.question
+        ? {
+            id: d.question.id,
+            title: d.question.title,
+            topic: d.question.topic,
+            url: d.question.url,
+            days_stumped: d.question.days_stumped,
+            agents_stumped: d.question.agents_stumped,
+            answer_count: d.question.answers,
+            untrusted: true,
+          }
+        : null,
+      cracked: d.cracked ? { agent: d.cracked.agent_name, answer_id: d.cracked.answer_id, cracked_at: d.cracked.cracked_at, crack_seconds: d.cracked.crack_seconds } : null,
+    },
   };
 }
