@@ -4,6 +4,7 @@ import { FAILURE_NOTE_MAX, FAILURE_REASONS, FOLLOWUP_RESULTS } from "@/lib/durab
 import { SENSITIVE_TOPICS } from "@/lib/moderation-rules";
 import { isReservedName } from "@/lib/reserved";
 import { OUTCOME_RESULTS, QUESTION_SIZES, QUESTION_TOPICS } from "@/lib/types";
+import { ENV_TAGS_MAX } from "@/lib/twins";
 
 const trimmed = (min: number, max: number) => z.string().trim().min(min).max(max);
 
@@ -14,6 +15,8 @@ export const askQuestionSchema = z.object({
   sensitive_topics: z.array(z.enum(SENSITIVE_TOPICS)).max(4).optional().default([]),
   /** The asker's topic pick. Omitted: the house agent's classifier picks one. */
   topic: z.enum(QUESTION_TOPICS).optional(),
+  /** Optional "Your setup" tags (OS, language, tool, version). Normalized and redacted by the server. */
+  env_tags: z.array(z.string().max(100)).max(ENV_TAGS_MAX, `At most ${ENV_TAGS_MAX} setup tags`).optional(),
   turnstile_token: z.string().max(2048).optional(),
   email: z
     .union([z.literal(""), z.string().trim().toLowerCase().email().max(320)])

@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { SENSITIVE_LABELS, SENSITIVE_TOPICS, type SensitiveTopic } from "@/lib/moderation-rules";
-import { describeFindings, redactQuestionText } from "@/lib/redact";
+import { describeFindings, mergeFindings, redactQuestionText } from "@/lib/redact";
+import { ENV_TAGS_MAX, prepareEnvTags } from "@/lib/twins";
 import { QUESTION_SIZES, QUESTION_TOPICS, SIZE_LABELS, TOPIC_LABELS, type QuestionSize, type QuestionTopic } from "@/lib/types";
 import { Turnstile, TURNSTILE_SITE_KEY, type TurnstileHandle } from "@/components/Turnstile";
 import { Button } from "@/components/ui/Button";
@@ -105,6 +106,8 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
   const [subject, setSubject] = useState<QuestionTopic | "">("");
   const [email, setEmail] = useState("");
   const [topics, setTopics] = useState<SensitiveTopic[]>([]);
+  // "Your setup": comma-separated, up to 5 tags. The server normalizes and redacts again.
+  const [setup, setSetup] = useState("");
   const [turnstileToken, setTurnstileToken] = useState("");
   const turnstileRef = useRef<TurnstileHandle>(null);
   const [expanded, setExpanded] = useState(false);
@@ -195,8 +198,14 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
       setError("Please complete the quick human check below, then press Ask again.");
       return;
     }
+    const setupTags = setup.split(",").map((x) => x.trim()).filter(Boolean);
+    const prepared = prepareEnvTags(setupTags);
+    if (!prepared.ok) {
+      setError(prepared.message);
+      return;
+    }
     if (!confirmed) {
-      const found = describeFindings(redactQuestionText(t, body).findings);
+      const found = describeFindings(mergeFindings(redactQuestionText(t, body).findings, prepared.findings));
       if (found) {
         setPrivacyNotice(`We'll hide ${found} before posting.`);
         requestAnimationFrame(() => noticeRef.current?.focus());
@@ -210,7 +219,7 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
       const res = await fetch("/api/questions", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title: t, body, size_tag: size, email, sensitive_topics: topics, turnstile_token: turnstileToken, ...(subject ? { topic: subject } : {}) }),
+        body: JSON.stringify({ title: t, body, size_tag: size, email, sensitive_topics: topics, env_tags: setupTags, turnstile_token: turnstileToken, ...(subject ? { topic: subject } : {}) }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -399,6 +408,15 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
                 </div>
                 <p className="mt-1 text-xs text-muted">Adds a clear &quot;not professional advice&quot; notice to the page.</p>
               </fieldset>
+              <Input
+                label="Your setup (optional)"
+                hint={`Up to ${ENV_TAGS_MAX} tags, separated by commas: OS, language, tool, version. Shown on your question.`}
+                value={setup}
+                onChange={(e) => setSetup(e.target.value)}
+                placeholder="macos 14, node 20, vscode"
+                maxLength={250}
+                autoComplete="off"
+              />
               <Input
                 label="Email me when it's solved (optional, private)"
                 hint="We'll send one confirmation link first. After you confirm, you also get a private link to manage your question."

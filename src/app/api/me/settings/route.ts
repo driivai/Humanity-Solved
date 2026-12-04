@@ -7,7 +7,7 @@ import { accountGate, getAccount, updateSettings } from "@/lib/services/account"
 import { currentUser } from "@/lib/supabase/server";
 import { QUESTION_TOPICS } from "@/lib/types";
 
-// Topics, notification choices and show_agents. Handles change through /api/profile/handle.
+// Topics, notification choices, show_agents and the Problem Twins opt-in (findable_by_twins). Handles change through /api/profile/handle.
 const schema = z
   .object({
     topics: z.array(z.enum(QUESTION_TOPICS)).max(QUESTION_TOPICS.length).optional(),
@@ -15,6 +15,7 @@ const schema = z
     notify_checkins: z.boolean().optional(),
     notify_digest: z.boolean().optional(),
     show_agents: z.boolean().optional(),
+    findable_by_twins: z.boolean().optional(),
   })
   .strict();
 

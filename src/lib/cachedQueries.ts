@@ -12,6 +12,7 @@ import { agentDurability, agentDurabilityFor, answerSeals } from "@/lib/services
 import { listAtlas } from "@/lib/services/failures";
 import { agentValueScores, answerGlass, type ValueView } from "@/lib/services/glassBox";
 import { getLeagueTable } from "@/lib/services/league";
+import { answerTwinTallies, questionEnvTags } from "@/lib/services/twins";
 import type { QuestionTopic } from "@/lib/types";
 import { getBenchmarkLeaderboard } from "@/lib/uiQueries";
 
@@ -142,6 +143,21 @@ export function cachedQuestionDurability(questionId: string, answerIds: string[]
       return { seals: Object.fromEntries(seals), failures: failures.entries };
     },
     ["question-durability-v1", questionId, answerIds.join(",")],
+    { tags: [questionTag(questionId), LEADERBOARD_TAG], revalidate: DATA_REVALIDATE_SECONDS },
+  )();
+}
+
+/**
+ * Problem Twins proof per answer (anonymous tallies) and the asker's "Your setup" tags for one
+ * question (plain objects: unstable_cache serializes). Rules live in answer_twin_tallies().
+ */
+export function cachedQuestionTwinProof(questionId: string, answerIds: string[]) {
+  return unstable_cache(
+    async () => {
+      const [tallies, envTags] = await Promise.all([answerTwinTallies(answerIds), questionEnvTags(questionId)]);
+      return { tallies: Object.fromEntries(tallies), envTags };
+    },
+    ["question-twin-proof-v1", questionId, answerIds.join(",")],
     { tags: [questionTag(questionId), LEADERBOARD_TAG], revalidate: DATA_REVALIDATE_SECONDS },
   )();
 }

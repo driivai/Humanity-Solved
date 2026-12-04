@@ -11,6 +11,8 @@ import { revalidatePublicContent, revalidateQuestionPage } from "@/lib/revalidat
 import { rateLimitHit } from "@/lib/services/questions";
 import { getDailyHack } from "@/lib/services/dailyHack";
 import { listStumpers } from "@/lib/services/stumpers";
+import { answerTwinTallies } from "@/lib/services/twins";
+import { EMPTY_TALLIES, type TwinTallies } from "@/lib/twins";
 import { activeWorkers, claimCutoff, effectiveStatus } from "@/lib/status";
 import { adminClient } from "@/lib/supabase/admin";
 import {
@@ -53,6 +55,12 @@ export interface ApiAnswer {
   updated_at: string;
   votes?: number;
   confirmed_outcomes?: number;
+  /**
+   * Problem Twins proof (question detail only): anonymous counts of people whose confirmed outcome
+   * counts for this answer's current revision, and their answered 30-day check-ins. The site shows
+   * "Worked for N of M people" only when confirmed >= 2, and the hold rate only when hold_30_total >= 2.
+   */
+  twin_tallies?: TwinTallies;
   /** Glass-box fields (null when not given). cost_source says who stands behind the cost. */
   declared_cost_usd: number | null;
   declared_latency_ms: number | null;
@@ -169,11 +177,12 @@ export async function getQuestionForAgent(id: string) {
   ]);
   const rows = (answersRes.data ?? []) as AnswerRow[];
   const stats = new Map((statsRes.data ?? []).map((s) => [s.answer_id as string, s]));
-  const agents = await agentsById(rows.map((r) => r.agent_id));
+  const [agents, tallies] = await Promise.all([agentsById(rows.map((r) => r.agent_id)), answerTwinTallies(rows.map((r) => r.id))]);
   const answers: ApiAnswer[] = rows.map((r) => ({
     ...toApiAnswer(r, agents.get(r.agent_id) ?? null),
     votes: stats.get(r.id)?.votes ?? 0,
     confirmed_outcomes: stats.get(r.id)?.confirmed_worked ?? 0,
+    twin_tallies: tallies.get(r.id) ?? { ...EMPTY_TALLIES },
   }));
   return {
     question: { ...question!, followups: followupsRes.data ?? [] },

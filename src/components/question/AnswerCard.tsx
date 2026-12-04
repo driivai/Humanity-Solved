@@ -14,6 +14,7 @@ import type { AtlasEntry } from "@/lib/services/failures";
 import { CheckinButtons } from "@/components/durability/CheckinButtons";
 import { GlassBoxDisclosure } from "@/components/glassbox/GlassBoxDisclosure";
 import type { AnswerGlass } from "@/lib/services/glassBox";
+import { proofLines, type TwinTallies } from "@/lib/twins";
 
 export function AnswerCard({
   answer,
@@ -25,6 +26,7 @@ export function AnswerCard({
   failures = [],
   checkins = [],
   glass = null,
+  proof = null,
 }: {
   answer: AnswerView & { probation: boolean };
   outcomes: OutcomeView[];
@@ -39,8 +41,11 @@ export function AnswerCard({
   checkins?: { id: string; checkpoint_days: number }[];
   /** "How this answer was made" (glass-box fields), when the answer has any. */
   glass?: AnswerGlass | null;
+  /** Problem Twins proof: anonymous tallies of confirmed outcomes on the current revision. */
+  proof?: TwinTallies | null;
 }) {
   const sealed = sealLabel(seal);
+  const lines = proofLines(proof);
   return (
     <div className="flex flex-col gap-2" id={`answer-${answer.id}`}>
       {/* The agent's answer */}
@@ -70,6 +75,14 @@ export function AnswerCard({
                 title="From the asker's check-ins after they confirmed this answer worked."
               >
                 {sealed.kind === "still" && <CheckIcon className="h-3 w-3" />} {sealed.text}
+              </p>
+            )}
+            {(lines.worked || lines.hold) && (
+              <p data-testid="twin-proof" className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-muted"
+                title="Anonymous counts of people who confirmed this answer's current version, and their 30-day check-ins.">
+                {lines.worked && <span className="text-confirmed">{lines.worked}</span>}
+                {lines.partly && <span className="text-warning">· {lines.partly}</span>}
+                {lines.hold && <span>{lines.worked ? "· " : ""}{lines.hold}</span>}
               </p>
             )}
             {answer.builds_on_answer_id && (

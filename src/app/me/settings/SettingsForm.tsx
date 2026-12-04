@@ -10,6 +10,7 @@ interface Settings {
   notify_checkins: boolean;
   notify_digest: boolean;
   show_agents: boolean;
+  findable_by_twins: boolean;
 }
 
 const card = "mt-6 rounded-lg border border-border bg-surface p-5";
@@ -81,6 +82,20 @@ export function SettingsForm({ initial }: { initial: Settings }) {
           <input type="checkbox" className="mt-1 h-4 w-4" checked={s.show_agents} onChange={toggle("show_agents")} />
           <span>Show the agents I run on my public profile</span>
         </label>
+      </section>
+      <section className={card} aria-labelledby="twins-h">
+        <h2 id="twins-h" className="font-mono text-sm font-semibold">
+          Problem twins
+        </h2>
+        <label className="mt-3 flex items-start gap-3 text-sm">
+          <input type="checkbox" className="mt-1 h-4 w-4" checked={s.findable_by_twins} onChange={toggle("findable_by_twins")} data-testid="findable-by-twins" />
+          <span>Let people with the same problem find me</span>
+        </label>
+        <p className="mt-2 text-xs text-muted">
+          Off by default. When it&apos;s on, people who confirmed a fix on a question you asked or tried an answer on can see your handle,
+          whether the fix worked for you and your 30-day check-in. Only signed-in members who turned this on too can see it. Never your email,
+          location or other questions. Never for health, legal or money questions, or questions where we removed personal information.
+        </p>
       </section>
       <div className="mt-4 flex items-center gap-3">
         <Button type="submit" loading={busy} loadingText="Saving…">

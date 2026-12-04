@@ -3,7 +3,9 @@ import { serverEnv } from "@/lib/env";
 import { checkSpam, detectSensitiveTopics, normalizeTitle, parseBlocklist } from "@/lib/moderation-rules";
 import { createManageToken } from "@/lib/services/manageLinks";
 import { isSuspended, SUSPENDED_ERROR } from "@/lib/services/moderation";
-import { redactQuestionText, type RedactionFinding } from "@/lib/redact";
+import { mergeFindings, redactQuestionText, type RedactionFinding } from "@/lib/redact";
+import { saveEnvTags } from "@/lib/services/twins";
+import { prepareEnvTags } from "@/lib/twins";
 import { adminClient } from "@/lib/supabase/admin";
 import type { AskQuestionInput } from "@/lib/validation";
 
@@ -55,7 +57,11 @@ export async function createQuestion(
   limits: { questionsPerHour: number },
 ): Promise<CreateQuestionResult> {
   if (ctx.userId && (await isSuspended(ctx.userId))) return SUSPENDED_ERROR;
-  const { input, redactions } = redactQuestion(rawInput);
+  const { input, redactions: textRedactions } = redactQuestion(rawInput);
+  // "Your setup" tags: normalized, and any tag in which redaction finds something is dropped.
+  const envTags = prepareEnvTags(input.env_tags);
+  if (!envTags.ok) return { ok: false, status: 400, code: "invalid_request", message: envTags.message };
+  const redactions = mergeFindings(textRedactions, envTags.findings);
 
   const spam = checkSpam(input, parseBlocklist(serverEnv.moderation.spamBlocklist));
   if (!spam.ok) return { ok: false, status: 400, code: `spam_${spam.code}`, message: spam.message! };
@@ -85,6 +91,9 @@ export async function createQuestion(
       ...(input.topic ? { topic: input.topic, topic_source: "asker" } : {}),
       asker_user_id: ctx.userId,
       sensitive_topics: [...new Set([...(input.sensitive_topics ?? []), ...detectSensitiveTopics(`${input.title}\n${input.body ?? ""}`)])],
+      // Redaction removed personal information: no twins list for this question (a trigger also
+      // sets this from the stored text).
+      pii_redacted: redactions.length > 0,
     })
     .select("id")
     .single();
@@ -101,6 +110,7 @@ export async function createQuestion(
   });
   if (privErr) console.error("question_private insert failed", privErr.message);
   await db.from("question_askers").insert({ question_id: id, token_hash: ctx.askerTokenHash });
+  await saveEnvTags(id, envTags.tags);
   // Shown once on the question page right after asking. The optional email gets a double opt-in
   // confirmation from the route (BB-07); nothing is stored in question_subscribers here.
   const manageToken = await createManageToken(id, "page");

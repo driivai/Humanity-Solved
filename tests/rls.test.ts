@@ -864,6 +864,63 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     }
   });
 
+  it("problem twins: the opt-in, the PII flag, setup tags and the twins functions are closed to browser roles", async () => {
+    const { id, client } = await signedInUser();
+    const db = admin();
+    const questionId = await makeQuestion();
+    expect((await db.from("question_env_tags").insert({ question_id: questionId, tag: "linux" })).error).toBeNull();
+    const fns = [
+      ["answer_twin_tallies", { p_answer_ids: [randomUUID()] }],
+      ["question_twins", { p_user_id: id, p_question_id: questionId, p_limit: 20 }],
+      ["question_twins_allowed", { p_question_id: questionId }],
+      ["has_redaction_tag", { p_text: "[email removed]" }],
+      ["update_profile_settings", { p_user_id: id, p_topics: null, p_notify_answers: null, p_notify_checkins: null, p_notify_digest: null, p_show_agents: null, p_findable_by_twins: true }],
+    ] as const;
+    for (const [who, c] of [["anon", anon()], ["authenticated", client]] as const) {
+      // Denied: the opt-in and the PII flag are server-only columns.
+      expect((await c.from("profiles").select("findable_by_twins").limit(1)).error, `${who} profiles.findable_by_twins`).not.toBeNull();
+      expect((await c.from("questions").select("pii_redacted").limit(1)).error, `${who} questions.pii_redacted`).not.toBeNull();
+      expect((await c.from("visible_questions").select("pii_redacted").limit(1)).error, `${who} visible_questions.pii_redacted`).not.toBeNull();
+      // Denied: setup tags are read through server queries only, and never written by browsers.
+      expect((await c.from("question_env_tags").select("*").limit(1)).error, `${who} question_env_tags read`).not.toBeNull();
+      expect((await c.from("question_env_tags").insert({ question_id: questionId, tag: "rls probe" })).error, `${who} question_env_tags insert`).not.toBeNull();
+      await c.from("question_env_tags").delete().eq("question_id", questionId);
+      // No browser write to one's own opt-in.
+      await c.from("profiles").update({ findable_by_twins: true }).eq("id", id);
+      for (const [fn, args] of fns) expect((await c.rpc(fn, args)).error, `${who} ${fn}`).not.toBeNull();
+    }
+    expect((await db.from("profiles").select("findable_by_twins").eq("id", id).single()).data).toEqual({ findable_by_twins: false });
+    expect((await db.from("question_env_tags").select("tag").eq("question_id", questionId)).data).toEqual([{ tag: "linux" }]);
+
+    // Allowed: the service role (the app's server code).
+    expect((await db.rpc("answer_twin_tallies", { p_answer_ids: [randomUUID()] })).error).toBeNull();
+    expect((await db.rpc("question_twins", { p_user_id: id, p_question_id: questionId, p_limit: 20 })).data).toEqual([]);
+    expect((await db.rpc("question_twins_allowed", { p_question_id: questionId })).data).toBe(true);
+    expect((await db.rpc("has_redaction_tag", { p_text: "[email removed]" })).data).toBe(true);
+    expect((await db.rpc("update_profile_settings", fns[4][1])).data).toBe(true);
+    expect((await db.from("profiles").select("findable_by_twins").eq("id", id).single()).data).toEqual({ findable_by_twins: true });
+    // Old callers that omit the new argument still reach the one settings function, and leave the opt-in alone.
+    expect((await db.rpc("update_profile_settings", { p_user_id: id, p_topics: null, p_notify_answers: null, p_notify_checkins: null, p_notify_digest: null, p_show_agents: null })).data).toBe(true);
+    expect((await db.from("profiles").select("findable_by_twins").eq("id", id).single()).data).toEqual({ findable_by_twins: true });
+    expect((await db.from("question_env_tags").select("tag").eq("question_id", questionId)).error).toBeNull();
+
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+    await pg.connect();
+    try {
+      const rls = await pg.query("select relrowsecurity from pg_class where oid = 'public.question_env_tags'::regclass");
+      expect(rls.rows[0].relrowsecurity).toBe(true);
+      const privs = await pg.query(`
+        select has_table_privilege('service_role', 'public.question_env_tags', 'update') as svc_update,
+               has_column_privilege('authenticated', 'public.profiles', 'findable_by_twins', 'update') as auth_update,
+               has_column_privilege('anon', 'public.questions', 'pii_redacted', 'select') as anon_select,
+               (select count(*)::int from pg_proc where proname = 'update_profile_settings') as settings_fns`);
+      expect(privs.rows[0]).toEqual({ svc_update: false, auth_update: false, anon_select: false, settings_fns: 1 });
+    } finally {
+      await pg.end();
+    }
+  });
+
   it("only allowlisted functions in schema public are executable by anon or authenticated", async () => {
     // Every other function (SECURITY DEFINER or not) must be service-role only. Adding a function
     // to this list is a security decision: it becomes callable by anyone via /rest/v1/rpc.

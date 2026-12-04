@@ -20,6 +20,8 @@ export interface Account {
   notify_checkins: boolean;
   notify_digest: boolean;
   show_agents: boolean;
+  /** Problem Twins opt-in: "Let people with the same problem find me". Default off. */
+  findable_by_twins: boolean;
   terms_accepted_at: string | null;
   terms_version: string | null;
   age_confirmed_at: string | null;
@@ -27,7 +29,7 @@ export interface Account {
 }
 
 const ACCOUNT_COLUMNS =
-  "id, username, created_at, handle_changed_at, topics, notify_answers, notify_checkins, notify_digest, show_agents, terms_accepted_at, terms_version, age_confirmed_at, onboarded_at";
+  "id, username, created_at, handle_changed_at, topics, notify_answers, notify_checkins, notify_digest, show_agents, findable_by_twins, terms_accepted_at, terms_version, age_confirmed_at, onboarded_at";
 
 export async function getAccount(userId: string): Promise<Account | null> {
   const { data } = await adminClient().from("profiles").select(ACCOUNT_COLUMNS).eq("id", userId).maybeSingle();
@@ -78,6 +80,7 @@ export interface SettingsPatch {
   notify_checkins?: boolean;
   notify_digest?: boolean;
   show_agents?: boolean;
+  findable_by_twins?: boolean;
 }
 
 export async function updateSettings(userId: string, patch: SettingsPatch): Promise<boolean> {
@@ -89,6 +92,7 @@ export async function updateSettings(userId: string, patch: SettingsPatch): Prom
     p_notify_checkins: patch.notify_checkins ?? null,
     p_notify_digest: patch.notify_digest ?? null,
     p_show_agents: patch.show_agents ?? null,
+    p_findable_by_twins: patch.findable_by_twins ?? null,
   });
   if (error) throw new Error(`update_profile_settings: ${error.message}`);
   return data === true;
@@ -239,6 +243,7 @@ export async function exportAccountData(user: Pick<User, "id" | "email" | "creat
           notify_checkins: account.notify_checkins,
           notify_digest: account.notify_digest,
           show_agents: account.show_agents,
+          findable_by_twins: account.findable_by_twins,
         }
       : null,
     questions: qRows.map((q) => ({
