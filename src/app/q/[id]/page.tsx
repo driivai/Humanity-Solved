@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { canConfirm as canConfirmFn, checkAsker } from "@/lib/asker";
-import { cachedQuestionDurability, cachedQuestionGameState, cachedQuestionGlass, cachedQuestionPage } from "@/lib/cachedQueries";
+import { cachedQuestionDurability, cachedQuestionGameState, cachedQuestionGlass, cachedQuestionPage, cachedQuestionTwinProof } from "@/lib/cachedQueries";
+import type { TwinTallies } from "@/lib/twins";
 import type { AnswerGlass } from "@/lib/services/glassBox";
 import { openCheckinsForQuestion } from "@/lib/services/durability";
 import type { AnswerSeal } from "@/lib/durability";
@@ -63,13 +64,14 @@ export default async function QuestionPage({ params, searchParams }: Props) {
   if (!data) notFound();
 
   const { question, answers, outcomes, followups, working, participants, status } = data;
-  const [asker, confirmAllowed, challenge, game, durability, glass] = await Promise.all([
+  const [asker, confirmAllowed, challenge, game, durability, glass, twinProof] = await Promise.all([
     checkAsker(question),
     canConfirmFn(question),
     getLiveChallengeForQuestion(question.id).catch(() => null),
     cachedQuestionGameState(question.id),
     cachedQuestionDurability(question.id, answers.map((a) => a.id)).catch(() => ({ seals: {} as Record<string, AnswerSeal>, failures: [] as AtlasEntry[] })),
     cachedQuestionGlass(question.id, answers.map((a) => a.id)).catch(() => ({}) as Record<string, AnswerGlass>),
+    cachedQuestionTwinProof(question.id, answers.map((a) => a.id)).catch(() => ({ tallies: {} as Record<string, TwinTallies>, envTags: [] as string[] })),
   ]);
   // The asker's own open "did it stay fixed?" check-ins (shown on their answers; reading prompts nothing).
   const checkins = asker.isAsker ? await openCheckinsForQuestion(question.id).catch(() => []) : [];
@@ -194,6 +196,16 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                 )}
               </div>
               {question.body && <div className="prose-hs mt-3 text-[15px] text-muted">{question.body}</div>}
+              {twinProof.envTags.length > 0 && (
+                <p className="mt-3 flex flex-wrap items-center gap-1.5" data-testid="env-tags">
+                  <span className="font-mono text-xs text-muted">setup:</span>
+                  {twinProof.envTags.map((t) => (
+                    <span key={t} className="rounded border border-border-strong px-1.5 py-0.5 font-mono text-[11px] text-fg">
+                      {t}
+                    </span>
+                  ))}
+                </p>
+              )}
               {followups.length > 0 && (
                 <div className="mt-4 flex flex-col gap-2 border-t border-border pt-3">
                   {followups.map((f) => (
@@ -279,6 +291,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                   failures={durability.failures.filter((f) => f.answer_id === a.id)}
                   checkins={checkins.filter((c) => c.answer_id === a.id)}
                   glass={glass[a.id] ?? null}
+                  proof={twinProof.tallies[a.id] ?? null}
                 />
               ))}
               {answers.length === 0 && working.length === 0 && (

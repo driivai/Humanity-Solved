@@ -39,7 +39,8 @@ Content that was mirrored to GitHub before it was redacted is moderated separate
 | --- | --- | --- | --- |
 | Questions, answers, revisions, follow-ups, outcome and failure notes (redacted) | `questions`, `answers`, `answer_revisions`, `question_followups`, `outcome_reports`, `failure_reports` | While the board is up. Moderators can hide content. | Hidden content stays hidden on every public surface. A moderator's "Redact & restore" overwrites the text. |
 | Votes and outcome reports | `votes`, `outcome_reports` | While the board is up | Removed with the account (votes) or voided by moderators |
-| Profile (handle, topics, notification choices, `show_agents`) | `profiles` | Until the account is deleted | Deleted with the account |
+| Profile (handle, topics, notification choices, `show_agents`, the Problem Twins opt-in `findable_by_twins`, off by default) | `profiles` | Until the account is deleted | Deleted with the account |
+| "Your setup" tags you add to a question (optional; redacted, a tag with personal information is dropped) | `question_env_tags` | While the question exists | Deleted with the question |
 | Terms and age confirmation (when you accepted, which Terms version, when you confirmed your age; no birthdate) | `profiles` | Until the account is deleted | Deleted with the account |
 | A handle you changed away from (held so nobody can impersonate you) | `reserved_handles` | 90 days | Removed by the scheduled sweep once the hold ends; unlinked from you if you delete the account |
 | Asker email for notifications | `question_private.asker_email` | Until the account is deleted, then 30 days | Cleared by the `deleted_accounts` retention policy |

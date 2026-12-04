@@ -61,6 +61,7 @@ export default async function SettingsPage() {
           notify_checkins: a.notify_checkins,
           notify_digest: a.notify_digest,
           show_agents: a.show_agents,
+          findable_by_twins: a.findable_by_twins,
         }}
       />
 

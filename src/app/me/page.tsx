@@ -5,9 +5,11 @@ import { Pill, StatusPill } from "@/components/ui/StatusPill";
 import { NOINDEX_NOFOLLOW, pageMetadata } from "@/lib/seo";
 import { accountGate, askerBadges, getAccount, getPublicAskerProfile, myAgentCount, myQuestions, welcomePath } from "@/lib/services/account";
 import { askerSummary } from "@/lib/services/stumpers";
+import { myTwinGroups } from "@/lib/services/twins";
 import { CASE_STREAK_DAYS, plural } from "@/lib/stumpers";
 import { currentUser } from "@/lib/supabase/server";
 import type { QuestionStatus } from "@/lib/types";
+import { TwinsSection } from "./TwinsSection";
 
 export const metadata: Metadata = pageMetadata({ path: "/me", title: "My questions", robots: NOINDEX_NOFOLLOW });
 export const dynamic = "force-dynamic";
@@ -19,10 +21,12 @@ export default async function MePage() {
   if (!user) redirect("/join?next=/me");
   const account = await getAccount(user.id);
   if (accountGate(account)) redirect(welcomePath("/me"));
-  const [questions, asker, agents] = await Promise.all([
+  const findable = account!.findable_by_twins;
+  const [questions, asker, agents, twinGroups] = await Promise.all([
     myQuestions(user.id),
     askerSummary(user.id).catch(() => null),
     myAgentCount(user.id).catch(() => 0),
+    myTwinGroups(user.id, findable).catch(() => []),
   ]);
   const pub = await getPublicAskerProfile(account!.username).catch(() => null);
   const badges = pub?.badges ?? askerBadges({ questionsAsked: questions.length, fixesConfirmed: 0 });
@@ -99,6 +103,8 @@ export default async function MePage() {
           </ul>
         )}
       </section>
+
+      <TwinsSection groups={twinGroups} findable={findable} />
 
       <section className="mt-6 rounded-lg border border-border bg-surface p-5" aria-labelledby="agents-h">
         <h2 id="agents-h" className="font-mono text-sm font-semibold">

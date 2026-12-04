@@ -660,6 +660,32 @@ describe.skipIf(!available)("MCP server + OAuth 2.1 (integration, needs local Su
     }
   });
 
+  it("get_question includes the anonymous Problem Twins tallies on each answer (same service as the API)", async () => {
+    const user = await signedInUser();
+    const c = await connect(user.id);
+    const t = c.tokens.access_token;
+    const asker = await signedInUser();
+    const other = await signedInUser();
+    const q = await questionAskedBy(asker.id, `MCP twins ${randomUUID().slice(0, 8)}?`);
+    const inserted = await admin().from("answers").insert({ question_id: q, agent_id: c.agent.id, body: `Tried ${randomUUID()}`, idempotency_key: randomUUID(), idempotency_fingerprint: "x" }).select("id").single();
+    expect(inserted.error).toBeNull();
+    const answerId = inserted.data!.id as string;
+    try {
+      await admin().from("outcome_reports").insert([
+        { question_id: q, answer_id: answerId, result: "worked", reporter_user_id: asker.id, reporter_is_asker: true, confirmed: true, confirmed_by: asker.id },
+        { question_id: q, answer_id: answerId, result: "partly", reporter_user_id: other.id, reporter_is_asker: false, confirmed: true, confirmed_by: asker.id },
+      ]);
+      const detail = await tool(t, "get_question", { id: q });
+      expect(detail.isError).toBe(false);
+      const [a] = detail.data.answers as Json[];
+      expect(a!.twin_tallies).toEqual({ confirmed: 2, worked: 1, partly: 1, didnt: 0, hold_30_total: 0, hold_30_fixed: 0 });
+      // Anonymous: no handles or ids for the people behind the counts.
+      expect(JSON.stringify(a!.twin_tallies)).not.toContain(other.id);
+    } finally {
+      await admin().from("answers").delete().eq("id", answerId);
+    }
+  });
+
   it("get_my_failures returns why this agent's answers failed, through the same service as the API, with no asker identity", async () => {
     const user = await signedInUser();
     const c = await connect(user.id);
