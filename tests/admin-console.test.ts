@@ -145,12 +145,66 @@ describe("admin console access rules (static)", () => {
       expect(res.status, p).toBe(404);
       expect(res.headers.get("x-middleware-rewrite"), p).toBeNull();
     }
-    // The internal not-found marker works on any page path, so it reveals nothing about /admin.
-    for (const p of ["/admin", "/definitely-not-a-page"]) {
+    // The internal not-found marker only works on admin paths, which answer 404 to non-admins anyway.
+    for (const p of ["/admin", "/admin/users"]) {
       expect((await get(p, { "x-lucy-404": "1" })).headers.get("x-middleware-rewrite"), p).toContain("/_lucy-not-found");
     }
     // The gate's matchers have no prefetch exemption.
     expect(config.matcher).toEqual(expect.arrayContaining(["/admin", "/admin/:path*"]));
+  });
+
+  it("only admin paths make the middleware fetch the 404 page; every other URL is a single request", async () => {
+    const { middleware } = await import("@/middleware");
+    const notFoundPage = () => new Response("<html>not found</html>", { status: 404, headers: { "content-type": "text/html; charset=utf-8", "x-middleware-rewrite": "/_lucy-not-found" } });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => notFoundPage());
+    // Auth is not configured for this check, so the only fetch the middleware could make is its own.
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "");
+    try {
+      const get = (p: string, headers: Record<string, string> = {}) => middleware(new NextRequest(`http://localhost:3000${p}`, { headers }));
+      // Unknown and ordinary pages: passed straight to Next (which renders its own 404), no second request.
+      for (const p of ["/definitely-not-a-page", "/q/not-a-question", "/administrator", "/board", "/"]) {
+        const res = await get(p);
+        expect(res.headers.get("x-middleware-next"), p).toBe("1");
+        expect(res.headers.get("x-middleware-rewrite"), p).toBeNull();
+        // Sending the marker yourself can't force a 404 or a rewrite outside /admin.
+        const marked = await get(p, { "x-lucy-404": "1" });
+        expect(marked.headers.get("x-middleware-next"), `${p} with marker`).toBe("1");
+        expect(marked.headers.get("x-middleware-rewrite"), `${p} with marker`).toBeNull();
+      }
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      // Admin paths: exactly one fetch each, for this same URL with the marker, served as the site's 404.
+      const res = await get("/admin/users");
+      expect(res.status).toBe(404);
+      expect(await res.text()).toBe("<html>not found</html>");
+      expect(res.headers.get("x-middleware-rewrite")).toBeNull();
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const [target, init] = fetchSpy.mock.calls[0]!;
+      expect(String(target)).toBe("http://localhost:3000/admin/users");
+      expect((init!.headers as Record<string, string>)["x-lucy-404"]).toBe("1");
+      // The marked request itself is rewritten, never fetched again (no loop).
+      await get("/admin/users", { "x-lucy-404": "1" });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchSpy.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("sends HSTS with includeSubDomains (no preload) in production and no X-Powered-By header", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    try {
+      const config = (await import("../next.config")).default;
+      expect(config.poweredByHeader).toBe(false);
+      const all = (await config.headers!()).find((h) => h.source === "/:path*")!.headers;
+      expect(all.find((h) => h.key === "Strict-Transport-Security")?.value).toBe("max-age=63072000; includeSubDomains");
+      vi.stubEnv("VERCEL_ENV", "preview");
+      const preview = (await config.headers!()).find((h) => h.source === "/:path*")!.headers;
+      expect(preview.find((h) => h.key === "Strict-Transport-Security")).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("the flags reader fails open when the database can't be reached", async () => {

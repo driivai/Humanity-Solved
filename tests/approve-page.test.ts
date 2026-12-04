@@ -73,6 +73,31 @@ describe("/approve", () => {
     expect(mocks.getPendingAuthorization).toHaveBeenCalledExactlyOnceWith(id);
   });
 
+  it("MCP OAuth consent passes the return address and its trust level to the panel, never as part of the client's name", async () => {
+    const id = "00000000-0000-4000-8000-0000000000aa";
+    mocks.currentUser.mockResolvedValue({ id: "user-1" });
+    const pending = { id, client_name: "Claude", redirect_uri: "https://evil.example/cb", returns_to: "evil.example", trust: "unverified", expires_at: new Date(Date.now() + 600_000).toISOString() };
+    mocks.getPendingAuthorization.mockResolvedValue(pending);
+    const unverified = findProps(await page(undefined, id), "OAuthApprove") as { view: Record<string, unknown> };
+    expect(unverified.view.returnsTo).toEqual({ label: "evil.example", trust: "unverified" });
+    expect(unverified.view.clientLabel).toBe("Claude (MCP)");
+    expect(unverified.view.endpoint).toBe("/api/oauth/approve");
+    expect(unverified.view.payload).toEqual({ request_id: id });
+
+    mocks.getPendingAuthorization.mockResolvedValue({ ...pending, redirect_uri: "https://claude.ai/api/mcp/auth_callback", returns_to: "claude.ai", trust: "verified" });
+    expect((findProps(await page(undefined, id), "OAuthApprove") as { view: Record<string, unknown> }).view.returnsTo).toEqual({ label: "claude.ai", trust: "verified" });
+    mocks.getPendingAuthorization.mockResolvedValue({ ...pending, redirect_uri: "http://127.0.0.1:5555/cb", returns_to: "an app on this computer", trust: "loopback" });
+    expect((findProps(await page(undefined, id), "OAuthApprove") as { view: Record<string, unknown> }).view.returnsTo).toEqual({ label: "an app on this computer", trust: "loopback" });
+  });
+
+  it("the device-code flow has no return address line", async () => {
+    mocks.currentUser.mockResolvedValue({ id: "user-1" });
+    mocks.getPendingRequest.mockResolvedValue({ user_code: "LUCY-BCDF-GHJK", client_type: "cli", client_name: "project-lucy cli on host", suggested_name: null, declared_model: null, expires_at: new Date(Date.now() + 600_000).toISOString(), source: "device", reconnect: null });
+    const props = findProps(await page("LUCY-BCDF-GHJK"), "DeviceApprove") as { view: Record<string, unknown> };
+    expect(props.view.returnsTo).toBeUndefined();
+    expect(props.view.clientName).toBe("project-lucy cli on host");
+  });
+
   it("limits code lookups per signed-in user", async () => {
     mocks.currentUser.mockResolvedValue({ id: "user-1" });
     mocks.rateLimitHit.mockResolvedValue(120);

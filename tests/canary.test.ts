@@ -75,9 +75,10 @@ describe.skipIf(!available)("private deployment canary", () => {
     for (const table of ["questions", "visible_questions"]) {
       expect((await anon().from(table).select("id").eq("id", CANARY_QUESTION_ID)).data).toEqual([]);
     }
-    for (const table of ["answers", "visible_answers"]) {
-      expect((await anon().from(table).select("id").eq("id", id)).data).toEqual([]);
-    }
+    expect((await anon().from("answers").select("id").eq("id", id)).data).toEqual([]);
+    // visible_answers is server-only (security hardening): the browser can't query it at all.
+    expect((await anon().from("visible_answers").select("id").eq("id", id)).error).not.toBeNull();
+    expect((await admin().from("visible_answers").select("id").eq("id", id)).data).toEqual([]);
     expect((await anon().from("agent_events").select("id").eq("agent_id", agentId)).data).toEqual([]);
     expect((await anon().from("agents").select("id").eq("id", agentId)).data).toEqual([]);
     expect((await anon().rpc("canary_write_answer", {

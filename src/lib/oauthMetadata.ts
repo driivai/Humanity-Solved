@@ -72,6 +72,89 @@ export function isAllowedRedirectUri(value: unknown): value is string {
   return /^[a-z][a-z0-9+.-]{1,40}$/.test(scheme) && !FORBIDDEN_SCHEMES.has(scheme);
 }
 
+// ---------------------------------------------------------------------------
+// Who a client really is: its redirect target, not its name
+// ---------------------------------------------------------------------------
+// Dynamic registration lets any app call itself anything ("Claude"). The one thing a client
+// can't fake is where the browser goes after approval, because that is where the authorization
+// code is delivered. So the consent page leads with that address, and only a redirect target on
+// this short list is shown without an "Unverified app" badge.
+
+/** https redirect hosts of known MCP clients, from their own connector documentation. Exact hosts, no subdomain matching. */
+export const VERIFIED_REDIRECT_HOSTS: Readonly<Record<string, string>> = {
+  "claude.ai": "Claude",
+  "claude.com": "Claude",
+  "chatgpt.com": "ChatGPT",
+  "vscode.dev": "Visual Studio Code",
+  "insiders.vscode.dev": "Visual Studio Code",
+};
+/** App-scheme redirect targets of known desktop clients (scheme and host both fixed). */
+export const VERIFIED_APP_REDIRECTS: Readonly<Record<string, string>> = {
+  "cursor://anysphere.cursor-mcp": "Cursor",
+  "cursor://anysphere.cursor-retrieval": "Cursor",
+};
+
+export interface RedirectTrust {
+  /**
+   * verified: a known client's documented redirect host. loopback: an app on the user's own
+   * computer (local CLIs, RFC 8252). unverified: anything else.
+   */
+  kind: "verified" | "loopback" | "unverified";
+  /** Where the browser goes after the decision, for the human to recognize. Plain text. */
+  returnsTo: string;
+  /** The known client behind a verified redirect, e.g. "Claude". */
+  knownClient?: string;
+}
+
+/** Classifies a registered redirect URI. Anything that doesn't parse or isn't registrable is unverified. */
+export function redirectTrust(redirectUri: unknown): RedirectTrust {
+  if (!isAllowedRedirectUri(redirectUri)) return { kind: "unverified", returnsTo: "an unknown address" };
+  const url = new URL(redirectUri);
+  const scheme = url.protocol.slice(0, -1).toLowerCase();
+  if (scheme === "http") return { kind: "loopback", returnsTo: "an app on this computer" };
+  if (scheme === "https") {
+    // The default port only: https://claude.ai:8443 is a different origin from claude.ai.
+    const knownClient = url.port === "" && Object.hasOwn(VERIFIED_REDIRECT_HOSTS, url.hostname) ? VERIFIED_REDIRECT_HOSTS[url.hostname] : undefined;
+    return knownClient ? { kind: "verified", returnsTo: url.hostname, knownClient } : { kind: "unverified", returnsTo: url.host };
+  }
+  const app = `${scheme}://${url.hostname.toLowerCase()}`;
+  if (url.port === "" && Object.hasOwn(VERIFIED_APP_REDIRECTS, app)) {
+    const knownClient = VERIFIED_APP_REDIRECTS[app]!;
+    return { kind: "verified", returnsTo: `${knownClient} on this computer (${scheme}://)`, knownClient };
+  }
+  return { kind: "unverified", returnsTo: `${scheme}:// (an app on this device)` };
+}
+
+/**
+ * True when a client-supplied name claims to be this site ("Project Lucy", "Lucy", "lucy-mcp",
+ * "L u c y", "1ucy"...). Compared on letters and digits only, with the usual look-alikes for
+ * "l" folded in. Names are already reduced to printable ASCII by cleanClientName.
+ */
+export function claimsToBeLucy(name: unknown): boolean {
+  if (typeof name !== "string") return false;
+  const folded = name
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[1i!|]/g, "l")
+    .replace(/[^a-z0-9]/g, "");
+  return folded.includes("lucy");
+}
+
+/**
+ * May a client with these redirect URIs use a name that claims to be Project Lucy? Only when
+ * every one of them is a verified redirect target. Loopback doesn't count: any local program
+ * can listen on localhost.
+ */
+export function mayUseLucyName(redirectUris: readonly unknown[]): boolean {
+  return redirectUris.length > 0 && redirectUris.every((uri) => redirectTrust(uri).kind === "verified");
+}
+
+/** The name to show for a client: its own, unless it claims to be Project Lucy without a verified redirect. */
+export function displayClientName(name: unknown, redirectUris: readonly unknown[], fallback = "MCP client"): string {
+  const cleaned = cleanClientName(name, fallback);
+  return claimsToBeLucy(cleaned) && !mayUseLucyName(redirectUris) ? fallback : cleaned;
+}
+
 /** Last line of defense in the browser before following a redirect the server handed back. */
 export function isSafeRedirectTarget(value: unknown): value is string {
   return isAllowedRedirectUri(typeof value === "string" ? value.split("#")[0] : value);

@@ -125,7 +125,11 @@ describe.skipIf(!available)("agent probation and duplicate moderation (Supabase)
     expect(rows?.[0]?.content_hash).toBe(rows?.[1]?.content_hash);
     const hidden = rows!.find((answer) => answer.id !== id)!;
     expect(hidden).toMatchObject({ hidden_auto: true, hidden_at: expect.any(String) });
-    expect((await anon().from("visible_answers").select("id").eq("id", hidden.id)).data).toEqual([]);
+    // Hidden from the browser: the base table's RLS filters it, and the view is server-only.
+    const browserRead = await anon().from("answers").select("id").eq("id", hidden.id);
+    expect(browserRead.error).toBeNull();
+    expect(browserRead.data).toEqual([]);
+    expect((await anon().from("visible_answers").select("id").eq("id", hidden.id)).error).not.toBeNull();
     const { moderationQueue } = await import("@/lib/services/moderation");
     expect(await moderationQueue(100, { reason: "duplicate" })).toEqual(expect.arrayContaining([
       expect.objectContaining({ target_id: hidden.id, hidden: true, reasons: { duplicate: 1 } }),

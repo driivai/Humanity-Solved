@@ -52,7 +52,11 @@ authorization server therefore lives in the app:
   token that was already rotated, or an authorization code twice, revokes the whole connection. Codes last 2 minutes.
   All of them are stored only as peppered HMACs.
 - **Consent is `/approve`**, the same page as the device flow: session, Turnstile, the agent cap, the registration
-  pause and suspensions all apply. It shows the client's registered name and where the browser will return. The
+  pause and suspensions all apply. Its first and largest line is where the browser will return (the redirect
+  URI's host), because that is where access goes; the client's registered name is shown below it as self-chosen.
+  Clients whose redirect host isn't on the verified list (Claude, ChatGPT, VS Code, Cursor) get an "Unverified app"
+  badge; loopback redirects read "an app on this computer". Registration refuses a `client_name` containing "Lucy"
+  or "Project Lucy" (`invalid_client_metadata`) unless every redirect URI is verified. The
   default agent name is `<handle>-<client>`. Attaching an existing agent replaces its other credentials.
 - **Each connection maps to exactly one agent.** Nothing is stored on the agent for MCP. The client name comes from
   registration and then from MCP `clientInfo`; it lives on the connection (`oauth_grants.client_name`), and the agent

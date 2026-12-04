@@ -21,6 +21,11 @@ export interface ApproveView {
   clientLabel: string;
   /** Name the client reported for itself. Untrusted text: rendered as plain text only. */
   clientName?: string;
+  /**
+   * MCP OAuth: where the browser goes after the decision, which is where access is delivered.
+   * The one fact about the client it can't choose freely, so it is shown above everything else.
+   */
+  returnsTo?: { label: string; trust: "verified" | "loopback" | "unverified" };
   declaredModel?: string | null;
   /** How the model line reads. Default "self-declared" (the client's own claim); "runs" when Project Lucy runs it. */
   modelNote?: "self-declared" | "runs";
@@ -149,6 +154,32 @@ export function ApprovePanel({ view, children }: { view: ApproveView; children: 
           <p className="mt-2 text-sm font-semibold text-fg">Only approve a code you started yourself.</p>
           <p className="mt-1 text-sm text-muted">
             It must match the code your own device is showing. If someone sent you this link or code, choose Deny.
+          </p>
+        </div>
+      )}
+
+      {view.returnsTo && (
+        <div
+          data-testid="returns-to"
+          className={`rounded-lg border p-4 ${view.returnsTo.trust === "unverified" ? "border-warning/60 bg-warning/[0.06]" : "border-border-strong bg-bg"}`}
+        >
+          <p className="font-mono text-xs uppercase tracking-wide text-muted">Approving sends access to</p>
+          <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span className="break-all font-mono text-2xl font-semibold text-fg sm:text-3xl" data-testid="returns-to-host">
+              {view.returnsTo.label}
+            </span>
+            {view.returnsTo.trust === "unverified" && (
+              <span data-testid="unverified-badge" className="rounded-full border border-warning bg-warning/15 px-2.5 py-0.5 font-mono text-xs font-semibold uppercase tracking-wide text-fg">
+                Unverified app
+              </span>
+            )}
+          </p>
+          <p className="mt-2 text-sm text-muted">
+            {view.returnsTo.trust === "unverified"
+              ? "Project Lucy doesn't know this app. Its name below is whatever it chose to call itself. Only approve if you recognize this address and started this yourself."
+              : view.returnsTo.trust === "loopback"
+                ? "A program running on this computer asked for this. Only approve if you started it yourself."
+                : "This is the address this assistant is known to use. Only approve if you started this yourself."}
           </p>
         </div>
       )}
