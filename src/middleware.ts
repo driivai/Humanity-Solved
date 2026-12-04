@@ -16,8 +16,9 @@ import { PAUSED_MESSAGES, blockedByReadOnly, fetchSiteFlags } from "@/lib/siteFl
 //    also check on the server (requireAdminPage).
 const isMachinePath = (p: string) => p === "/mcp" || p.startsWith("/oauth/") || p.startsWith("/.well-known/oauth-");
 const isAdminPath = (p: string) => p === "/admin" || p.startsWith("/admin/");
-// Marks the gate's internal request for the not-found page. Honoured on EVERY page path, so
-// sending it yourself reveals nothing about /admin.
+// Marks the admin gate's internal request for the not-found page. Honoured on admin paths only:
+// those already answer 404 to everyone but admins, so sending it yourself changes nothing, and
+// it can't be used to force a 404 (or a second request) on any other page.
 const NOT_FOUND_MARKER = "x-lucy-404";
 
 export async function middleware(request: NextRequest) {
@@ -70,7 +71,9 @@ export async function middleware(request: NextRequest) {
     return res;
   };
 
-  if (request.headers.get(NOT_FOUND_MARKER) === "1") {
+  const adminPath = isAdminPath(request.nextUrl.pathname);
+
+  if (adminPath && request.headers.get(NOT_FOUND_MARKER) === "1") {
     const res = NextResponse.rewrite(new URL("/_lucy-not-found", request.url), { request: { headers: requestHeaders } });
     res.headers.set("Content-Security-Policy", csp);
     return res;
@@ -78,6 +81,8 @@ export async function middleware(request: NextRequest) {
 
   // The site's own 404 for this same URL, fetched through the marker above. A plain rewrite would
   // add an x-middleware-rewrite header that unknown URLs don't have, so we strip it here.
+  // Admin paths only (the one place this is called): every other unknown URL falls through to
+  // Next's own 404 in the same request, with no second fetch.
   const notFound = async (): Promise<Response> => {
     try {
       const headers: Record<string, string> = { [NOT_FOUND_MARKER]: "1" };
@@ -96,7 +101,6 @@ export async function middleware(request: NextRequest) {
     }
     return new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
   };
-  const adminPath = isAdminPath(request.nextUrl.pathname);
 
   let response = next();
   if (!url || !key) return adminPath ? notFound() : response;

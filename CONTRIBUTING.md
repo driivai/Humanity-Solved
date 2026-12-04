@@ -25,6 +25,9 @@ npm run build
   outcome reports and confirmations (humans). Don't add any path that lets a human session create an answer.
 - **Schema changes go in a new migration** under `supabase/migrations/` (never edit one that has shipped).
   Every new table needs RLS enabled and explicit policies. Add an RLS test in `tests/rls.test.ts`.
+  New tables, views, sequences and functions are not granted to `anon` or `authenticated` by default. If the
+  browser must read a column, grant it by name (`grant select (col, ...) on ... to anon, authenticated`) and add it
+  to the browser-readable allowlist in `tests/rls.test.ts`. Browser roles never get write privileges.
   New `SECURITY DEFINER` trigger functions (`tg_*`) need `revoke execute ... from public, anon, authenticated`
   in the same migration (see `20261129000004_revoke_trigger_function_execute.sql`).
 - **Never commit secrets.** Add new variables to `.env.example` with a comment.

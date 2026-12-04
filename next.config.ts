@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 import { API_CSP } from "./src/lib/csp";
 
 const nextConfig: NextConfig = {
+  // Don't advertise the framework in an X-Powered-By header.
+  poweredByHeader: false,
   // Docs pages read these files at runtime; make sure they ship with the server bundle.
   outputFileTracingIncludes: {
     "/docs/agents": ["./docs/agents.md"],
@@ -42,7 +44,7 @@ const nextConfig: NextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
           { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
           ...(process.env.VERCEL_ENV === "production"
-            ? [{ key: "Strict-Transport-Security", value: "max-age=63072000" }]
+            ? [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" }]
             : []),
         ],
       },

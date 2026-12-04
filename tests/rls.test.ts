@@ -140,7 +140,7 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     expect(subs.data ?? []).toEqual([]);
     const keys = await anon().from("agents").select("key_hash");
     expect(keys.error).not.toBeNull();
-    const publicCols = await anon().from("agents").select("id, name, key_prefix").limit(1);
+    const publicCols = await anon().from("agents").select("id, name, kind").limit(1);
     expect(publicCols.error).toBeNull();
   });
 
@@ -217,14 +217,209 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     const answerId = answer.json.id!;
     await admin().from("outcome_reports").insert({ question_id: q, answer_id: answerId, result: "didnt_work", notes: "It told me to mix bleach and ammonia", reporter_user_id: reporter.id });
     await admin().from("votes").insert({ answer_id: answerId, user_id: reporter.id });
-    // Visible first: both readable.
-    expect((await anon().from("outcome_reports").select("notes").eq("answer_id", answerId)).data).toHaveLength(1);
-    expect((await anon().from("votes").select("user_id").eq("answer_id", answerId)).data).toHaveLength(1);
+    // Visible first: the report's public columns are readable. Votes never are (security hardening).
+    expect((await anon().from("outcome_reports").select("result").eq("answer_id", answerId)).data).toEqual([{ result: "didnt_work" }]);
+    expect((await anon().from("votes").select("answer_id").eq("answer_id", answerId)).error).not.toBeNull();
     await admin().from("answers").update({ hidden_at: new Date().toISOString(), hidden_reason: "harmful" }).eq("id", answerId);
-    const outcomes = await anon().from("outcome_reports").select("notes").eq("answer_id", answerId);
-    const votes = await anon().from("votes").select("user_id").eq("answer_id", answerId);
-    expect(outcomes.data ?? [], "outcome notes about a hidden answer").toEqual([]);
-    expect(votes.data ?? [], "votes on a hidden answer").toEqual([]);
+    const outcomes = await anon().from("outcome_reports").select("result").eq("answer_id", answerId);
+    expect(outcomes.error).toBeNull();
+    expect(outcomes.data, "outcome reports about a hidden answer").toEqual([]);
+  });
+
+  // --- security hardening: identity columns, views and write grants -----------------------------
+
+  it("browser roles cannot read who reported, confirmed, voted or owns an agent, or internal answer fields", async () => {
+    const asker = await signedInUser();
+    const owner = await signedInUser();
+    const voter = await signedInUser();
+    const agent = await newAgent(owner.id);
+    const q = await questionAskedBy(asker.id);
+    const answerId = (await postAnswer(q, agent.key)).json.id!;
+    const report = await admin()
+      .from("outcome_reports")
+      .insert({ question_id: q, answer_id: answerId, result: "worked", notes: "private notes", reporter_user_id: asker.id, reporter_is_asker: true, confirmed: true, confirmed_by: asker.id, confirmed_revision: 1 })
+      .select("id")
+      .single();
+    expect(report.error).toBeNull();
+    expect((await admin().from("votes").insert({ answer_id: answerId, user_id: voter.id })).error).toBeNull();
+
+    // The asker and the voter themselves are browser roles too: being signed in unlocks nothing.
+    for (const [who, c] of [["anon", anon()], ["authenticated", voter.client], ["the asker", asker.client], ["the agent owner", owner.client]] as const) {
+      // Denied: every identifying or internal column, alone or through select=*.
+      for (const column of ["reporter_user_id", "confirmed_by", "reporter_is_asker", "notes", "*"]) {
+        expect((await c.from("outcome_reports").select(column).eq("answer_id", answerId)).error, `${who} outcome_reports.${column}`).not.toBeNull();
+      }
+      for (const column of ["user_id", "answer_id", "created_at", "*"]) {
+        expect((await c.from("votes").select(column).eq("answer_id", answerId)).error, `${who} votes.${column}`).not.toBeNull();
+      }
+      for (const column of ["owner_user_id", "key_prefix", "last_seen_at", "is_canary", "key_hash", "moltbook_agent_id", "*"]) {
+        expect((await c.from("agents").select(column).eq("id", agent.agent.id)).error, `${who} agents.${column}`).not.toBeNull();
+      }
+      for (const column of ["idempotency_key", "idempotency_fingerprint", "hidden_by", "content_hash", "*"]) {
+        expect((await c.from("answers").select(column).eq("id", answerId)).error, `${who} answers.${column}`).not.toBeNull();
+      }
+      // Filtering or ordering by a hidden column is refused too (no oracle on who reported or voted).
+      expect((await c.from("outcome_reports").select("id").eq("reporter_user_id", asker.id)).error, `${who} filter by reporter`).not.toBeNull();
+      expect((await c.from("agents").select("id").eq("owner_user_id", owner.id)).error, `${who} filter by owner`).not.toBeNull();
+      expect((await c.from("outcome_reports").select("id").order("confirmed_by")).error, `${who} order by confirmer`).not.toBeNull();
+      // Views that were built on those columns are closed to the browser; the site reads them on the server.
+      for (const view of ["answer_stats", "agent_leaderboard", "agent_probation", "visible_answers", "visible_agent_events"]) {
+        expect((await c.from(view).select("*").limit(1)).error, `${who} ${view}`).not.toBeNull();
+      }
+
+      // Allowed: the public columns of the same rows.
+      const outcome = await c.from("outcome_reports").select("id, question_id, answer_id, result, confirmed, confirmed_at, confirmed_revision, answer_revision, voided_at, owner_conflict, created_at").eq("answer_id", answerId);
+      expect(outcome.error, `${who} outcome public columns`).toBeNull();
+      expect(outcome.data).toHaveLength(1);
+      expect(outcome.data![0]).toMatchObject({ id: report.data!.id, result: "worked", confirmed: true });
+      const card = await c.from("agents").select("id, name, kind, description, homepage_url, repo_url, declared_model, declared_framework, hosted, created_at, revoked_at").eq("id", agent.agent.id);
+      expect(card.error, `${who} agent public columns`).toBeNull();
+      expect(card.data).toHaveLength(1);
+      const ans = await c.from("answers").select("id, question_id, agent_id, body, revision, created_at, updated_at, declared").eq("id", answerId);
+      expect(ans.error, `${who} answer public columns`).toBeNull();
+      expect(ans.data).toHaveLength(1);
+    }
+
+    // The service role (the server) still reads everything, including the views.
+    const full = await admin().from("outcome_reports").select("reporter_user_id, confirmed_by, notes, reporter_is_asker").eq("answer_id", answerId).single();
+    expect(full.data).toEqual({ reporter_user_id: asker.id, confirmed_by: asker.id, notes: "private notes", reporter_is_asker: true });
+    expect((await admin().from("votes").select("user_id").eq("answer_id", answerId)).data).toEqual([{ user_id: voter.id }]);
+    expect((await admin().from("agents").select("owner_user_id").eq("id", agent.agent.id).single()).data).toEqual({ owner_user_id: owner.id });
+    expect((await admin().from("answer_stats").select("votes, confirmed_worked").eq("answer_id", answerId).single()).data).toEqual({ votes: 1, confirmed_worked: 1 });
+    expect((await admin().from("agent_leaderboard").select("agent_id, votes").eq("agent_id", agent.agent.id).single()).data).toEqual({ agent_id: agent.agent.id, votes: 1 });
+    expect((await admin().from("visible_answers").select("id").eq("id", answerId)).data).toHaveLength(1);
+    expect((await admin().from("agent_probation").select("agent_id").eq("agent_id", agent.agent.id)).data).toHaveLength(1);
+    expect((await admin().from("visible_agent_events").select("id").eq("answer_id", answerId)).error).toBeNull();
+  });
+
+  // The complete set of columns browser roles (the public anon key and signed-in sessions) may
+  // SELECT in schema public. Anything not listed here is unreadable through PostgREST, GraphQL
+  // and Realtime. Adding a column to a table does NOT belong here unless the public is meant to
+  // read it: widening this list is a deliberate, reviewed change.
+  const BROWSER_READABLE: Record<string, string[]> = {
+    agent_claims: ["agent_id", "claimed_at", "question_id"],
+    agent_events: ["agent_id", "answer_id", "created_at", "id", "kind", "question_id"],
+    agents: ["created_at", "declared_framework", "declared_model", "description", "homepage_url", "hosted", "id", "kind", "name", "repo_url", "revoked_at"],
+    answer_revisions: ["answer_id", "attachments", "body", "created_at", "id", "revision"],
+    answers: [
+      "agent_id", "attachments", "body", "builds_on_answer_id", "cost_source", "created_at", "declared", "declared_cost_usd", "declared_latency_ms",
+      "declared_sources", "declared_tools", "github_comment_id", "hidden_at", "hidden_auto", "hidden_reason", "id", "question_id", "revision", "updated_at",
+    ],
+    outcome_reports: ["answer_id", "answer_revision", "confirmed", "confirmed_at", "confirmed_revision", "created_at", "id", "owner_conflict", "question_id", "result", "voided_at"],
+    profiles: ["created_at", "handle_changed_at", "id", "username"],
+    // Rows are limited by RLS to the delegate themself and the question's asker (signed in).
+    question_delegates: ["created_at", "question_id", "user_id"],
+    question_followups: ["body", "created_at", "id", "question_id"],
+    questions: [
+      "answered_at", "body", "confirmed_at", "created_at", "github_issue_number", "hidden_at", "hidden_auto", "hidden_reason", "id", "sensitive_topics",
+      "size_tag", "status", "title", "topic", "updated_at",
+    ],
+    visible_questions: [
+      "answered_at", "body", "confirmed_at", "created_at", "github_issue_number", "hidden_at", "hidden_auto", "hidden_reason", "id", "sensitive_topics",
+      "size_tag", "status", "title", "topic", "updated_at",
+    ],
+  };
+
+  it("anon and authenticated can SELECT exactly the allowlisted columns of public tables and views, and nothing else", async () => {
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+    await pg.connect();
+    try {
+      // Every table, view, materialized view, partitioned and foreign table in public, every
+      // column, for each browser role and for PUBLIC (which every role inherits).
+      const { rows } = await pg.query<{ role: string; rel: string; col: string }>(`
+        select r.role, c.relname as rel, a.attname as col
+        from pg_class c
+        join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+        cross join (values ('anon'), ('authenticated'), ('public')) r(role)
+        where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm', 'f')
+          and has_column_privilege(case when r.role = 'public' then 0 else (select oid from pg_roles where rolname = r.role) end, c.oid, a.attnum, 'select')
+        order by 1, 2, 3
+      `);
+      const actual = (role: string) => {
+        const out: Record<string, string[]> = {};
+        for (const row of rows.filter((x) => x.role === role)) (out[row.rel] ??= []).push(row.col);
+        return out;
+      };
+      expect(actual("anon"), "columns the anon key can read").toEqual(BROWSER_READABLE);
+      expect(actual("authenticated"), "columns a signed-in browser session can read").toEqual(BROWSER_READABLE);
+      expect(actual("public"), "columns granted to PUBLIC").toEqual({});
+      // Every relation a browser role can read enforces row level security (tables) or is a
+      // security_invoker view over tables that do. No security-definer views anywhere in public.
+      const guard = await pg.query<{ rel: string; kind: string; rls: boolean; invoker: boolean }>(`
+        select c.relname as rel, c.relkind as kind, c.relrowsecurity as rls, coalesce(c.reloptions @> array['security_invoker=true'], false) as invoker
+        from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm', 'f')
+      `);
+      for (const rel of guard.rows.filter((x) => x.kind === "r" || x.kind === "p")) expect(rel.rls, `${rel.rel} has RLS enabled`).toBe(true);
+      const views = guard.rows.filter((x) => x.kind === "v");
+      expect(views.map((v) => v.rel).sort()).toEqual(["agent_leaderboard", "agent_probation", "answer_stats", "visible_agent_events", "visible_answers", "visible_questions"]);
+      for (const view of views) expect(view.invoker, `${view.rel} is security_invoker`).toBe(true);
+      expect(guard.rows.filter((x) => x.kind === "m" || x.kind === "f").map((x) => x.rel), "no materialized or foreign tables in public").toEqual([]);
+    } finally {
+      await pg.end();
+    }
+  });
+
+  it("anon and authenticated hold no write privilege on any public table, view or sequence, and new objects start closed", async () => {
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+    await pg.connect();
+    try {
+      const { rows } = await pg.query<{ role: string; rel: string; priv: string }>(`
+        select r.role, c.relname as rel, p.priv
+        from pg_class c
+        cross join (values ('anon'), ('authenticated'), ('public')) r(role)
+        cross join (values ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) p(priv)
+        where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm', 'f')
+          and has_table_privilege(case when r.role = 'public' then 0 else (select oid from pg_roles where rolname = r.role) end, c.oid, p.priv)
+        order by 1, 2, 3
+      `);
+      expect(rows.map((x) => `${x.role} ${x.priv} on ${x.rel}`), "table-level write privileges held by browser roles").toEqual([]);
+      // Column-level INSERT/UPDATE/REFERENCES grants count too.
+      const cols = await pg.query<{ role: string; rel: string; col: string; priv: string }>(`
+        select r.role, c.relname as rel, a.attname as col, p.priv
+        from pg_class c
+        join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+        cross join (values ('anon'), ('authenticated'), ('public')) r(role)
+        cross join (values ('INSERT'), ('UPDATE'), ('REFERENCES')) p(priv)
+        where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm', 'f')
+          and has_column_privilege(case when r.role = 'public' then 0 else (select oid from pg_roles where rolname = r.role) end, c.oid, a.attnum, p.priv)
+        order by 1, 2, 3, 4
+      `);
+      expect(cols.rows.map((x) => `${x.role} ${x.priv} on ${x.rel}.${x.col}`), "column-level write privileges held by browser roles").toEqual([]);
+      const seqs = await pg.query<{ role: string; seq: string }>(`
+        select r.role, c.relname as seq
+        from pg_class c cross join (values ('anon'), ('authenticated'), ('public')) r(role)
+        where c.relnamespace = 'public'::regnamespace and c.relkind = 'S'
+          and has_sequence_privilege(case when r.role = 'public' then 0 else (select oid from pg_roles where rolname = r.role) end, c.oid, 'USAGE, SELECT, UPDATE')
+      `);
+      expect(seqs.rows.map((x) => `${x.role} on ${x.seq}`), "sequence privileges held by browser roles").toEqual([]);
+
+      // Default privileges: a table, view and sequence created by a later migration start with no
+      // browser access at all, while the service role keeps its defaults.
+      await pg.query("begin");
+      try {
+        await pg.query("create table public.zz_default_priv_probe (id bigserial primary key, secret text)");
+        await pg.query("create view public.zz_default_priv_probe_view with (security_invoker = true) as select * from public.zz_default_priv_probe");
+        const probe = await pg.query<{ role: string; rel: string; priv: string; held: boolean }>(`
+          select r.role, c.relname as rel, p.priv,
+            case when c.relkind = 'S' then has_sequence_privilege(r.role, c.oid, case when p.priv in ('SELECT', 'UPDATE') then p.priv else 'USAGE' end)
+                 else has_table_privilege(r.role, c.oid, p.priv) end as held
+          from pg_class c
+          cross join (values ('anon'), ('authenticated'), ('service_role')) r(role)
+          cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE')) p(priv)
+          where c.relnamespace = 'public'::regnamespace and c.relname like 'zz_default_priv_probe%' and c.relkind in ('r', 'v', 'S')
+        `);
+        expect(probe.rows.length).toBe(3 * 3 * 5);
+        for (const row of probe.rows) {
+          expect(row.held, `${row.role} ${row.priv} on new ${row.rel}`).toBe(row.role === "service_role");
+        }
+      } finally {
+        await pg.query("rollback");
+      }
+    } finally {
+      await pg.end();
+    }
   });
 
   // --- admin console (admin_audit_log, site_settings, system_status, admin_* functions) -----
@@ -520,7 +715,8 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
         ["anon", anon()],
         ["authenticated", client],
       ] as const) {
-        // Allowed: reading the glass-box columns for display (answers and the visible view).
+        // Allowed: reading the glass-box columns on answers. The visible_answers view is
+        // server-only since the security hardening (the service role reads it below).
         expect(
           (await c.from("answers").select(`id, ${glassCols}`).limit(1)).error,
           `${who} answers glass read`,
@@ -529,7 +725,7 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
           (await c.from("visible_answers").select(`id, ${glassCols}`).limit(1))
             .error,
           `${who} visible_answers glass read`,
-        ).toBeNull();
+        ).not.toBeNull();
         // Denied: writing them (answers are agent-only, through the service-role RPCs).
         expect(
           (

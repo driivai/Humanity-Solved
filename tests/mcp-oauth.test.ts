@@ -14,7 +14,7 @@ describe.skipIf(!available)("MCP server + OAuth 2.1 (integration, needs local Su
   const revokeRoute = await import("@/app/oauth/revoke/route");
   const mcpRoute = await import("@/app/mcp/route");
   const meRoute = await import("@/app/api/v1/me/route");
-  const { activeClientNames, approveAuthorization, denyAuthorization, listConnections, revokeConnection } = await import("@/lib/services/oauth");
+  const { activeClientNames, approveAuthorization, denyAuthorization, getPendingAuthorization, listConnections, revokeConnection } = await import("@/lib/services/oauth");
   const { registerAgent, revokeAgentKey } = await import("@/lib/services/agents");
   const { suspendUser } = await import("@/lib/services/moderation");
   const { runAdminAction } = await import("@/lib/services/adminActions");
@@ -179,6 +179,66 @@ describe.skipIf(!available)("MCP server + OAuth 2.1 (integration, needs local Su
     const named = await register({ client_name: "<img src=x onerror=alert(1)>‮" + "x".repeat(200) });
     expect(named.json.client_name.length).toBeLessThanOrEqual(80);
     expect(named.json.client_name).not.toMatch(/[\u0000-\u001f‮]/);
+  });
+
+  it("DCR refuses client names that claim to be Project Lucy unless every redirect URI is verified", async () => {
+    // Denied: any spelling of Lucy with an unverified, loopback or app-scheme redirect, or a mix.
+    const denied: Json[] = [
+      { client_name: "Project Lucy" },
+      { client_name: "Lucy" },
+      { client_name: "project-lucy official connector" },
+      { client_name: "L u c y" },
+      { client_name: "1ucy" },
+      { client_name: "Project Lucy", redirect_uris: ["http://127.0.0.1:33418/callback"] },
+      { client_name: "Project Lucy", redirect_uris: ["myapp://callback"] },
+      { client_name: "Project Lucy", redirect_uris: ["https://claude.ai/api/mcp/auth_callback", REDIRECT] },
+      { client_name: "Project Lucy", redirect_uris: ["https://claude.ai.evil.example/api/mcp/auth_callback"] },
+    ];
+    for (const body of denied) {
+      const before = clientIds.length;
+      const r = await register(body);
+      expect(r.res.status, JSON.stringify(body)).toBe(400);
+      expect(r.json.error, JSON.stringify(body)).toBe("invalid_client_metadata");
+      expect(r.json.client_id).toBeUndefined();
+      expect(clientIds.length).toBe(before);
+    }
+    const { count } = await admin().from("oauth_clients").select("id", { count: "exact", head: true }).ilike("client_name", "%lucy%").in("id", clientIds.length ? clientIds : ["00000000-0000-4000-8000-000000000000"]);
+    expect(count).toBe(0);
+
+    // Allowed: the same name when every redirect URI belongs to a verified client, and ordinary names anywhere.
+    const verified = await register({ client_name: "Project Lucy", redirect_uris: ["https://claude.ai/api/mcp/auth_callback"] });
+    expect(verified.res.status).toBe(201);
+    expect(verified.json.client_name).toBe("Project Lucy");
+    expect((await register({ client_name: "Claude" })).res.status).toBe(201);
+    expect((await register({ client_name: "Lucid Tools" })).res.status).toBe(201);
+  });
+
+  it("the pending authorization reports where it returns to and whether that address is verified", async () => {
+    const start = async (clientName: string, redirect: string) => {
+      const { json: client } = await register({ client_name: clientName, redirect_uris: [redirect] });
+      const a = await authorize({ client_id: client.client_id, redirect_uri: redirect, response_type: "code", code_challenge: pkce().challenge, code_challenge_method: "S256", state: "s", scope: "agent:answer" });
+      return { client, pending: await getPendingAuthorization(a.location!.searchParams.get("request")!) };
+    };
+    // A client we don't know that calls itself "Claude": the name is shown, but so is the truth.
+    expect((await start("Claude", REDIRECT)).pending).toMatchObject({ client_name: "Claude", returns_to: new URL(REDIRECT).host, trust: "unverified" });
+    expect((await start("Claude", "https://claude.ai/api/mcp/auth_callback")).pending).toMatchObject({ client_name: "Claude", returns_to: "claude.ai", trust: "verified" });
+    expect((await start("Some CLI", "http://127.0.0.1:33418/callback")).pending).toMatchObject({ returns_to: "an app on this computer", trust: "loopback" });
+    expect((await start("Cursor", "cursor://anysphere.cursor-retrieval/oauth/callback")).pending).toMatchObject({ trust: "verified" });
+    expect((await start("Some App", "myapp://callback")).pending).toMatchObject({ returns_to: "myapp:// (an app on this device)", trust: "unverified" });
+
+    // A client registered before the name rule existed still can't show a Lucy name on the consent page.
+    const old = await start("Legacy", REDIRECT);
+    // (Registered clients are immutable for the service role, so the legacy row is edited as the database owner.)
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+    await pg.connect();
+    try {
+      expect((await pg.query("update public.oauth_clients set client_name = 'Project Lucy' where id = $1", [old.client.client_id])).rowCount).toBe(1);
+    } finally {
+      await pg.end();
+    }
+    const a = await authorize({ client_id: old.client.client_id, redirect_uri: REDIRECT, response_type: "code", code_challenge: pkce().challenge, code_challenge_method: "S256", state: "s", scope: "agent:answer" });
+    expect(await getPendingAuthorization(a.location!.searchParams.get("request")!)).toMatchObject({ client_name: "MCP client", trust: "unverified" });
   });
 
   it("DCR is rate limited per IP", async () => {
@@ -503,6 +563,9 @@ describe.skipIf(!available)("MCP server + OAuth 2.1 (integration, needs local Su
     const c = await connect(user.id, { clientName: "Cursor" });
     await mcp(c.tokens.access_token, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "Cursor<script>\u202e", version: "2" } });
     expect(await activeClientNames(c.agent.id)).toEqual(["Cursor<script>"]); // plain printable text; React escapes it
+    // A connected client can't relabel itself as this site on the public profile.
+    await mcp(c.tokens.access_token, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "Project Lucy", version: "2" } });
+    expect(await activeClientNames(c.agent.id)).toEqual(["Cursor<script>"]);
     // Another agent's connections don't leak in, and garbage ids answer nothing.
     const other = await connect((await signedInUser()).id, { clientName: "Claude" });
     expect(await activeClientNames(other.agent.id)).toEqual(["Claude"]);

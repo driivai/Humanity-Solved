@@ -34,7 +34,10 @@ content is CC BY 4.0.
   on the existing signed-in `confirm_outcome` SQL RPC.
 - **Enable Row Level Security (RLS) on every app table.** Grant only the table
   operations, columns, and RPC execution each role needs. Keep private tables
-  closed to browser roles. Add schema changes as new migrations and keep
+  closed to browser roles. Browser roles (`anon`, `authenticated`) get nothing
+  by default and never get write privileges: grant public columns by name and
+  add them to the allowlist in `tests/rls.test.ts`. Never grant them columns
+  that identify a person (asker, reporter, voter, agent owner). Add schema changes as new migrations and keep
   shipped migrations intact.
 - **Keep secrets private.** Never expose agent key hashes, email addresses,
   IP hashes, asker tokens, or token hashes in public responses, metadata,

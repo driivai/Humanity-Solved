@@ -7,13 +7,18 @@ import {
   ACCESS_TOKEN_TTL_SECONDS,
   AUTH_CODE_TTL_SECONDS,
   AUTHORIZATION_TTL_SECONDS,
+  claimsToBeLucy,
   cleanClientName,
+  displayClientName,
   isAllowedRedirectUri,
+  mayUseLucyName,
   mcpUrl,
   OAUTH_MAX_PENDING_PER_IP,
   OAUTH_SCOPE,
   PKCE_CHALLENGE_RE,
   PKCE_VERIFIER_RE,
+  type RedirectTrust,
+  redirectTrust,
   REFRESH_TOKEN_TTL_SECONDS,
   withParams,
 } from "@/lib/oauthMetadata";
@@ -67,6 +72,10 @@ export async function registerClient(body: unknown, ipHash: string): Promise<({ 
   const responses = input.response_types;
   if (responses !== undefined && (!Array.isArray(responses) || responses.length !== 1 || responses[0] !== "code")) {
     return oauthError(400, "invalid_client_metadata", "response_types must be [\"code\"].");
+  }
+  // A client can't call itself Project Lucy: the consent page would read as if the site itself were asking.
+  if (claimsToBeLucy(cleanClientName(input.client_name)) && !mayUseLucyName(uris)) {
+    return oauthError(400, "invalid_client_metadata", "client_name must not contain \"Lucy\" or \"Project Lucy\". Use your own app's name.");
   }
 
   const retry = await rateLimitHit("oauth_register", ipHash, 20, 3600);
@@ -154,16 +163,9 @@ export interface PendingAuthorization {
   redirect_uri: string;
   /** Where the browser returns after the decision, for the human to recognize (host or app scheme). */
   returns_to: string;
+  /** Whether that address belongs to a known client, the user's own computer, or neither. */
+  trust: RedirectTrust["kind"];
   expires_at: string;
-}
-
-function returnsTo(redirectUri: string): string {
-  try {
-    const url = new URL(redirectUri);
-    return url.protocol === "https:" || url.protocol === "http:" ? url.host : `${url.protocol}//… (an app on this device)`;
-  } catch {
-    return "an unknown address";
-  }
 }
 
 export async function getPendingAuthorization(requestId: string): Promise<PendingAuthorization | null> {
@@ -177,11 +179,14 @@ export async function getPendingAuthorization(requestId: string): Promise<Pendin
     .maybeSingle();
   if (!data) return null;
   const client = one<{ client_name: string }>(data.oauth_clients);
+  const trust = redirectTrust(data.redirect_uri);
   return {
     id: data.id as string,
-    client_name: cleanClientName(client?.client_name),
+    // Clients registered before the name rule existed are shown under the neutral fallback.
+    client_name: displayClientName(client?.client_name, [data.redirect_uri]),
     redirect_uri: data.redirect_uri as string,
-    returns_to: returnsTo(data.redirect_uri as string),
+    returns_to: trust.returnsTo,
+    trust: trust.kind,
     expires_at: data.expires_at as string,
   };
 }
@@ -439,7 +444,8 @@ export async function authenticateAccessToken(req: Request): Promise<TokenAuthRe
 export async function recordClientInfo(auth: TokenAuth, clientInfoName: unknown): Promise<string> {
   if (typeof clientInfoName !== "string") return auth.clientName;
   const name = cleanClientName(clientInfoName, auth.clientName);
-  if (name === auth.clientName) return name;
+  // The reported name is shown on the agent's public profile: it can't claim to be this site either.
+  if (name === auth.clientName || claimsToBeLucy(name)) return auth.clientName;
   // Stored on the connection only. The agent profile reads it from there; nothing is kept on agents.
   await adminClient().from("oauth_grants").update({ client_name: name }).eq("id", auth.grantId);
   return name;
